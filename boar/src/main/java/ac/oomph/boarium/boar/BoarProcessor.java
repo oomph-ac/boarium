@@ -1,5 +1,7 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.protocol.PacketEvents;
 import ac.boar.protocol.api.CloudburstPacketEvent;
@@ -55,12 +57,9 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -68,9 +67,6 @@ import java.util.stream.Collectors;
  * Boar changes packets in place, so every packet it lets through is encoded again.
  */
 final class BoarProcessor implements Processor {
-    private static final Logger LOG = LoggerFactory.getLogger(BoarProcessor.class);
-    private static final Set<String> LOGGED_FAILURES = ConcurrentHashMap.newKeySet();
-
     // The packets Boar's listeners read, as CubeCraft's Boar platform picks them.
     private static final List<Class<? extends BedrockPacket>> CLIENT_PACKETS = List.of(
             NetworkStackLatencyPacket.class, ServerboundLoadingScreenPacket.class, MovementPredictionSyncPacket.class, InventoryTransactionPacket.class, ItemStackRequestPacket.class,
@@ -123,7 +119,8 @@ final class BoarProcessor implements Processor {
         try {
             player = this.players.add(session, startGame);
         } catch (Throwable e) {
-            LOG.error("Boar could not add {}", session.client().identity().displayName(), e);
+            BoarPlayer added = this.players.get(session);
+            Boar.getInstance().getFaultRegistry().dispatch(Fault.of(added, "player add", added == null ? "player " + session.client().identity().displayName() : null, e));
             return;
         }
         if (player != null) {
@@ -210,7 +207,7 @@ final class BoarProcessor implements Processor {
 
     /**
      * Shows a packet to each of Boar's listeners, as one the client sent when {@code received} is set, or one sent to the client otherwise.
-     * A listener that throws is logged and skipped, so Boar's errors never cost a player its connection.
+     * A listener that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
      *
      * @return false when a listener cancelled the packet
      */
@@ -224,13 +221,7 @@ final class BoarProcessor implements Processor {
                     listener.onPacketSend(event);
                 }
             } catch (Throwable e) {
-                // A listener that fails on a packet tends to fail on every one like it, so its stack trace is logged once.
-                String failure = listener.getClass().getName() + " " + packet.getClass().getName();
-                if (LOGGED_FAILURES.add(failure)) {
-                    LOG.error("Boar's {} failed on {} for {}", listener.getClass().getSimpleName(), packet.getClass().getSimpleName(), player.getSession().name(), e);
-                } else {
-                    LOG.debug("Boar's {} failed on {} for {}: {}", listener.getClass().getSimpleName(), packet.getClass().getSimpleName(), player.getSession().name(), e.toString());
-                }
+                player.fault("listener " + listener.getClass().getSimpleName() + " on " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), e);
             }
         }
         if (event.isCancelled()) {
@@ -240,7 +231,7 @@ final class BoarProcessor implements Processor {
             try {
                 task.run();
             } catch (Throwable e) {
-                LOG.error("A Boar task failed after {} for {}", packet.getClass().getSimpleName(), player.getSession().name(), e);
+                player.fault("task after " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), e);
             }
         }
         return true;

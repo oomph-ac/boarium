@@ -11,6 +11,7 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Direction;
 import ac.boar.api.anticheat.model.NetworkSession;
 import ac.boar.mappings.block.ChestType;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockProperties.BedrockProperty;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -22,6 +23,7 @@ import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Expected values come from the Bedrock palette and its BDS boxes (BedrockBlockTable), from facts about Geyser's Java to Bedrock mapping (GeyserFixtures), and from Boar's own BedrockCollision.
+@ExtendWith(NoFaults.class)
 class BedrockStateTest {
     private static final String[] KEYS = {"age_1", "age_3", "bell_attachment", "bites", "chest_type", "door_hinge", "drag", "dripstone_thickness", "half", "hanging",
             "has_book", "horizontal_facing", "level", "lit", "open", "respawn_anchor_charges", "slab_type", "vault_state", "vertical_direction", "waterlogged"};

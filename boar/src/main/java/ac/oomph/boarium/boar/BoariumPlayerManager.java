@@ -1,10 +1,12 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
 import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
+import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.BoarPlayerManager;
 import ac.boar.anticheat.player.accessor.EntityAccessor;
@@ -153,7 +155,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
                 ticker.run();
             } catch (Throwable e) {
                 // A task that throws would never run again.
-                LOG.error("Boar's tick failed for {}", session.client().identity().displayName(), e);
+                Boar.getInstance().getFaultRegistry().dispatch(Fault.of(this.get(session), "tick", null, e));
             }
         };
         return channel(session).eventLoop().scheduleAtFixedRate(guarded, 50, 50, TimeUnit.MILLISECONDS);

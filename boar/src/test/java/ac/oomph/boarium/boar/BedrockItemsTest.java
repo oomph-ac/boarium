@@ -27,6 +27,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -44,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@ExtendWith(NoFaults.class)
 class BedrockItemsTest {
     // Runtime IDs of Bedrock 1.26.30, from bedrock/runtime_item_states.26_30.json in Geyser 2.11.3-b1248's jar.
     private static final ItemDefinition STONE = new SimpleItemDefinition("minecraft:stone", 1, false);

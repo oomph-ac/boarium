@@ -2,6 +2,7 @@ package ac.oomph.boarium.boar.blocks;
 
 import ac.boar.anticheat.player.data.BlockMappingInfo;
 import ac.boar.anticheat.util.math.Box;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import org.cloudburstmc.nbt.NbtList;
 import org.cloudburstmc.nbt.NbtMap;
@@ -13,6 +14,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleBlockDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // The expected states come from the 1.26.30 client (Ghidra), the trait orders from a real libc++ unordered_map, and the network hashes from an independent Go NBT writer and dragonfly's networkBlockHash.
+@ExtendWith(NoFaults.class)
 class CustomTraitsTest {
     private static final int SORTED_STONE = 2706;
     private static final NbtMap VANILLA_BLOCK_DATA = NbtMap.builder().putInt("block_id", 0).build();

@@ -6,6 +6,7 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.mappings.block.Block;
 import ac.boar.mappings.block.FallingFlowMaterial;
 import ac.boar.mappings.block.HorseJumpMaterial;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NBTInputStream;
@@ -20,6 +21,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleBlockDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -45,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Expected IDs come from small references written here: a merge of names sorted with List.sort, and network hashes from Cloudburst's NBT writer.
+@ExtendWith(NoFaults.class)
 class BedrockPaletteTest {
     private static final int SORTED_AIR = 13094;
     private static final int SORTED_STONE = 2706;

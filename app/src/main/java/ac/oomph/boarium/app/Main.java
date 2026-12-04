@@ -59,7 +59,11 @@ public final class Main {
         // The event loops keep the JVM running until the shutdown hook below closes them.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             LOG.info("shutting down");
-            boarium.close();
+            try {
+                boarium.close();
+            } finally {
+                BoariumBoar.stop();
+            }
         }));
     }
 

@@ -9,11 +9,13 @@ import ac.boar.anticheat.util.math.Direction;
 import ac.boar.mappings.block.Block;
 import ac.boar.mappings.block.BlockMappings;
 import ac.boar.mappings.block.Blocks;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockProperties.BedrockProperty;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -37,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Expected values come from the Bedrock palette and its BDS data (BedrockBlockTable), and from Geyser's Java blocks and their Bedrock names (blocks.26_30.txt of GeyserFixtures).
+@ExtendWith(NoFaults.class)
 class BedrockBlockTest {
     private static final Vector3i POS = Vector3i.from(8, 64, 8);
 

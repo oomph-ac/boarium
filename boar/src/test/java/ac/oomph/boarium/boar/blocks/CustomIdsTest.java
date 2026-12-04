@@ -2,6 +2,7 @@ package ac.oomph.boarium.boar.blocks;
 
 import ac.boar.anticheat.player.data.BlockMappingInfo;
 import ac.boar.anticheat.util.math.Box;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.nbt.NbtType;
@@ -9,6 +10,7 @@ import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -32,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Custom IDs and shapes of blocks that no palette has any more are freed. Tests that free IDs give their palettes custom IDs and a clock of their own.
+@ExtendWith(NoFaults.class)
 class CustomIdsTest {
     private static final NbtMap VANILLA_BLOCK_DATA = NbtMap.builder().putInt("block_id", 0).build();
     private static final long QUARANTINE = BedrockPalette.CustomIds.QUARANTINE;

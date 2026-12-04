@@ -8,6 +8,7 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.violation.Violation;
 import ac.boar.anticheat.violation.ViolationListener;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.client.ClientListener;
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -83,6 +85,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Players on a protocol other than 1.26.30 whom Boar checks: Boar reads their blocks and items by their own version's IDs.
+@ExtendWith(NoFaults.class)
 class CheckedVersionsTest {
     // A sub-chunk's local X and Z of the blocks the chunk has at Y 1, over a stone floor at Y 0
     private static final Vector3i FENCE = Vector3i.from(12, 1, 12);
@@ -244,6 +247,7 @@ class CheckedVersionsTest {
         assertBlock(session, player, clicked.add(0, 1, 0), "minecraft:poplar_planks", planks);
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
+        TestBoar.assertNoFaults();
     }
 
     // With hashed IDs, a server can send a 26.20 client the network hash of a 1.26.30 sulfur spike, which 26.20 does not have.
@@ -284,6 +288,7 @@ class CheckedVersionsTest {
         assertEquals(List.of(new Box(at.getX(), at.getY(), at.getZ(), at.getX() + 1, at.getY() + 1, at.getZ() + 1)).toString(), boxes.toString());
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
+        TestBoar.assertNoFaults();
     }
 
     private static void assertBlock(Session session, BoarPlayer player, Vector3i position, String name, int runtimeId) throws Exception {

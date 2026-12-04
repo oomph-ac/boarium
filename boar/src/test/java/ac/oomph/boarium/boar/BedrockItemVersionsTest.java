@@ -13,6 +13,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // The items of each protocol. Expected values were read with jq from the runtime_item_states.<version>.json files in Geyser 2.11.0-b1205's core jar (26_0 to 26_20), 2.11.3-b1248's (26_30) and 2.12.1-b1284's (26_40 to 26_60).
+@ExtendWith(NoFaults.class)
 class BedrockItemVersionsTest {
     /**
      * @param added a block item that is new in this version, or one in every version when none is

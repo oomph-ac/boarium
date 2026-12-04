@@ -7,6 +7,7 @@ import ac.boar.anticheat.util.Dimension;
 import ac.boar.anticheat.util.geyser.BoarChunkSection;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.api.anticheat.model.NetworkSession;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -15,6 +16,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleBlockDefinition;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // StairBlock::setStepShape and setInnerPieceShape, WallBlock::getVisualShapeInWorld, the connection rules in VanillaBlockTypes::registerBlocks, and the _addHardCodedBlockComponents of
 // fence gates, trapdoors, stairs, slabs, top snow, shelves and PistonArmBlock. Wall boxes are also Oomph's wall.go, and the BDS data in BedrockBlockTable.
 // What boarium's old Java block table did, through Geyser's Java to Bedrock mapping (the states.26_30.txt fixture and JAVA_STAIR_CELLS), is compared where the two should agree, and every difference is listed.
+@ExtendWith(NoFaults.class)
 class BedrockConnectionsTest {
     private static final Vector3i POS = Vector3i.from(8, 64, 8);
     private static final float[] POST = {0.375F, 0, 0.375F, 0.625F, 1.5F, 0.625F};

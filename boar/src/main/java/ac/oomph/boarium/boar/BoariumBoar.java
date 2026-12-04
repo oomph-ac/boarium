@@ -94,6 +94,15 @@ public final class BoariumBoar {
         };
     }
 
+    /**
+     * Writes the counts of Boar's faults that no line counted yet. boarium does not call Boar's terminate, which would write Boar's config from the wrong jar.
+     */
+    public static synchronized void stop() {
+        if (started) {
+            Boar.getInstance().getFaultRegistry().flush(true);
+        }
+    }
+
     // Boar's config in dataFolder, written from Boar's default first if there is none. Boar would replace a config it cannot read with its defaults, and only log that.
     static Config readConfig(Path dataFolder) throws IOException {
         try {

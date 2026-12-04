@@ -1,6 +1,8 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.ack.Acknowledgment;
+import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
@@ -9,6 +11,9 @@ import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.data.enchantment.Enchantment;
 import ac.boar.anticheat.data.vanilla.StatusEffect;
+import ac.boar.anticheat.fault.BoarFaultRegistry;
+import ac.boar.anticheat.fault.Fault;
+import ac.boar.anticheat.fault.LogFaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.util.MathUtil;
@@ -17,15 +22,19 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.violation.Violation;
 import ac.boar.anticheat.violation.ViolationListener;
+import ac.boar.api.anticheat.model.Identifiable;
+import ac.boar.api.anticheat.model.MessageRecipient;
 import ac.boar.mappings.block.Blocks;
 import ac.boar.mappings.block.Properties;
 import ac.boar.mappings.entity.Entity;
 import ac.boar.mappings.entity.EntityDefinitions;
 import ac.boar.mappings.entity.EntityTypes;
+import ac.boar.mappings.item.Item;
 import ac.boar.mappings.item.Items;
 import ac.boar.protocol.PacketEvents;
 import ac.boar.protocol.api.CloudburstPacketEvent;
 import ac.boar.protocol.api.PacketListener;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
@@ -113,10 +122,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -137,6 +149,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -152,6 +166,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // In the session package to reach the fake server's own sends.
+@ExtendWith(NoFaults.class)
 class BoarSessionTest {
     // Every packet Boar's listeners see, after them.
     private static final Recorder RECORDER = new Recorder();
@@ -389,13 +404,295 @@ class BoarSessionTest {
         this.assertNothingFailed();
     }
 
+    @Test
+    void reportsAFaultWhenAListenerThrowsOnAClientPacket() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Thrower thrower = new Thrower(PlayerAuthInputPacket.class);
+        onLoop(session, () -> {
+            PacketEvents.getApi().register(thrower);
+            return null;
+        });
+        try {
+            this.client.session.get().sendPacket(authInput());
+            // The server still gets the packet.
+            while (!(this.server.await() instanceof PlayerAuthInputPacket)) {
+                // The client's other packets.
+            }
+            Fault fault = this.expectFault("listener Thrower on PlayerAuthInputPacket from the client");
+            assertSame(player, fault.player());
+            assertSame(thrower.thrown, fault.cause());
+        } finally {
+            onLoop(session, () -> PacketEvents.getApi().unregister(thrower));
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsAFaultWhenAListenerThrowsOnAServerPacket() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Thrower thrower = new Thrower(SetEntityMotionPacket.class);
+        onLoop(session, () -> {
+            PacketEvents.getApi().register(thrower);
+            return null;
+        });
+        try {
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            motion.setMotion(Vector3f.from(0, 0.42, 0));
+            this.server.send(motion);
+            this.server.send(new Flush());
+            // The client still gets the packet.
+            assertEquals(Vector3f.from(0, 0.42, 0), this.client.await(SetEntityMotionPacket.class).getMotion());
+            Fault fault = this.expectFault("listener Thrower on SetEntityMotionPacket to the client");
+            assertSame(player, fault.player());
+            assertSame(thrower.thrown, fault.cause());
+        } finally {
+            onLoop(session, () -> PacketEvents.getApi().unregister(thrower));
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsAFaultWhenAnAcknowledgmentHandlerThrowsAndRunsTheNextHandler() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        BoarAcknowledgmentRegistry registry = Boar.getInstance().getAcknowledgmentRegistry();
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        AtomicBoolean ranNext = new AtomicBoolean();
+        this.client.received.clear();
+        onLoop(session, () -> {
+            registry.register(ThrowingAck.class, (acknowledged, ack) -> {
+                throw thrown;
+            });
+            registry.register(NextAck.class, (acknowledged, ack) -> ranNext.set(true));
+            player.queueAcknowledgment(new ThrowingAck());
+            player.queueAcknowledgment(new NextAck());
+            player.getConnection().getChannel().flush();
+            return null;
+        });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!ranNext.get() && System.nanoTime() < deadline) {
+                this.answerLatency();
+                Thread.sleep(20);
+            }
+            assertTrue(ranNext.get());
+            Fault fault = this.expectFault("acknowledgment ThrowingAck");
+            assertSame(player, fault.player());
+            assertSame(thrown, fault.cause());
+        } finally {
+            onLoop(session, () -> registry.unregister(ThrowingAck.class) & registry.unregister(NextAck.class));
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsAFaultWhenAPostTaskThrows() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        PacketListener listener = new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof SetEntityMotionPacket) {
+                    event.getPostTasks().add(() -> {
+                        throw thrown;
+                    });
+                }
+            }
+        };
+        onLoop(session, () -> {
+            PacketEvents.getApi().register(listener);
+            return null;
+        });
+        try {
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            motion.setMotion(Vector3f.from(0, 0.42, 0));
+            this.server.send(motion);
+            this.server.send(new Flush());
+            // The client still gets the packet.
+            assertEquals(Vector3f.from(0, 0.42, 0), this.client.await(SetEntityMotionPacket.class).getMotion());
+            Fault fault = this.expectFault("task after SetEntityMotionPacket to the client");
+            assertSame(player, fault.player());
+            assertSame(thrown, fault.cause());
+        } finally {
+            onLoop(session, () -> PacketEvents.getApi().unregister(listener));
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsAFaultWithTheChunksPositionWhenItCannotDecodeAChunk() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.client.session.get().sendPacket(authInput());
+        awaitOnLoop(session, () -> player.tick != -1);
+        long tick = onLoop(session, () -> player.tick);
+        assertNotEquals(-1, tick);
+        // No sub-chunk has version 7.
+        this.sendChunk(30, -20, Unpooled.wrappedBuffer(new byte[]{7}));
+        // The client still gets the chunk.
+        while (this.client.await(LevelChunkPacket.class).getChunkX() != 30) {
+            // The chunks from before
+        }
+        Fault fault = this.expectFault("chunk decode");
+        assertSame(player, fault.player());
+        assertEquals("chunk 30,-20", fault.detail());
+        assertEquals(tick, fault.tick());
+        assertEquals("Unknown sub-chunk version: 7", fault.cause().getMessage());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsAFaultForEachPartOfAnItemItCannotRead() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemUseTracker tracker = player.getItemUseTracker();
+        Item bucket = Items.BUCKET.find().orElseThrow();
+        RuntimeException noComponents = new IllegalStateException("no components");
+        RuntimeException noIdentifier = new IllegalStateException("no identifier");
+        ItemData item = ItemData.builder().definition(new BrokenItem(noIdentifier, noComponents)).count(1).build();
+        assertFalse(onLoop(session, () -> tracker.canBeUsed(item, bucket)));
+        Fault useDuration = this.expectFault("use duration read");
+        assertSame(player, useDuration.player());
+        assertSame(noComponents, useDuration.cause());
+        Fault identifier = this.expectFault("item identifier read");
+        assertSame(player, identifier.player());
+        assertSame(noIdentifier, identifier.cause());
+
+        // The identifier of the item in use is read in another place.
+        RuntimeException noIdentifierInUse = new IllegalStateException("no identifier in use");
+        ItemData used = ItemData.builder().definition(new BrokenItem(noIdentifierInUse, noComponents)).count(1).build();
+        assertFalse(onLoop(session, () -> {
+            tracker.setUsedItem(used);
+            tracker.setItem(bucket);
+            tracker.setUseStartTick(0);
+            player.getFlagTracker().set(EntityFlag.USING_ITEM, true);
+            try {
+                return tracker.isPastConsumeDuration();
+            } finally {
+                tracker.setUsedItem(ItemData.AIR);
+                tracker.setItem(null);
+                tracker.setUseStartTick(-1);
+                player.getFlagTracker().set(EntityFlag.USING_ITEM, false);
+            }
+        }));
+        assertSame(noIdentifierInUse, this.expectFault("item identifier read").cause());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void logsTheFirstFaultOfAKindThenOneCountAMinute() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        long tick = onLoop(session, () -> player.tick);
+        AtomicLong now = new AtomicLong();
+        LogFaultListener listener = new LogFaultListener(now::get);
+        Throwable cause = new IllegalStateException("thrown by the test");
+        String kind = "the log test: java.lang.IllegalStateException at " + BoarSessionTest.class.getName() + ".logsTheFirstFaultOfAKindThenOneCountAMinute(BoarSessionTest.java:" + cause.getStackTrace()[0].getLineNumber() + ")";
+        String n = System.lineSeparator();
+
+        listener.onFault(Fault.of(player, "the log test", "the first detail", cause));
+        String log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test for Tester, tick " + tick + ": the first detail" + n + "java.lang.IllegalStateException: thrown by the test" + n + "\tat "), log);
+
+        this.logged.reset();
+        now.set(TimeUnit.SECONDS.toNanos(59));
+        listener.onFault(Fault.of(player, "the log test", "the second detail", cause));
+        listener.onFault(Fault.of(null, "the log test", null, cause));
+        listener.flush(false);
+        assertFalse(this.logged.toString(StandardCharsets.UTF_8).contains("the log test"), this.logged.toString(StandardCharsets.UTF_8));
+
+        // 1 minute after the first line
+        now.set(TimeUnit.SECONDS.toNanos(60));
+        listener.onFault(Fault.of(player, "the log test", "the third detail", cause));
+        log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in " + kind + ", 3 more for 1 player" + n), log);
+        assertFalse(log.contains("\tat ") || log.contains("detail"), log);
+
+        // With debug-mode on, each fault that gets no report of its own is a line.
+        this.logged.reset();
+        Boar.getConfig().setDebugMode(true);
+        try {
+            listener.onFault(Fault.of(player, "the log test", "the fourth detail", cause));
+        } finally {
+            Boar.getConfig().setDebugMode(false);
+        }
+        log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " WARN Boar - Tester: error in the log test, the fourth detail: java.lang.IllegalStateException: thrown by the test" + n), log);
+        assertFalse(log.contains(" ERROR "), log);
+
+        // The count of a burst that ended
+        this.logged.reset();
+        listener.flush(false);
+        assertFalse(this.logged.toString(StandardCharsets.UTF_8).contains("the log test"), this.logged.toString(StandardCharsets.UTF_8));
+        listener.flush(true);
+        log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in " + kind + ", 1 more for 1 player" + n), log);
+
+        // A fault with no player, and one with nothing thrown
+        this.logged.reset();
+        listener.onFault(Fault.of(null, "the log test without a player", null, cause));
+        listener.onFault(Fault.of(null, "the log test with nothing thrown", "its detail", null));
+        log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test without a player" + n + "java.lang.IllegalStateException: thrown by the test" + n), log);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test with nothing thrown: its detail" + n), log);
+    }
+
+    @Test
+    void logsEachErrorOfAFaultListenerOnceAndStillTellsTheOthers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        BoarFaultRegistry registry = new BoarFaultRegistry();
+        List<Fault> told = new ArrayList<>();
+        registry.register(fault -> {
+            if (fault.detail() == null) {
+                throw new IllegalStateException("thrown by the test");
+            }
+            throw new IllegalStateException("thrown in another line");
+        });
+        registry.register(told::add);
+        Fault fault = Fault.of(player, "the registry test", null, new IllegalArgumentException());
+        Fault other = Fault.of(player, "the registry test", "a detail", new IllegalArgumentException());
+        for (int i = 0; i < 3; i++) {
+            registry.dispatch(fault);
+        }
+        registry.dispatch(other);
+        registry.dispatch(other);
+        assertEquals(List.of(fault, fault, fault, other, other), told);
+        String log = this.logged.toString(StandardCharsets.UTF_8);
+        assertEquals(1, occurrences(log, " threw for Tester" + System.lineSeparator() + "java.lang.IllegalStateException: thrown by the test"), log);
+        assertEquals(1, occurrences(log, " threw for Tester" + System.lineSeparator() + "java.lang.IllegalStateException: thrown in another line"), log);
+        assertEquals(2, occurrences(log, "fault listener "), log);
+    }
+
+    @Test
+    void alertsTheStaffOfAFault() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Staff staff = new Staff(UUID.randomUUID(), new CopyOnWriteArrayList<>());
+        Throwable cause = new IllegalStateException("thrown by the test");
+        Boar.getInstance().getAlertManager().addAlert(staff);
+        try {
+            player.fault("the staff test", "a detail", cause);
+        } finally {
+            Boar.getInstance().getAlertManager().removeAlert(staff);
+        }
+        assertEquals(List.of("Boar > Error in the staff test for Tester: IllegalStateException"), staff.messages().stream().map(message -> message.replaceAll("§.", "")).toList());
+        assertSame(cause, this.expectFault("the staff test").cause());
+        this.assertNothingFailed();
+    }
+
     private void sendPitch(float pitch) throws Exception {
         PlayerAuthInputPacket input = authInput();
         input.setRotation(Vector3f.from(pitch, 0, 0));
         this.client.session.get().sendPacket(input);
     }
 
-    // The log once it has this text, or after 10 seconds.
+    // The log once it has this text. Fails if it does not have it within 10 seconds.
     private String awaitLog(String text) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!this.logged.toString(StandardCharsets.UTF_8).contains(text) && System.nanoTime() < deadline) {
@@ -2597,10 +2894,33 @@ class BoarSessionTest {
         return input;
     }
 
-    // Boar's listeners and boarium log what they throw, and the log goes to standard error.
+    // Boar reports what its own code throws as a fault, and does not log each fault. boarium logs what it throws, and the log goes to standard error.
     private void assertNothingFailed() {
+        TestBoar.assertNoFaults();
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
+    }
+
+    // The fault in this place, which the test causes on purpose. assertNothingFailed no longer fails on it, nor on the lines the log has of it.
+    private Fault expectFault(String place) throws InterruptedException {
+        Fault fault = TestBoar.expectFault(place);
+        StringWriter trace = new StringWriter();
+        if (fault.cause() != null) {
+            fault.cause().printStackTrace(new PrintWriter(trace));
+        }
+        String n = System.lineSeparator();
+        // Nothing is logged between the read and the write.
+        synchronized (this.logged) {
+            String log = this.logged.toString(StandardCharsets.UTF_8);
+            int line = log.indexOf(" ERROR Boar - Error in " + place);
+            int traceStart = line < 0 ? -1 : log.indexOf(n, line) + n.length();
+            if (line >= 0 && log.startsWith(trace.toString(), traceStart)) {
+                int lineStart = log.lastIndexOf(n, line) < 0 ? 0 : log.lastIndexOf(n, line) + n.length();
+                this.logged.reset();
+                this.logged.writeBytes((log.substring(0, lineStart) + log.substring(traceStart + trace.toString().length())).getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return fault;
     }
 
     // A custom block of 1 state. cubecraft:tiles and cubecraft:lamp sort after stone and air by name hash, so they move neither.
@@ -2706,6 +3026,72 @@ class BoarSessionTest {
         @Override
         public void disconnect(Session session) {
             this.boar.disconnect(session);
+        }
+    }
+
+    // Throws at each packet of one type, from the client or to it.
+    private static final class Thrower implements PacketListener {
+        final RuntimeException thrown = new IllegalStateException("thrown by the test");
+        private final Class<? extends BedrockPacket> type;
+
+        Thrower(Class<? extends BedrockPacket> type) {
+            this.type = type;
+        }
+
+        @Override
+        public void onPacketReceived(CloudburstPacketEvent event) {
+            if (this.type.isInstance(event.getPacket())) {
+                throw this.thrown;
+            }
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            if (this.type.isInstance(event.getPacket())) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // An item whose identifier and components cannot be read.
+    private record BrokenItem(RuntimeException noIdentifier, RuntimeException noComponents) implements ItemDefinition {
+        @Override
+        public String getIdentifier() {
+            throw this.noIdentifier;
+        }
+
+        @Override
+        public int getRuntimeId() {
+            return 9999;
+        }
+
+        @Override
+        public boolean isComponentBased() {
+            return true;
+        }
+
+        @Override
+        public NbtMap getComponentData() {
+            throw this.noComponents;
+        }
+    }
+
+    private record ThrowingAck() implements Acknowledgment {
+    }
+
+    private record NextAck() implements Acknowledgment {
+    }
+
+    // Someone who has Boar's alerts on.
+    private record Staff(UUID uuid, List<String> messages) implements MessageRecipient, Identifiable {
+        @Override
+        public String name() {
+            return "Staff";
+        }
+
+        @Override
+        public void sendMessage(String message) {
+            this.messages.add(message);
         }
     }
 

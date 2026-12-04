@@ -1,6 +1,7 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.client.ClientListener;
 import ac.oomph.boarium.client.ClientLogin;
@@ -35,6 +36,7 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -59,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Players on a protocol that Boar does not check play through the proxy with Boar running, but unchecked.
+@ExtendWith(NoFaults.class)
 class UncheckedVersionsTest {
     private EventLoopGroup group;
     private ClientListener listener;
@@ -147,6 +150,7 @@ class UncheckedVersionsTest {
             String log = this.logged.toString(StandardCharsets.UTF_8);
             assertEquals(1, log.split("Boar does not check players on protocol " + codec.getProtocolVersion() + ",", -1).length - 1, log);
             assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
+            TestBoar.assertNoFaults();
         } finally {
             server.close();
             next.close();
