@@ -7,6 +7,7 @@ import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.fault.Fault;
+import ac.boar.anticheat.packets.other.PacketCheckRunner;
 import ac.boar.anticheat.packets.player.PlayerInventoryPackets;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleType;
@@ -71,6 +72,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -1026,23 +1028,125 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar's listener of the loading screens has the end of this one.
+    // Boar's listener of the packet checks gets the TextPacket, which has no route, after a listener just before it. Under a route, the checks would run where the first of Boar's listeners is.
     @Test
     void givesAPacketTypeWithNoRouteToTheListeners() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Seen seen = this.seen(session, player);
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                seen.packets.add("listener");
+            }
+        }, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()));
+
+        fromClient(session, player, new TextPacket());
+        assertEquals(List.of("listener", "TextPacket"), seen.packets);
+        this.assertNothingFailed();
+    }
+
+    // With debug mode on, the client answers a latency packet of Boar's own, and sends a MobEquipment for a slot past the hotbar, which the inventory step refuses.
+    @Test
+    void writesADebugLineForARefusedPacketButNotForAnAnswerToBoarsOwnLatencyPacket() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        long id = 987_654_321L;
+        NetworkStackLatencyPacket answer = new NetworkStackLatencyPacket();
+        answer.setTimestamp(id * 1_000_000);
+        int start = this.logged.toString(StandardCharsets.UTF_8).length();
+        List<BoarPacketContext> contexts = onLoop(session, () -> {
+            player.getAckTransport().onPingSent(id, true);
+            Boar.getConfig().setDebugMode(true);
+            try {
+                return List.of(fromClientOnLoop(player, answer), fromClientOnLoop(player, hold(9)));
+            } finally {
+                Boar.getConfig().setDebugMode(false);
+            }
+        });
+
+        assertTrue(contexts.get(0).cancelled());
+        assertTrue(contexts.get(1).cancelled());
+        String log = this.logged.toString(StandardCharsets.UTF_8).substring(start);
+        List<String> lines = log.lines().filter(line -> line.contains("[packet-debug]")).toList();
+        assertEquals(1, lines.size(), log);
+        assertTrue(lines.getFirst().endsWith("Tester: [packet-debug] cancelled MobEquipmentPacket from the client step=inventory reason=hotbar slot out of range"), lines.getFirst());
+        this.assertNothingFailed();
+    }
+
+    // A listener before Boar's own cancels each loading screen packet. The client ends loading screen 8 while Boar has it in loading screen 7, and then ends 7.
+    @Test
+    void endsTheLoadingScreenBeforeTheChecksAlsoWhenAListenerCancelledTheEnd() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        StateSeen seen = this.stateSeen(session, player);
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof ServerboundLoadingScreenPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        }, listeners -> 0);
         onLoop(session, () -> {
             player.inLoadingScreen = true;
             player.currentLoadingScreen = 7;
             return null;
         });
+
+        assertTrue(fromClient(session, player, endLoadingScreen(8)).cancelled());
+        assertTrue(fromClient(session, player, endLoadingScreen(7)).cancelled());
+        assertEquals(List.of("ServerboundLoadingScreenPacket inLoadingScreen=true", "ServerboundLoadingScreenPacket inLoadingScreen=false"), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    // A listener before Boar's own cancels each of the client's latency answers. The client answers one at a time, up to the answer that applies the batch with the game type.
+    @Test
+    void appliesABatchBeforeTheChecksAlsoWhenAListenerCancelledItsAnswer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        StateSeen seen = this.stateSeen(session, player);
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof NetworkStackLatencyPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        }, listeners -> 0);
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(creative);
+        this.server.send(new Flush());
+        for (NetworkStackLatencyPacket latency : this.latencyAfter(SetPlayerGameTypePacket.class)) {
+            int answers = seen.seen.size();
+            this.answer(latency);
+            awaitOnLoop(session, () -> seen.seen.size() > answers);
+            if (onLoop(session, () -> player.gameType) == GameType.CREATIVE) {
+                break;
+            }
+        }
+
+        assertEquals(GameType.CREATIVE, onLoop(session, () -> player.gameType));
+        assertEquals("NetworkStackLatencyPacket gameType=CREATIVE", seen.seen.getLast(), seen.seen.toString());
+        this.assertNothingFailed();
+    }
+
+    // The client's end of this loading screen.
+    private static ServerboundLoadingScreenPacket endLoadingScreen(int id) {
         ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
         end.setType(ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
-        end.setLoadingScreenId(7);
+        end.setLoadingScreenId(id);
+        return end;
+    }
 
-        fromClient(session, player, end);
-        assertFalse(onLoop(session, () -> player.inLoadingScreen));
-        this.assertNothingFailed();
+    // Puts a StateSeen check in the player's checks.
+    private StateSeen stateSeen(Session session, BoarPlayer player) throws Exception {
+        return onLoop(session, () -> {
+            StateSeen check = new StateSeen(player);
+            player.getCheckHolder().put(StateSeen.class, check);
+            return check;
+        });
     }
 
     // One listener before Boar's own cancels the MobEquipment of slot 1, and one after Boar's own sees each cancel. The inventory step cancels the MobEquipment of slot 9.
@@ -1163,11 +1267,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
         this.driveABoat(session, player);
         this.openInventory(session, player);
-        StateSeen seen = onLoop(session, () -> {
-            StateSeen check = new StateSeen(player);
-            player.getCheckHolder().put(StateSeen.class, check);
-            return check;
-        });
+        StateSeen seen = this.stateSeen(session, player);
         ItemStackRequestPacket move = new ItemStackRequestPacket();
         move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
         InteractPacket leave = new InteractPacket();
@@ -1237,11 +1337,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // Gives this packet to Boar's pipeline as one from the client, on the player's event loop, and does not send it on.
     private static BoarPacketContext fromClient(Session session, BoarPlayer player, BedrockPacket packet) throws Exception {
-        return onLoop(session, () -> {
-            BoarPacketContext context = new BoarPacketContext(player, packet);
-            BoarPipeline.fromClient(context);
-            return context;
-        });
+        return onLoop(session, () -> fromClientOnLoop(player, packet));
+    }
+
+    // As above, for a caller on the player's event loop.
+    private static BoarPacketContext fromClientOnLoop(BoarPlayer player, BedrockPacket packet) {
+        BoarPacketContext context = new BoarPacketContext(player, packet);
+        BoarPipeline.fromClient(context);
+        return context;
     }
 
     // A break far out of reach, a CONTINUE_BREAK, which Boar never passes, and a drop. Then the far break alone.
@@ -1845,7 +1948,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return attributes;
     }
 
-    // A check that keeps, for each packet it sees, the part of Boar's state that the packet's inventory or vehicle step changes.
+    // A check that keeps, for each packet it sees, the part of Boar's state that the step before the checks changes.
     @CheckInfo(name = "StateSeen")
     private static final class StateSeen extends BaseCheck implements PacketCheck {
         final List<String> seen = new CopyOnWriteArrayList<>();
@@ -1862,6 +1965,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 case MobEquipmentPacket ignored -> this.seen.add(name + " held=" + this.player.compensatedInventory.heldItemSlot);
                 case InteractPacket ignored -> this.seen.add(name + " pendingLeave=" + this.player.vehicleData.pendingLeave);
                 case ContainerClosePacket ignored -> this.seen.add(name + " open=" + (this.player.compensatedInventory.openContainer != null));
+                case ServerboundLoadingScreenPacket ignored -> this.seen.add(name + " inLoadingScreen=" + this.player.inLoadingScreen);
+                case NetworkStackLatencyPacket ignored -> this.seen.add(name + " gameType=" + this.player.gameType);
                 default -> {
                 }
             }
