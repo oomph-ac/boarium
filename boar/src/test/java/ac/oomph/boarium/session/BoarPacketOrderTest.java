@@ -10,8 +10,10 @@ import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.packets.other.PacketCheckRunner;
 import ac.boar.anticheat.packets.player.PlayerInventoryPackets;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.util.math.Direction;
+import ac.boar.anticheat.validator.blockbreak.ServerBreakBlockValidator;
 import ac.boar.api.anticheat.annotations.CheckInfo;
 import ac.boar.protocol.BoarPacketContext;
 import ac.boar.protocol.BoarPipeline;
@@ -71,6 +73,7 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -1132,6 +1135,74 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The checks see an input before its tick counts the player's tick and before its end clears the riptide flag.
+    @Test
+    void runsTheChecksBeforeTheTickAndTheEndOfAnInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        StateSeen seen = this.stateSeen(session, player);
+        long before = onLoop(session, () -> {
+            player.dirtyRiptide = true;
+            return player.tick;
+        });
+
+        this.forward(authInput());
+        assertEquals(List.of("PlayerAuthInputPacket tick=" + before + " dirtyRiptide=true"), seen.seen);
+        assertNotEquals(before, onLoop(session, () -> player.tick));
+        assertFalse(onLoop(session, () -> player.dirtyRiptide));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, so that Bad Packet A cancels the input without a kick. The ride has a claim of the last input, which holds for one input only.
+    @Test
+    void clearsTheRideClaimOfTheLastInputAlsoForAnInputACheckCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        mitigationsOff(session, player);
+        Field claim = VehicleData.class.getDeclaredField("lastMatchedClaim");
+        claim.setAccessible(true);
+        Constructor<?> position = claim.getType().getDeclaredConstructor(long.class, long.class, float.class, float.class, float.class);
+        position.setAccessible(true);
+        onLoop(session, () -> {
+            claim.set(player.vehicleData, position.newInstance(player.tick, player.simulationFrame, 0F, 0F, 0F));
+            return null;
+        });
+        PlayerAuthInputPacket notANumber = authInput();
+        notANumber.setPosition(Vector3f.from(Float.NaN, 64, 0));
+
+        this.client.session.get().sendPacket(notANumber);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(PlayerAuthInputPacket.class::isInstance), toServer.toString());
+        assertNull(onLoop(session, () -> claim.get(player.vehicleData)));
+        this.assertNothingFailed();
+    }
+
+    // The ride has a claim of the last input, which holds for one input only. The tick calls the break validator before its ride work, and the probe in its place reads the claim then.
+    @Test
+    void clearsTheRideClaimOfTheLastInputBeforeTheTick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        Field claim = VehicleData.class.getDeclaredField("lastMatchedClaim");
+        claim.setAccessible(true);
+        Constructor<?> position = claim.getType().getDeclaredConstructor(long.class, long.class, float.class, float.class, float.class);
+        position.setAccessible(true);
+        ClaimProbe probe = onLoop(session, () -> {
+            claim.set(player.vehicleData, position.newInstance(player.tick, player.simulationFrame, 0F, 0F, 0F));
+            ClaimProbe validator = new ClaimProbe(player, claim);
+            player.serverBreakBlockValidator = validator;
+            return validator;
+        });
+
+        this.client.session.get().sendPacket(authInput());
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertEquals(List.of(false), probe.claimAtTick);
+        this.assertNothingFailed();
+    }
+
     // The client's end of this loading screen.
     private static ServerboundLoadingScreenPacket endLoadingScreen(int id) {
         ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
@@ -1967,9 +2038,32 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 case ContainerClosePacket ignored -> this.seen.add(name + " open=" + (this.player.compensatedInventory.openContainer != null));
                 case ServerboundLoadingScreenPacket ignored -> this.seen.add(name + " inLoadingScreen=" + this.player.inLoadingScreen);
                 case NetworkStackLatencyPacket ignored -> this.seen.add(name + " gameType=" + this.player.gameType);
+                case PlayerAuthInputPacket ignored -> this.seen.add(name + " tick=" + this.player.tick + " dirtyRiptide=" + this.player.dirtyRiptide);
                 default -> {
                 }
             }
+        }
+    }
+
+    // Boar's break validator, which also keeps, at each call of the tick, whether the ride still has a claim of the last input.
+    @CheckInfo(name = "Block Break")
+    private static final class ClaimProbe extends ServerBreakBlockValidator {
+        final List<Boolean> claimAtTick = new CopyOnWriteArrayList<>();
+        private final Field claim;
+
+        ClaimProbe(BoarPlayer player, Field claim) {
+            super(player);
+            this.claim = claim;
+        }
+
+        @Override
+        public void handle(PlayerAuthInputPacket packet) {
+            try {
+                this.claimAtTick.add(this.player.vehicleData != null && this.claim.get(this.player.vehicleData) != null);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+            super.handle(packet);
         }
     }
 
