@@ -3,9 +3,8 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
-import ac.boar.protocol.PacketEvents;
-import ac.boar.protocol.api.CloudburstPacketEvent;
-import ac.boar.protocol.api.PacketListener;
+import ac.boar.protocol.BoarPacketContext;
+import ac.boar.protocol.BoarPipeline;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
 import ac.oomph.boarium.session.PacketContext;
@@ -206,28 +205,22 @@ final class BoarProcessor implements Processor {
     }
 
     /**
-     * Shows a packet to each of Boar's listeners, as one the client sent when {@code received} is set, or one sent to the client otherwise.
-     * A listener that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
+     * Shows a packet to Boar, as one the client sent when {@code received} is set, or one sent to the client otherwise, and runs the tasks Boar left for after it.
+     * A task that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
      *
-     * @return false when a listener cancelled the packet
+     * @return false when Boar cancelled the packet
      */
     static boolean passes(BoarPlayer player, BedrockPacket packet, boolean received) {
-        CloudburstPacketEvent event = new CloudburstPacketEvent(player, packet);
-        for (PacketListener listener : PacketEvents.getApi().getListeners()) {
-            try {
-                if (received) {
-                    listener.onPacketReceived(event);
-                } else {
-                    listener.onPacketSend(event);
-                }
-            } catch (Throwable e) {
-                player.fault("listener " + listener.getClass().getSimpleName() + " on " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), e);
-            }
+        BoarPacketContext context = new BoarPacketContext(player, packet);
+        if (received) {
+            BoarPipeline.fromClient(context);
+        } else {
+            BoarPipeline.fromServer(context);
         }
-        if (event.isCancelled()) {
+        if (context.cancelled()) {
             return false;
         }
-        for (Runnable task : event.getPostTasks()) {
+        for (Runnable task : context.postTasks()) {
             try {
                 task.run();
             } catch (Throwable e) {
