@@ -108,8 +108,6 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -2658,28 +2656,6 @@ class BoarSessionTest extends BoarSessionBase {
             received.add(packet.getClass());
         }
         return received;
-    }
-
-    // The fault in this place, which the test causes on purpose. assertNothingFailed no longer fails on it, nor on the lines the log has of it.
-    private Fault expectFault(String place) throws InterruptedException {
-        Fault fault = TestBoar.expectFault(place);
-        StringWriter trace = new StringWriter();
-        if (fault.cause() != null) {
-            fault.cause().printStackTrace(new PrintWriter(trace));
-        }
-        String n = System.lineSeparator();
-        // Nothing is logged between the read and the write.
-        synchronized (this.logged) {
-            String log = this.logged.toString(StandardCharsets.UTF_8);
-            int line = log.indexOf(" ERROR Boar - Error in " + place);
-            int traceStart = line < 0 ? -1 : log.indexOf(n, line) + n.length();
-            if (line >= 0 && log.startsWith(trace.toString(), traceStart)) {
-                int lineStart = log.lastIndexOf(n, line) < 0 ? 0 : log.lastIndexOf(n, line) + n.length();
-                this.logged.reset();
-                this.logged.writeBytes((log.substring(0, lineStart) + log.substring(traceStart + trace.toString().length())).getBytes(StandardCharsets.UTF_8));
-            }
-        }
-        return fault;
     }
 
     // A custom block of 1 state. cubecraft:tiles and cubecraft:lamp sort after stone and air by name hash, so they move neither.

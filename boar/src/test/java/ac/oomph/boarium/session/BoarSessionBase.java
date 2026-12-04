@@ -1,6 +1,7 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.violation.ViolationListener;
 import ac.boar.protocol.PacketEvents;
@@ -64,6 +65,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -421,6 +424,28 @@ abstract class BoarSessionBase {
         input.setRawMoveVector(Vector2f.ZERO);
         input.setTick(1);
         return input;
+    }
+
+    // The fault in this place, which the test causes on purpose. assertNothingFailed no longer fails on it, nor on the lines the log has of it.
+    Fault expectFault(String place) throws InterruptedException {
+        Fault fault = TestBoar.expectFault(place);
+        StringWriter trace = new StringWriter();
+        if (fault.cause() != null) {
+            fault.cause().printStackTrace(new PrintWriter(trace));
+        }
+        String n = System.lineSeparator();
+        // Nothing is logged between the read and the write.
+        synchronized (this.logged) {
+            String log = this.logged.toString(StandardCharsets.UTF_8);
+            int line = log.indexOf(" ERROR Boar - Error in " + place);
+            int traceStart = line < 0 ? -1 : log.indexOf(n, line) + n.length();
+            if (line >= 0 && log.startsWith(trace.toString(), traceStart)) {
+                int lineStart = log.lastIndexOf(n, line) < 0 ? 0 : log.lastIndexOf(n, line) + n.length();
+                this.logged.reset();
+                this.logged.writeBytes((log.substring(0, lineStart) + log.substring(traceStart + trace.toString().length())).getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return fault;
     }
 
     // Boar reports what its own code throws as a fault, and does not log each fault. boarium logs what it throws, and the log goes to standard error.
