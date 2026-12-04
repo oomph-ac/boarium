@@ -16,6 +16,8 @@ Requires JDK 21.
 ./gradlew build
 ```
 
+The build uses the Boar checkout in `../Boar` when that folder exists, and the published Boar snapshot when it does not. To use a Boar checkout in a different folder, add `-PboarDir=<folder>`.
+
 ## Running
 
 ```
