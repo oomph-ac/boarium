@@ -126,9 +126,9 @@ public final class BoariumBoar {
                     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .disable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
                     .disable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES);
-            // Boar no longer reads this key, so an owner who set it to only log would otherwise not know that Boar acts.
-            if (mapper.readTree(path.toFile()).has("disable-mitigations")) {
-                LOG.warn("Boar no longer reads disable-mitigations in {}: Boar acts on what it finds. Delete the line.", path);
+            // An owner who set Boar to only log would otherwise not know that Boar acts.
+            if (mapper.readTree(path.toFile()).path("disable-mitigations").asBoolean()) {
+                LOG.warn("boarium does not follow disable-mitigations: true in {}: Boar acts on what it finds", path);
             }
             return mapper.readValue(path.toFile(), Config.class);
         } catch (IOException | RuntimeException e) {

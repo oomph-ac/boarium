@@ -170,6 +170,12 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         player.setPacketInjector(session::sendToServer);
     }
 
+    // On boarium Boar acts on what it finds, whatever disable-mitigations in Boar's own config says.
+    @Override
+    protected boolean shouldDisableMitigations(Session session) {
+        return false;
+    }
+
     // The client data's DeviceOS, or 0 (unknown) when it has none or it does not fit in an int.
     static int deviceOs(byte[] clientData) {
         try {
