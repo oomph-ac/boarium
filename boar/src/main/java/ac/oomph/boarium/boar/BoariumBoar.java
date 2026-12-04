@@ -46,14 +46,13 @@ public final class BoariumBoar {
     /**
      * Starts Boar, which can run once in a JVM, with its config in {@code dataFolder}.
      *
-     * @param mitigations whether Boar may change what players do, such as setting them back
-     * @param alertLimit  how many of Boar's flags a second for each player and check go to the console, or 0 for all
+     * @param alertLimit how many of Boar's flags a second for each player and check go to the console, or 0 for all
      * @return the processors for {@link ac.oomph.boarium.session.SessionSettings}, which give each player to Boar
      * @throws IllegalArgumentException if alertLimit is negative
      * @throws IllegalStateException if Boar has started already
      * @throws IOException if Boar's config cannot be read, or its default cannot be written
      */
-    public static synchronized Function<ClientLogin, Processor> start(Path dataFolder, boolean mitigations, int alertLimit) throws IOException {
+    public static synchronized Function<ClientLogin, Processor> start(Path dataFolder, int alertLimit) throws IOException {
         if (alertLimit < 0) {
             throw new IllegalArgumentException("alertLimit must be 0 or more, got " + alertLimit);
         }
@@ -70,7 +69,7 @@ public final class BoariumBoar {
             BedrockItems.forProtocol(protocol);
         }
         started = true;
-        BoariumPlayerManager players = new BoariumPlayerManager(mitigations, alertLimit);
+        BoariumPlayerManager players = new BoariumPlayerManager(alertLimit);
         Boar.getInstance().init(new BoariumPlatform(dataFolder, players));
         // Boar's own alerts reach only those who turn them on with a command, and boarium has no commands.
         Boar.getInstance().getViolationRegistry().register(players.alerts);
@@ -81,10 +80,6 @@ public final class BoariumBoar {
         Map<Integer, BoarProcessor> processors = new ConcurrentHashMap<>();
         for (int protocol : CHECKED_PROTOCOLS) {
             processors.put(protocol, new BoarProcessor(players, BedrockVersions.codec(protocol)));
-        }
-        // disable-mitigations: false is Boar's default, so only a true is the owner's choice and worth a warning.
-        if (Boar.getConfig().disableMitigations() && mitigations) {
-            LOG.warn("Boar's config says disable-mitigations: true, but boarium's boar_mitigations: true decides");
         }
         return login -> {
             BedrockCodec codec = login.session().getCodec();
@@ -118,11 +113,15 @@ public final class BoariumBoar {
         }
         try {
             // Read as Boar's ConfigLoader reads it.
-            return new ObjectMapper(new YAMLFactory())
+            ObjectMapper mapper = new ObjectMapper(new YAMLFactory())
                     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .disable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-                    .disable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
-                    .readValue(path.toFile(), Config.class);
+                    .disable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES);
+            // Boar no longer reads this key, so an owner who set it to only log would otherwise not know that Boar acts.
+            if (mapper.readTree(path.toFile()).has("disable-mitigations")) {
+                LOG.warn("Boar no longer reads disable-mitigations in {}: Boar acts on what it finds. Delete the line.", path);
+            }
+            return mapper.readValue(path.toFile(), Config.class);
         } catch (IOException | RuntimeException e) {
             throw new IOException("cannot read Boar's config " + path + ": " + e.getMessage(), e);
         }

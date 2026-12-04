@@ -4,7 +4,7 @@ boarium is a Minecraft: Bedrock Edition proxy built on the design of [Spectrum](
 
 Clients join boarium over NetherNet, and over RakNet when it is turned on. boarium talks to downstream servers with the Spectrum protocol as [oomph-ac/spectrum-internal](https://github.com/oomph-ac/spectrum-internal) speaks it, so servers that run [spectrum-pm-internal](https://github.com/oomph-ac/spectrum-pm-internal) or [spectrum-df-internal](https://github.com/oomph-ac/spectrum-df-internal) can sit behind it. The public spectrum-pm and spectrum-df use an older frame format and do not work with boarium.
 
-boarium is in early development. It logs players in, passes packets between them and their server, and moves them between servers, as Spectrum does. Boar checks players and, with `boar_mitigations` on as it is by default, corrects what they do on the server's side.
+boarium is in early development. It logs players in, passes packets between them and their server, and moves them between servers, as Spectrum does. Boar checks players and corrects what they do on the server's side.
 
 To put boarium in front of a Dragonfly server, follow [SETUP.md](SETUP.md).
 
@@ -51,7 +51,6 @@ On its first start, boarium writes a default `config.yml` at the given path, or 
 | `latency_interval` | `3000` | How often, in milliseconds, each player's latency is sent to its server. |
 | `shutdown_message` | `boarium closed.` | What players see when boarium shuts down. |
 | `boar_enabled` | `true` | Whether the Boar anticheat checks players. |
-| `boar_mitigations` | `true` | Whether Boar may change what players do: set them back, cancel or undo their actions, make them let go of an item they are using, or kick them. When it is off, Boar only logs what it finds. |
 | `boar_alert_limit` | `1` | How many of Boar's flags a second, for each player and check, boarium logs to its console. The next line after some were held back ends with `(+N more)`. 0 logs every flag. Boar still counts and acts on every flag. |
 
 boarium does not start when its config has a key it does not take, such as a misspelt one, and names that key.
@@ -60,6 +59,6 @@ With `listen` on one address, the WebRTC library under NetherNet logs a few warn
 
 While NetherNet is on, boarium keeps the key that the game trusts the server by in `nethernet/identity.pem`, next to boarium's config, and creates it on its first start. Back it up with the config: if it is deleted, every player has to confirm the server again. The file cannot be a symbolic link, as some secret mounts make it, so copy it in. NetherNet does not start if the file cannot be read.
 
-Boar keeps its own config in a `boar` folder next to boarium's config, and writes the default `boar/config.yml` on its first start. boarium does not start if that file cannot be read. `boar_mitigations` takes the place of `disable-mitigations` in that file, and boarium warns at start when that file sets `disable-mitigations: true` while `boar_mitigations` is on.
+Boar keeps its own config in a `boar` folder next to boarium's config, and writes the default `boar/config.yml` on its first start. boarium does not start if that file cannot be read.
 
-boarium logs Boar's flags to its console, up to `boar_alert_limit`, in one line each: Boar's alert, with the `prefix` from Boar's config, and whether `boar_mitigations` lets Boar act on the player. A movement trace that Boar adds with `debug-mode` on goes to the DEBUG level, which boarium shows when started with `JAVA_OPTS=-Dorg.slf4j.simpleLogger.log.Boar=debug`.
+boarium logs Boar's flags to its console, up to `boar_alert_limit`. Each flag is one line: Boar's alert, with the `prefix` from Boar's config. A movement trace that Boar adds with `debug-mode` on goes to the DEBUG level, which boarium shows when started with `JAVA_OPTS=-Dorg.slf4j.simpleLogger.log.Boar=debug`.

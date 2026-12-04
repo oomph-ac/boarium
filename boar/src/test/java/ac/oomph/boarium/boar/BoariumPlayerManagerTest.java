@@ -5,16 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoariumPlayerManagerTest {
-
-    @Test
-    void disablesMitigationsUnlessTheyAreOn() {
-        assertTrue(new BoariumPlayerManager(false, 1).shouldDisableMitigations(null));
-        assertFalse(new BoariumPlayerManager(true, 1).shouldDisableMitigations(null));
-    }
 
     // UWP (7), WIN32 (8) and XBOX (13), as in Geyser's BedrockPlatform. 0 is what a client data without a DeviceOS reads as, and -1 and 16 are outside Geyser's platforms.
     @Test

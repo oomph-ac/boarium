@@ -25,11 +25,6 @@ public final class TestBoar {
         ((BoariumPlayerManager.AckTransport) player.getAckTransport()).serverBatchOpen = true;
     }
 
-    // Sets boarium's boar_mitigations for the players added from now on.
-    public static void mitigations(boolean on) {
-        ((BoariumPlayerManager) Boar.getInstance().getPlayerManager()).mitigations = on;
-    }
-
     // Whether the console's limit on Boar's flags still keeps a count for this player.
     public static boolean tracksAlertsOf(BoarPlayer player) {
         return ((BoariumPlayerManager) Boar.getInstance().getPlayerManager()).alerts.limiter.tracks(player);
@@ -42,7 +37,7 @@ public final class TestBoar {
 
     public static synchronized Function<ClientLogin, Processor> start() throws IOException {
         if (processors == null) {
-            processors = BoariumBoar.start(Files.createTempDirectory(Files.createDirectories(Path.of("build")), "boar"), false, 1);
+            processors = BoariumBoar.start(Files.createTempDirectory(Files.createDirectories(Path.of("build")), "boar"), 1);
             Boar.getConfig().setStaticSeatIdentifiers(List.of(STATIC_SEAT));
         }
         return processors;

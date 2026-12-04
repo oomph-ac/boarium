@@ -59,10 +59,6 @@ final class PlayerEntity implements Entity {
     // Boar asks for this when the server says the player uses an item but the client never started that use. It stops the use on the server with the transaction a real client sends when it lets go of an item.
     @Override
     public void releaseItem() {
-        // Boar calls this even with mitigations off, and a release can fire a bow on the server.
-        if (this.player.disableMitigations()) {
-            return;
-        }
         CompensatedInventory inventory = this.player.compensatedInventory;
         InventoryTransactionPacket release = new InventoryTransactionPacket();
         release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);

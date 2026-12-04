@@ -25,7 +25,7 @@ import java.util.Set;
  * A port of 0 in the file means the listen port, and is read as that port here, so a port is 0 only when the listen port is.
  */
 public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, String server, String fallbackServer, boolean xboxAuth, String motd, String subMotd, int maxPlayers, Duration latencyInterval,
-                            String shutdownMessage, boolean boarEnabled, boolean boarMitigations, int boarAlertLimit) {
+                            String shutdownMessage, boolean boarEnabled, int boarAlertLimit) {
 
     /**
      * @param port                     the UDP port
@@ -101,16 +101,13 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
             shutdown_message: boarium closed.
             # Whether the Boar anticheat checks players. Boar keeps its own config in boar/config.yml, next to this file.
             boar_enabled: true
-            # Whether Boar may change what players do: set them back, cancel or undo their actions, make them let go of an item they are using, or kick them.
-            # When it is off, Boar only logs what it finds.
-            boar_mitigations: true
             # How many of Boar's flags a second, for each player and check, boarium logs to its console. 0 logs every flag.
             boar_alert_limit: 1
             """;
 
     // The keys each section of the file takes, by the section's name; "" is the top of the file.
     private static final Map<String, List<String>> SECTIONS = Map.of(
-            "", List.of("listen", "raknet", "nethernet", "server", "fallback_server", "xbox_auth", "motd", "sub_motd", "max_players", "latency_interval", "shutdown_message", "boar_enabled", "boar_mitigations", "boar_alert_limit"),
+            "", List.of("listen", "raknet", "nethernet", "server", "fallback_server", "xbox_auth", "motd", "sub_motd", "max_players", "latency_interval", "shutdown_message", "boar_enabled", "boar_alert_limit"),
             "raknet", List.of("enabled", "port", "max_connections_per_address", "packet_limit", "rate_limiting"),
             "nethernet", List.of("enabled", "port", "signaling_port", "https", "advertise_addresses", "stun_discovery"),
             "nethernet.https", List.of("certificate", "private_key", "password"));
@@ -120,6 +117,9 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
             Map.entry("nethernet_certificate", "nethernet.https.certificate"),
             Map.entry("nethernet_private_key", "nethernet.https.private_key"),
             Map.entry("nethernet_password", "nethernet.https.password"));
+
+    // Keys that boarium no longer takes, each with what to tell the owner.
+    private static final Map<String, String> REMOVED_KEYS = Map.of("boar_mitigations", "boar_mitigations is gone, as Boar always acts on what it finds; delete the line");
 
     /**
      * Reads the config at {@code path}, writing the default one there first if there is none.
@@ -166,6 +166,11 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
                 moved.add(key.getKey() + " is now " + key.getValue());
             }
         }
+        REMOVED_KEYS.forEach((key, message) -> {
+            if (map.containsKey(key)) {
+                moved.add(message);
+            }
+        });
         if (!moved.isEmpty()) {
             errors.add(String.join("; ", moved));
         }
@@ -205,7 +210,6 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
                 Duration.ofMillis(values.integer("latency_interval", 3000, 1, Integer.MAX_VALUE)),
                 values.get("shutdown_message", String.class, "boarium closed."),
                 values.get("boar_enabled", Boolean.class, true),
-                values.get("boar_mitigations", Boolean.class, true),
                 values.integer("boar_alert_limit", 1, 0, Integer.MAX_VALUE));
     }
 
@@ -215,7 +219,7 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
         List<String> unknown = new ArrayList<>();
         for (Object key : map.keySet()) {
             String name = String.valueOf(key);
-            boolean moved = section.isEmpty() && MOVED_KEYS.stream().anyMatch(entry -> entry.getKey().equals(name));
+            boolean moved = section.isEmpty() && (MOVED_KEYS.stream().anyMatch(entry -> entry.getKey().equals(name)) || REMOVED_KEYS.containsKey(name));
             if (!keys.contains(name) && !moved) {
                 String closest = keys.stream().min(Comparator.comparingInt(k -> distance(k, name))).orElseThrow();
                 unknown.add(distance(closest, name) <= Math.min(2, name.length() / 2) ? name + " (did you mean " + closest + "?)" : name);

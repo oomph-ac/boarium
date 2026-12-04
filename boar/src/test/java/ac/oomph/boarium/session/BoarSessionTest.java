@@ -222,7 +222,6 @@ class BoarSessionTest {
 
     @AfterEach
     void tearDown() {
-        TestBoar.mitigations(false);
         System.setErr(this.stderr);
         if (this.listener != null) {
             this.listener.close().syncUninterruptibly();
@@ -248,8 +247,6 @@ class BoarSessionTest {
         assertTrue(RECORDER.sent.contains(StartGamePacket.class));
         // Boar's movement checks skip a player in a loading screen.
         assertFalse(player.inLoadingScreen);
-        // TestBoar starts Boar with mitigations off.
-        assertTrue(player.disableMitigations());
 
         this.client.session.get().disconnect();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -303,51 +300,58 @@ class BoarSessionTest {
         this.assertNothingFailed();
     }
 
-    // A pitch past straight down fails Boar's Bad Packet B.
+    // A pitch past straight down fails Boar's Bad Packet B, and Boar kicks the player for it.
     @Test
     void logsAFlagToTheConsole() throws Exception {
         this.spawn();
         this.sendPitch(100);
 
-        String flag = " INFO Boar - Boar > Tester failed Bad Packet (B) x1 claimedPitch=100.0, wrappedPitch=90.0 [mitigations off]" + System.lineSeparator();
+        String flag = " INFO Boar - Boar > Tester failed Bad Packet (B) x1 claimedPitch=100.0, wrappedPitch=90.0" + System.lineSeparator();
         String log = this.awaitLog(flag);
         assertEquals(1, occurrences(log, flag), log);
         assertFalse(log.contains("§"), log);
+        String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+        assertTrue(kick.endsWith("Invalid auth input packet!"), kick);
         this.assertNothingFailed();
     }
 
-    // TestBoar's boar_alert_limit is 1.
+    // TestBoar's boar_alert_limit is 1. The test fails a check of its own, since Boar kicks the player at a flag of Bad Packet B.
     @Test
     void holdsBackFlagsPastTheAlertLimitAndCountsThemWhenThePlayerLeaves() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        List<String> flags = this.violationsWhile(player, () -> {
+        BaseCheck check = new BaseCheck(player, "Limit", "", false);
+        List<String> flags = this.violationsWhile(player, () -> onLoop(session, () -> {
             for (int i = 0; i < 5; i++) {
-                this.sendPitch(100);
+                check.fail("held");
             }
-            awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= 5);
             return null;
-        });
+        }));
         assertEquals(5, flags.size(), flags.toString());
         Thread.sleep(1100);
-        this.sendPitch(100);
+        onLoop(session, () -> {
+            check.fail("held");
+            return null;
+        });
 
-        String next = " INFO Boar - Boar > Tester failed Bad Packet (B) x6 claimedPitch=100.0, wrappedPitch=90.0 [mitigations off] (+4 more)" + System.lineSeparator();
+        String next = " INFO Boar - Boar > Tester failed Limit x6 held (+4 more)" + System.lineSeparator();
         String log = this.awaitLog(next);
-        assertEquals(2, occurrences(log, "failed Bad Packet (B)"), log);
-        assertTrue(log.contains(" x1 claimedPitch=100.0, wrappedPitch=90.0 [mitigations off]" + System.lineSeparator()), log);
+        assertEquals(2, occurrences(log, "failed Limit"), log);
+        assertTrue(log.contains(" x1 held" + System.lineSeparator()), log);
         assertEquals(1, occurrences(log, next), log);
 
         // 3 more in the same second, which only the player's leaving reports
-        for (int i = 0; i < 3; i++) {
-            this.sendPitch(100);
-        }
-        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= 9);
+        onLoop(session, () -> {
+            for (int i = 0; i < 3; i++) {
+                check.fail("held");
+            }
+            return null;
+        });
         assertTrue(TestBoar.tracksAlertsOf(player));
         this.client.session.get().disconnect();
-        String last = " INFO Boar - Boar > Tester failed Bad Packet (B) (+3 more)" + System.lineSeparator();
+        String last = " INFO Boar - Boar > Tester failed Limit (+3 more)" + System.lineSeparator();
         log = this.awaitLog(last);
-        assertEquals(3, occurrences(log, "failed Bad Packet (B)"), log);
+        assertEquals(3, occurrences(log, "failed Limit"), log);
         assertFalse(TestBoar.tracksAlertsOf(player));
         this.assertNothingFailed();
     }
@@ -361,7 +365,7 @@ class BoarSessionTest {
 
         String n = System.lineSeparator();
         String log = this.awaitLog(" DEBUG Boar - path: prediction" + n + "tick=3" + n);
-        assertEquals(1, occurrences(log, " INFO Boar - Boar > Tester failed MovementCorrection x1 o: 0.5 [mitigations off]" + n), log);
+        assertEquals(1, occurrences(log, " INFO Boar - Boar > Tester failed MovementCorrection x1 o: 0.5" + n), log);
         this.assertNothingFailed();
     }
 
@@ -651,7 +655,7 @@ class BoarSessionTest {
     @EveryCheckedVersion
     void dropsTheItemInTheActionOrderOfItsVersion() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         InventoryActionData world = new InventoryActionData(InventorySource.fromWorldInteraction(InventorySource.Flag.DROP_ITEM), 0, ItemData.AIR, stones(64, 1));
         InventoryActionData container = new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 0, stones(64, 1), ItemData.AIR);
@@ -681,7 +685,7 @@ class BoarSessionTest {
     @EveryCheckedVersion
     void keepsTheWaterOfAWaterloggedStairBoarResends() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         int stairs = this.table().defaultIndex("minecraft:oak_stairs");
         int water = player.mappingInfo.waterId();
@@ -1074,26 +1078,9 @@ class BoarSessionTest {
     }
 
     @Test
-    void releasesNoItemWhileMitigationsAreOff() throws Exception {
+    void releasesTheHeldItemOnTheServer() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertTrue(player.disableMitigations());
-        this.holdStones(session, player, 2);
-
-        List<BedrockPacket> toServer = this.releaseFromBoar(session, player);
-        assertTrue(toServer.stream().noneMatch(InventoryTransactionPacket.class::isInstance), toServer.toString());
-        assertNull(this.server.received.poll(500, TimeUnit.MILLISECONDS));
-        this.assertNothingFailed();
-    }
-
-    @Test
-    void releasesTheHeldItemOnTheServerWhileMitigationsAreOn() throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        onLoop(session, () -> {
-            player.setDisableMitigations(false);
-            return null;
-        });
         this.holdStones(session, player, 2);
 
         List<BedrockPacket> toServer = this.releaseFromBoar(session, player);
@@ -1120,7 +1107,7 @@ class BoarSessionTest {
     @Test
     void sendsTheClientTheServersNewItemThatBoarHasNotApplied() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
 
         // The client gets the new stack, but does not acknowledge it, so Boar keeps the old one.
@@ -1143,7 +1130,7 @@ class BoarSessionTest {
     @Test
     void sendsTheClientBoarsCountAfterThePlacementsItAccepted() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         Vector3i feet = this.standOnAStoneFloor(session);
 
@@ -1163,7 +1150,7 @@ class BoarSessionTest {
     @Test
     void sendsTheClientTheItemAStackResponseMoved() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
 
         // The player opens its inventory, as dragonfly shows it, and moves the stack from slot 0 to slot 1.
@@ -1210,7 +1197,7 @@ class BoarSessionTest {
     @Test
     void sendsBoarsUndoWithoutWaitingForAQuietServer() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
 
         this.undoOutOfReach(session, 0, stones(64, 1));
@@ -1230,7 +1217,6 @@ class BoarSessionTest {
     // Boar cannot read a property without values, nor can the client, so with sorted IDs Boar knows none of the client's runtime IDs.
     @Test
     void leavesThePlayerUncheckedWhenItsRuntimeIdsAreUnknown() throws Exception {
-        TestBoar.mitigations(true);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(pipe(), noValues())));
         assertFalse(this.startGame.isBlockNetworkIdsHashed());
         assertNull(Boar.getInstance().getPlayerManager().get(session));
@@ -1273,12 +1259,11 @@ class BoarSessionTest {
 
     // With hashed IDs, Boar keeps the runtime ID of each block it cannot read, so it can send the block back.
     @Test
-    void keepsMitigationsOnWhenItCannotReadTheCustomBlocks() throws Exception {
-        TestBoar.mitigations(true);
+    void checksAPlayerWhoseCustomBlocksItCannotRead() throws Exception {
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), true, List.of(pipe(), noValues())));
         assertTrue(this.startGame.isBlockNetworkIdsHashed());
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
+        assertNotNull(player);
 
         this.readItemsOnTheClient();
         BedrockBlockTable table = this.table();
@@ -1296,10 +1281,9 @@ class BoarSessionTest {
     // The client keeps the last of two blocks with the same name: the pipe's 2 states, which move stone and air by 2.
     @Test
     void checksAPlayerWhoseServerListsABlockTwice() throws Exception {
-        TestBoar.mitigations(true);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(plainBlock("cubecraft:pipe"), pipe())));
         assertFalse(this.startGame.isBlockNetworkIdsHashed());
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 2;
         int stone = this.stoneRuntimeId + 2;
@@ -1319,12 +1303,11 @@ class BoarSessionTest {
     // The client skips the two blocks without vanilla_block_data, which sort before stone, so only the pipe's 2 states move stone and air, and the broken block does not make the IDs unknown.
     @Test
     void checksAPlayerWhoseServerSendsBlocksWithoutVanillaBlockData() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap level = NbtMap.builder().putString("name", "level").putList("enum", NbtType.INT, 0, 1, 2).build();
         BlockPropertyData vent = withoutVanillaBlockData(customBlock("cubecraft:vent", level, null, null));
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(withoutVanillaBlockData(noValues()), vent, pipe())));
         assertFalse(this.startGame.isBlockNetworkIdsHashed());
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 2;
         int stone = this.stoneRuntimeId + 2;
@@ -1344,12 +1327,11 @@ class BoarSessionTest {
     // The pipe's placement_direction trait gives it 4 states of minecraft:cardinal_direction, which move stone and air by 4.
     @Test
     void checksAPlayerWhoseServerSendsABlockWithTraits() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap direction = NbtMap.builder().putString("name", "minecraft:placement_direction").putCompound("enabled_states", NbtMap.builder().putByte("cardinal_direction", (byte) 1).build()).putFloat("y_rotation_offset", 0).build();
         BlockPropertyData pipe = new BlockPropertyData("cubecraft:pipe", NbtMap.builder().putList("traits", NbtType.COMPOUND, direction).putCompound("vanilla_block_data", VANILLA_BLOCK_DATA).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(pipe)));
         assertFalse(this.startGame.isBlockNetworkIdsHashed());
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 4;
         int stone = this.stoneRuntimeId + 4;
@@ -1367,22 +1349,12 @@ class BoarSessionTest {
         this.assertNothingFailed();
     }
 
-    @Test
-    void keepsMitigationsOnWhenItReadsEveryCustomBlock() throws Exception {
-        TestBoar.mitigations(true);
-        Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(pipe())));
-        assertFalse(Boar.getInstance().getPlayerManager().get(session).disableMitigations());
-        this.assertNothingFailed();
-    }
-
     // Without minecraft:collision_box, a custom block is a full cube to the client, and so to Boar.
     @Test
     @EveryCheckedVersion
     void standsOnACustomBlockFloor() throws Exception {
-        TestBoar.mitigations(true);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(plainBlock("cubecraft:tiles"))));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         int tiles = this.customRuntimeId(session, player);
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, this.airRuntimeId, tiles, 20));
@@ -1398,11 +1370,9 @@ class BoarSessionTest {
     @Test
     @EveryCheckedVersion
     void standsOnACustomSlab() throws Exception {
-        TestBoar.mitigations(true);
         BlockPropertyData shelf = customBlock("cubecraft:shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(shelf)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         int shelfId = this.customRuntimeId(session, player);
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, this.airRuntimeId, shelfId, 20, 0.5F));
@@ -1417,7 +1387,6 @@ class BoarSessionTest {
     // A transfer sends the client no new StartGame, so the player keeps the custom blocks of its first server until it leaves.
     @Test
     void keepsThePaletteOverATransferAndReleasesItAtDisconnect() throws Exception {
-        TestBoar.mitigations(true);
         BlockPropertyData shelf = customBlock("cubecraft:transfer_shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
         FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
         next.items = ITEMS;
@@ -1451,11 +1420,9 @@ class BoarSessionTest {
     // A custom block whose collision_box is disabled lets the player walk through it, where a full cube would stop them.
     @Test
     void walksThroughACustomBlockWithoutCollision() throws Exception {
-        TestBoar.mitigations(true);
         BlockPropertyData ghost = customBlock("cubecraft:ghost", null, NbtMap.builder().putBoolean("enabled", false).putList("boxes", NbtType.COMPOUND).build(), null);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(ghost)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         int ghostId = this.customRuntimeId(session, player);
         this.walksThroughAWall(session, player, ghostId, -1);
     }
@@ -1463,14 +1430,12 @@ class BoarSessionTest {
     // A permutation's collision_box applies to the states its condition matches: an open portcullis lets the player through, and a closed one is a full cube.
     @Test
     void walksThroughAnOpenCustomGate() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap open = NbtMap.builder().putString("name", "open").putList("enum", NbtType.BYTE, (byte) 0, (byte) 1).build();
         NbtMap opened = NbtMap.builder().putString("condition", "q.block_state('open') == true")
                 .putCompound("components", NbtMap.builder().putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", false).build()).build()).build();
         BlockPropertyData portcullis = customBlock("cubecraft:portcullis", open, null, opened);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(portcullis)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         // The first state is closed and the second open, since open is the only property.
         int closedId = this.customRuntimeId(session, player);
         Vector3i closed = this.walksThroughAWall(session, player, closedId + 1, closedId);
@@ -1481,7 +1446,6 @@ class BoarSessionTest {
     // An open gate as Geyser 2.12 sends a block of its custom mappings: string properties, molangVersion 1 and a q.block_property condition (BlockMappingsReader_v1).
     @Test
     void walksThroughAnOpenGeyserMappedGate() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap open = NbtMap.builder().putString("name", "open").putList("enum", NbtType.STRING, "false", "true").build();
         NbtMap opened = NbtMap.builder().putString("condition", "q.block_property('open') == 'true'")
                 .putCompound("components", NbtMap.builder().putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", false).putList("boxes", NbtType.COMPOUND).build()).build()).build();
@@ -1489,7 +1453,6 @@ class BoarSessionTest {
         BlockPropertyData gate = new BlockPropertyData(built.getName(), built.getProperties().toBuilder().putInt("molangVersion", 1).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(gate)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         // The first state is "false" and the second "true", in the order of the values.
         int closedId = this.customRuntimeId(session, player);
         Vector3i closed = this.walksThroughAWall(session, player, closedId + 1, closedId);
@@ -1501,7 +1464,6 @@ class BoarSessionTest {
     // A slab whose transformation turns it a quarter about Z, as Geyser 2.12 writes it, stands upright in the east half of its block. The player walks east against it with no violations, and a client that walks through it is flagged.
     @Test
     void walksAgainstACustomSlabTurnedUpright() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap turned = NbtMap.builder().putInt("RX", 0).putInt("RY", 0).putInt("RZ", 1)
                 .putFloat("SX", 1).putFloat("SY", 1).putFloat("SZ", 1).putFloat("TX", 0).putFloat("TY", 0).putFloat("TZ", 0).build();
         BlockPropertyData built = customBlock("cubecraft:shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
@@ -1509,7 +1471,6 @@ class BoarSessionTest {
                 .putCompound("components", built.getProperties().getCompound("components").toBuilder().putCompound("minecraft:transformation", turned).build()).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(panel)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         int panelId = this.customRuntimeId(session, player);
         Vector3i wall = this.sendAWall(session, player, panelId, -1);
         assertArrayEquals(corners(List.of(new Box(0.5F, 0, 0, 1, 1, 1))), corners(onLoop(session, () -> player.compensatedWorld.getBlockState(wall, 0).getCollisionBoxes())));
@@ -1533,14 +1494,12 @@ class BoarSessionTest {
     // A cube whose random_offset moves it -0.5 to -0.0625 blocks on X stands a whole block west of its position, since the client rounds the offset down for a collision_box. The player walks east against it with no violations, and a client that walks to the unmoved cube is flagged.
     @Test
     void walksAgainstACustomCubeMovedByItsRandomOffset() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap offset = NbtMap.builder().putCompound("x", offsetAxis(-8, -1)).putCompound("y", offsetAxis(0, 0)).putCompound("z", offsetAxis(0, 8)).build();
         BlockPropertyData built = customBlock("cubecraft:reed", null, collisionBox(0, 0, 0, 16, 16, 16), null);
         BlockPropertyData reed = new BlockPropertyData(built.getName(), built.getProperties().toBuilder()
                 .putCompound("components", built.getProperties().getCompound("components").toBuilder().putCompound("minecraft:random_offset", offset).build()).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(reed)));
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         int reedId = this.customRuntimeId(session, player);
         Vector3i wall = this.sendAWall(session, player, reedId, -1);
         assertArrayEquals(corners(List.of(new Box(0, 0, 0, 1, 1, 1))), corners(onLoop(session, () -> player.compensatedWorld.getBlockState(wall, 0).getCollisionBoxes())));
@@ -1581,14 +1540,12 @@ class BoarSessionTest {
 
     // Spawns a client of this DeviceOS in chunk 45, past X 686 where the two seeds start to differ, and walks east to stop at each of these faces in turn.
     private List<Walk> walkToAFarRandomOffsetCube(int deviceOs, boolean wideSeed, int... faces) throws Exception {
-        TestBoar.mitigations(true);
         NbtMap offset = NbtMap.builder().putCompound("x", offsetAxis(-8, 8)).putCompound("y", offsetAxis(0, 0)).putCompound("z", offsetAxis(0, 0)).build();
         BlockPropertyData built = customBlock("cubecraft:reed", null, collisionBox(0, 0, 0, 16, 16, 16), null);
         BlockPropertyData reed = new BlockPropertyData(built.getName(), built.getProperties().toBuilder()
                 .putCompound("components", built.getProperties().getCompound("components").toBuilder().putCompound("minecraft:random_offset", offset).build()).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(reed), 45 * 16 + 2.5F), deviceOs);
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        assertFalse(player.disableMitigations());
         assertEquals(wideSeed, player.getSession().wideRandomOffsetSeed());
         Vector3i wall = this.sendAWall(session, player, this.customRuntimeId(session, player), -1);
         assertEquals(Vector3i.from(725, 1, 8), wall);
@@ -1774,9 +1731,8 @@ class BoarSessionTest {
     @Test
     @EveryCheckedVersion
     void placesABlockOnACustomBlock() throws Exception {
-        TestBoar.mitigations(true);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(plainBlock("cubecraft:lamp"))));
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         int lamp = this.customRuntimeId(session, player);
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, lamp, 5);
@@ -1799,7 +1755,6 @@ class BoarSessionTest {
     // A click on a custom block with minecraft:replaceable, like grass, places the stone in its place, as the client does.
     @Test
     void placesABlockIntoACustomGrass() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap components = NbtMap.builder()
                 .putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", false).build())
                 .putCompound("minecraft:replaceable", NbtMap.EMPTY)
@@ -1807,7 +1762,7 @@ class BoarSessionTest {
         // cubecraft:tall_grass sorts after stone and air by name hash, so it moves neither.
         BlockPropertyData grass = new BlockPropertyData("cubecraft:tall_grass", NbtMap.builder().putCompound("components", components).putCompound("vanilla_block_data", VANILLA_BLOCK_DATA).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(grass)));
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         int grassId = this.customRuntimeId(session, player);
 
@@ -1859,11 +1814,10 @@ class BoarSessionTest {
     @Test
     @EveryCheckedVersion
     void walksAndStopsOnACustomIceFloor() throws Exception {
-        TestBoar.mitigations(true);
         NbtMap components = NbtMap.builder().putCompound("minecraft:friction", NbtMap.builder().putFloat("value", 0.02F).build()).build();
         BlockPropertyData ice = new BlockPropertyData("cubecraft:tiles", NbtMap.builder().putCompound("components", components).putCompound("vanilla_block_data", VANILLA_BLOCK_DATA).build());
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(ice)));
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         int iceId = this.customRuntimeId(session, player);
 
         float friction = 1 - 0.02F;
@@ -1920,13 +1874,12 @@ class BoarSessionTest {
     @Test
     @EveryCheckedVersion
     void standsOnTheCustomBlockItPlacedBeforeTheServerSendsIt() throws Exception {
-        TestBoar.mitigations(true);
         SimpleItemDefinition tilesItem = new SimpleItemDefinition("cubecraft:tiles", -600, ItemVersion.NONE, false, null);
         List<ItemDefinition> items = new ArrayList<>(ITEMS);
         items.add(tilesItem);
         this.server.items = items;
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(plainBlock("cubecraft:tiles"))));
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         int tiles = this.customRuntimeId(session, player);
         ItemData tilesStack = ItemData.builder().definition(tilesItem).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(tiles)).usingNetId(true).netId(1).build();
         this.giveAndAcknowledge(session, player, 0, tilesStack);
@@ -2009,9 +1962,8 @@ class BoarSessionTest {
     // A hashed runtime ID that is no state of the palette, such as a block of a newer Bedrock version, is a full cube that Boar can send back.
     @Test
     void standsOnABlockItDoesNotKnow() throws Exception {
-        TestBoar.mitigations(true);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), true, List.of()));
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.readItemsOnTheClient();
         BedrockBlockTable table = this.table();
         int air = table.networkHash(table.firstIndex("minecraft:air"));
@@ -2037,7 +1989,6 @@ class BoarSessionTest {
     // A custom state with stone's network hash comes before stone in the sorted palette, so it takes stone's ID and stone takes the next.
     @Test
     void standsOnStoneThatACustomStateMoved() throws Exception {
-        TestBoar.mitigations(true);
         // A value found by search, whose state has stone's network hash
         BlockPropertyData clash = new BlockPropertyData("cubecraft:pipe", NbtMap.builder().putList("properties", NbtType.COMPOUND, NbtMap.builder().putString("name", "n").putList("enum", NbtType.STRING, "vajo54aake").build()).putCompound("vanilla_block_data", VANILLA_BLOCK_DATA).build());
         BedrockBlockTable table = this.table();
@@ -2054,7 +2005,7 @@ class BoarSessionTest {
         assertTrue(table.indexOfHash(stone + 1) < 0);
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), true, List.of(clash)));
         assertTrue(this.startGame.isBlockNetworkIdsHashed());
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.readItemsOnTheClient();
         int air = table.networkHash(table.firstIndex("minecraft:air"));
 
@@ -2097,7 +2048,7 @@ class BoarSessionTest {
     @Test
     void sendsBoarsUndoWithTheServersOpenBatch() throws Exception {
         Session session = this.spawn();
-        BoarPlayer player = this.withMitigations(session);
+        BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
 
         // A batch the server has begun and not flushed yet, with Boar's undo written in the middle
@@ -2170,13 +2121,9 @@ class BoarSessionTest {
         }
     }
 
-    // Turns Boar's mitigations on for this player, so that it undoes the placements it rejects, and has the server put the player in survival, where Boar counts the items the player uses and moves.
-    private BoarPlayer withMitigations(Session session) throws Exception {
+    // Has the server put the player in survival, where Boar counts the items the player uses and moves, and returns Boar's player.
+    private BoarPlayer inSurvival(Session session) throws Exception {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        onLoop(session, () -> {
-            player.setDisableMitigations(false);
-            return null;
-        });
         SetPlayerGameTypePacket survival = new SetPlayerGameTypePacket();
         survival.setGamemode(GameType.SURVIVAL.ordinal());
         this.server.send(survival);

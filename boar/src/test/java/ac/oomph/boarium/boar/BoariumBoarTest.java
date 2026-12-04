@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,15 +17,15 @@ class BoariumBoarTest {
     void writesAndReadsTheDefaultConfig(@TempDir Path dir) throws Exception {
         Path folder = dir.resolve("boar");
 
-        assertFalse(BoariumBoar.readConfig(folder).disableMitigations());
+        assertEquals(15000, BoariumBoar.readConfig(folder).maxLatencyWait());
         assertTrue(Files.exists(folder.resolve("config.yml")));
     }
 
     @Test
     void readsTheConfigThere(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("config.yml"), "disable-mitigations: true\n");
+        Files.writeString(dir.resolve("config.yml"), "max-latency-wait: 7000\n");
 
-        assertTrue(BoariumBoar.readConfig(dir).disableMitigations());
+        assertEquals(7000, BoariumBoar.readConfig(dir).maxLatencyWait());
     }
 
     @Test
@@ -49,6 +48,6 @@ class BoariumBoarTest {
     // Checked before Boar starts, which it can only do once in a JVM.
     @Test
     void turnsAwayANegativeAlertLimit(@TempDir Path dir) {
-        assertEquals("alertLimit must be 0 or more, got -1", assertThrows(IllegalArgumentException.class, () -> BoariumBoar.start(dir, false, -1)).getMessage());
+        assertEquals("alertLimit must be 0 or more, got -1", assertThrows(IllegalArgumentException.class, () -> BoariumBoar.start(dir, -1)).getMessage());
     }
 }

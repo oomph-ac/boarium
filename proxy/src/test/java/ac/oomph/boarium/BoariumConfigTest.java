@@ -28,7 +28,7 @@ class BoariumConfigTest {
 
         assertTrue(Files.exists(path));
         assertEquals(new BoariumConfig(":19132", new BoariumConfig.RakNet(false, 19132, 10, 120, true), new BoariumConfig.NetherNet(true, 19132, 19132, null, List.of(), true), "127.0.0.1:19133", null, true, "boarium", "boarium", 100, Duration.ofSeconds(3),
-                "boarium closed.", true, true, 1), config);
+                "boarium closed.", true, 1), config);
         // The written file says the same as the defaults for missing keys.
         assertEquals(config, BoariumConfig.parse(new StringReader("")));
     }
@@ -56,12 +56,11 @@ class BoariumConfigTest {
                 latency_interval: 1000
                 shutdown_message: bye
                 boar_enabled: false
-                boar_mitigations: false
                 boar_alert_limit: 0
                 """));
 
         assertEquals(new BoariumConfig("127.0.0.1:19000", new BoariumConfig.RakNet(true, 19001, 2, 500, true), new BoariumConfig.NetherNet(false, 19002, 19003, null, List.of(), true), "lobby:19133", "hub:19133", false, "a", "b", 5, Duration.ofSeconds(1), "bye",
-                false, false, 0), config);
+                false, 0), config);
     }
 
     @Test
@@ -123,6 +122,12 @@ class BoariumConfigTest {
         assertEquals("nethernet is now a section; set nethernet.enabled instead; nethernet_certificate is now nethernet.https.certificate; nethernet_password is now nethernet.https.password", error);
     }
 
+    // Every config that an older boarium wrote has this key.
+    @Test
+    void saysThatARemovedKeyIsGone() {
+        assertEquals("boar_mitigations is gone, as Boar always acts on what it finds; delete the line", assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_mitigations: true"))).getMessage());
+    }
+
     // A misspelt key would otherwise be left at its default without a word.
     @Test
     void turnsAwayUnknownKeysInTheSections() {
@@ -139,11 +144,11 @@ class BoariumConfigTest {
 
     @Test
     void turnsAwayUnknownKeysAtTheTop() {
-        assertEquals("unknown key: rakent (did you mean raknet?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_mitigations, boar_alert_limit", error("rakent:\n  enabled: true"));
-        assertEquals("unknown key: boar_mitigation (did you mean boar_mitigations?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_mitigations, boar_alert_limit", error("boar_mitigation: true"));
-        assertEquals("unknown keys: lisen (did you mean listen?), colour; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_mitigations, boar_alert_limit", error("lisen: :19000\ncolour: red"));
+        assertEquals("unknown key: rakent (did you mean raknet?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("rakent:\n  enabled: true"));
+        assertEquals("unknown key: boar_alert_limt (did you mean boar_alert_limit?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("boar_alert_limt: 1"));
+        assertEquals("unknown keys: lisen (did you mean listen?), colour; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("lisen: :19000\ncolour: red"));
         // A short key is not close to another just because both are short.
-        assertEquals("unknown key: mtu; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_mitigations, boar_alert_limit", error("mtu: 1400"));
+        assertEquals("unknown key: mtu; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("mtu: 1400"));
     }
 
     // Every bad key in one error, from every section, with the keys of the old layout first; a bad value next to them is not read.
@@ -161,7 +166,7 @@ class BoariumConfigTest {
                 """);
         assertEquals(String.join("\n",
                 "nethernet_password is now nethernet.https.password",
-                "unknown key: lisen (did you mean listen?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_mitigations, boar_alert_limit",
+                "unknown key: lisen (did you mean listen?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit",
                 "unknown key in raknet: prot (did you mean port?); raknet takes: enabled, port, max_connections_per_address, packet_limit, rate_limiting",
                 "unknown key in nethernet.https: cert; nethernet.https takes: certificate, private_key, password"), error);
     }
@@ -297,7 +302,6 @@ class BoariumConfigTest {
         assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("- a list")));
         assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_enabled: 1")));
         assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_enabled: \"true\"")));
-        assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_mitigations: sometimes")));
         assertEquals("boar_alert_limit must be a whole number from 0 to 2147483647, got -1", assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_alert_limit: -1"))).getMessage());
         assertThrows(IllegalArgumentException.class, () -> BoariumConfig.parse(new StringReader("boar_alert_limit: 1.5")));
         assertEquals("nethernet.https.private_key and nethernet.https.password need nethernet.https.certificate", assertThrows(IllegalArgumentException.class, () -> https("private_key: key.pem")).getMessage());

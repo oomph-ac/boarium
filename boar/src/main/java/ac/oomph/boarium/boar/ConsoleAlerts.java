@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
- * Logs each of Boar's flags as one line: Boar's alert without its colours, and whether boarium's boar_mitigations lets Boar act on the player.
+ * Logs each of Boar's flags as one line: Boar's alert without its colours.
  * Only boar_alert_limit lines a second go out for each player and check; Boar still counts and acts on every flag.
  */
 final class ConsoleAlerts implements ViolationListener {
@@ -59,7 +59,6 @@ final class ConsoleAlerts implements ViolationListener {
         if (!details.isBlank()) {
             line.append(' ').append(details);
         }
-        line.append(violation.player().disableMitigations() ? " [mitigations off]" : " [mitigations on]");
         return plain(line.toString());
     }
 

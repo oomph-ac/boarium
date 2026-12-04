@@ -52,12 +52,9 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
 
     // The block mapping of each player being added, which Boar asks for while it makes the player.
     private final Map<Session, BlockMappingInfo> adding = new ConcurrentHashMap<>();
-    // Not final, since the tests share one Boar and change it.
-    volatile boolean mitigations;
     final ConsoleAlerts alerts;
 
-    BoariumPlayerManager(boolean mitigations, int alertLimit) {
-        this.mitigations = mitigations;
+    BoariumPlayerManager(int alertLimit) {
         this.alerts = new ConsoleAlerts(alertLimit);
     }
 
@@ -169,12 +166,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         Session session = ((BoariumNetworkSession) player.getSession()).session();
         // A packet Boar replays must skip its listeners, and the session's own sends skip the processor.
         player.setPacketInjector(session::sendToServer);
-    }
-
-    // boarium's boar_mitigations decides, in place of disable-mitigations in Boar's own config.
-    @Override
-    protected boolean shouldDisableMitigations(Session session) {
-        return !this.mitigations;
     }
 
     // The client data's DeviceOS, or 0 (unknown) when it has none or it does not fit in an int.
