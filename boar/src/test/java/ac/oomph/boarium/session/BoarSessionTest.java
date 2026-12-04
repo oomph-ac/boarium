@@ -358,6 +358,26 @@ class BoarSessionTest {
 
     // A flag whose details have more than one line.
     @Test
+    void kicksForANegativeTickAndKeepsTheInputFromTheServer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        String[] kick = new String[1];
+        List<String> violations = this.violationsWhile(player, () -> {
+            PlayerAuthInputPacket input = authInput();
+            input.setTick(-5);
+            this.client.session.get().sendPacket(input);
+            kick[0] = this.client.await(DisconnectPacket.class).getKickMessage();
+            return null;
+        });
+        assertEquals(List.of("BadPacketA impossible tick=-5"), violations);
+        assertTrue(kick[0].endsWith("Impossible tick id=-5"), kick[0]);
+        for (BedrockPacket packet; (packet = this.server.received.poll(1000, TimeUnit.MILLISECONDS)) != null; ) {
+            assertFalse(packet instanceof PlayerAuthInputPacket input && input.getTick() == -5, packet.toString());
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
     void logsTheLinesAfterTheFirstOfAFlagAtDebug() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
