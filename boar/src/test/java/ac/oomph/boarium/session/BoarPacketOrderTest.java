@@ -1,0 +1,1534 @@
+package ac.oomph.boarium.session;
+
+import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.check.api.BaseCheck;
+import ac.boar.anticheat.check.api.impl.PacketCheck;
+import ac.boar.anticheat.check.impl.timer.Timer;
+import ac.boar.anticheat.compensated.cache.entity.EntityCache;
+import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.packets.player.PlayerInventoryPackets;
+import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.util.math.Direction;
+import ac.boar.api.anticheat.annotations.CheckInfo;
+import ac.boar.protocol.PacketEvents;
+import ac.boar.protocol.api.CloudburstPacketEvent;
+import ac.boar.protocol.api.PacketListener;
+import ac.oomph.boarium.boar.TestBoar;
+import ac.oomph.boarium.protocol.Definitions;
+import ac.oomph.boarium.server.packet.Flush;
+import io.netty.channel.EventLoop;
+import org.cloudburstmc.math.vector.Vector2f;
+import org.cloudburstmc.math.vector.Vector3f;
+import org.cloudburstmc.math.vector.Vector3i;
+import org.cloudburstmc.protocol.bedrock.data.AttributeData;
+import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.InputMode;
+import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
+import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
+import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
+import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
+import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
+import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.function.ToIntFunction;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+// The order in which Boar handles one packet, the cancels between its steps, and when the server's packets change Boar's model.
+class BoarPacketOrderTest extends BoarSessionBase {
+    private static final long PIG_RUNTIME_ID = 30;
+    private static final long PIG_UNIQUE_ID = -30;
+    // A packet Boar passes at once, after the packets a test checks.
+    private static final MobEquipmentPacket MARKER = hold(0);
+
+    // Listeners a test put into Boar's list, and the session whose event loop reads the list while it runs.
+    private final List<PacketListener> inserted = new ArrayList<>();
+    private Session insertedFor;
+
+    @AfterEach
+    void removeInsertedListeners() throws Exception {
+        if (this.inserted.isEmpty()) {
+            return;
+        }
+        EventLoop loop = this.insertedFor.client().session().getPeer().getChannel().eventLoop();
+        if (loop.isShutdown()) {
+            loop.terminationFuture().sync();
+            PacketEvents.getApi().getListeners().removeAll(this.inserted);
+        } else {
+            onLoop(this.insertedFor, () -> PacketEvents.getApi().getListeners().removeAll(this.inserted));
+        }
+    }
+
+    @Test
+    void ticksPlacementsAndFlyingButNotThePlayerForAnInputACheckCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        PlayerAuthInputPacket input = authInput();
+        // Bad Packet A cancels it.
+        input.setPosition(Vector3f.from(Float.NaN, 64, 0));
+        assertEquals(new InputRun(false, false, false, false, true, true, true), this.runKicked(session, player, input));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void ticksPlacementsAndFlyingButNotThePlayerForAnInputWithANegativeTick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        PlayerAuthInputPacket input = authInput();
+        input.setTick(-5);
+        assertEquals(new InputRun(false, false, false, false, true, true, true), this.runKicked(session, player, input));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void ticksThePlayerPlacementsAndFlyingButSkipsTheRestForAnInputTimerRefuses() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        passTimersLimit(session, player);
+        PlayerAuthInputPacket refused = authInput();
+        refused.setTick(4);
+        InputRun[] run = new InputRun[1];
+        List<String> violations = this.violationsWhile(player, () -> run[0] = this.run(session, player, refused));
+        assertEquals(new InputRun(false, true, false, false, true, true, true), run[0]);
+        assertTimerRefusedOneInput(violations);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void passesButSkipsThePostPredictionForAnInputThatLeftAVehicleBeforeItsDismountTeleport() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        // The client does not answer the teleport.
+        this.server.send(this.teleport(0));
+        this.server.send(new Flush());
+        this.client.await(MovePlayerPacket.class);
+
+        // Without IN_CLIENT_PREDICTED_IN_VEHICLE: the client left the boat.
+        assertEquals(new InputRun(true, true, true, false, true, true, true), this.run(session, player, authInput()));
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: vehicle, left it before the dismount teleport arrived, held"));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void passesButSkipsThePostPredictionForAnInputInBed() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SetEntityDataPacket sleeping = new SetEntityDataPacket();
+        sleeping.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        sleeping.getMetadata().setFlag(EntityFlag.SLEEPING, true);
+        sleeping.getMetadata().put(EntityDataTypes.BED_POSITION, this.startGame.getPlayerPosition().toInt());
+        this.server.send(sleeping);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, () -> player.bedPosition != null);
+
+        assertEquals(new InputRun(true, true, true, false, true, true, true), this.run(session, player, authInput()));
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: in bed, skipped"));
+        this.assertNothingFailed();
+    }
+
+    // The validator refuses a transaction without actions, and Boar cancels the client's answers to its own latency packets.
+    @Test
+    void runsTheChecksOnAPacketAnEarlierListenerCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Seen seen = onLoop(session, () -> {
+            Seen check = new Seen(player);
+            player.getCheckHolder().put(Seen.class, check);
+            return check;
+        });
+        InventoryTransactionPacket noActions = new InventoryTransactionPacket();
+        noActions.setTransactionType(InventoryTransactionType.NORMAL);
+        this.client.session.get().sendPacket(noActions);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetTimePacket.class);
+        this.client.session.get().sendPacket(authInput());
+
+        List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
+        assertTrue(toServer.stream().noneMatch(packet -> packet instanceof InventoryTransactionPacket || packet instanceof NetworkStackLatencyPacket), toServer.toString());
+        assertTrue(seen.packets.contains("InventoryTransactionPacket cancelled"), seen.packets.toString());
+        assertTrue(seen.packets.contains("NetworkStackLatencyPacket cancelled"), seen.packets.toString());
+        this.assertNothingFailed();
+    }
+
+    // The listener runs before Boar's own, and cancels each transaction and MobEquipment. Boar does not refuse either packet, and still takes the held slot from the cancelled MobEquipment.
+    @Test
+    void letsThroughAValidTransactionThatAnEarlierListenerCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        PacketListener canceller = new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof InventoryTransactionPacket || event.getPacket() instanceof MobEquipmentPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        this.insert(session, canceller, listeners -> 0);
+        InventoryTransactionPacket release = new InventoryTransactionPacket();
+        release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+        release.setActionType(0);
+        release.setHotbarSlot(0);
+        release.setItemInHand(ItemData.AIR);
+        release.setHeadPosition(this.startGame.getPlayerPosition());
+        this.client.session.get().sendPacket(release);
+        this.client.session.get().sendPacket(hold(1));
+        this.client.session.get().sendPacket(authInput());
+
+        List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket transaction && transaction.getTransactionType() == InventoryTransactionType.ITEM_RELEASE), toServer.toString());
+        assertTrue(toServer.stream().noneMatch(MobEquipmentPacket.class::isInstance), toServer.toString());
+        assertEquals(1, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void holdsAnAttackUntilTheNextInputAndSendsItToTheServerBeforeThatInput() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        this.client.session.get().sendPacket(this.attack());
+        // A packet Boar passes at once, after the attack.
+        this.client.session.get().sendPacket(hold(0));
+        assertTrue(this.toServerUntil(MobEquipmentPacket.class).stream().noneMatch(InventoryTransactionPacket.class::isInstance));
+
+        this.client.session.get().sendPacket(authInput());
+        List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
+        assertEquals(1, toServer.size(), toServer.toString());
+        assertEquals(InventoryTransactionType.ITEM_USE_ON_ENTITY, ((InventoryTransactionPacket) toServer.getFirst()).getTransactionType());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void sendsTheServerAHeldAttackThatAListenerBeforeReachCancelled() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        PacketListener canceller = new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof InventoryTransactionPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        this.insert(session, canceller, listeners -> listeners.indexOf(listeners.stream().filter(PlayerInventoryPackets.class::isInstance).findFirst().orElseThrow()) + 1);
+        this.client.session.get().sendPacket(this.attack());
+        this.client.session.get().sendPacket(authInput());
+        List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket transaction && transaction.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // Boar marks the metadata it sends with a correction as its own in correctionMetadataPacket.
+    @Test
+    void keepsTheTickOfItsOwnMetadataAndAppliesOnlyTheServers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> {
+            SetEntityDataPacket own = onFire();
+            player.correctionMetadataPacket = own;
+            player.getConnection().sendPacket(own);
+            return null;
+        });
+        assertEquals(42, this.answerLatencyAfter(SetEntityDataPacket.class).getTick());
+        this.client.session.get().sendPacket(authInput());
+        this.toServerUntil(PlayerAuthInputPacket.class);
+        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE)));
+        assertNull(onLoop(session, () -> player.lastServerFlags));
+
+        this.server.send(onFire());
+        this.server.send(new Flush());
+        assertEquals(0, this.answerLatencyAfter(SetEntityDataPacket.class).getTick());
+        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE));
+        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE)));
+        this.assertNothingFailed();
+    }
+
+    // Boar marks the movement speed it sends with a correction as its own in correctionAttributesPacket.
+    @Test
+    void keepsTheTickOfItsOwnAttributesAndAppliesThemAsTheServers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> {
+            UpdateAttributesPacket own = speed(0.2F);
+            player.correctionAttributesPacket = own;
+            player.getConnection().sendPacket(own);
+            return null;
+        });
+        assertEquals(42, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
+        awaitOnLoop(session, () -> player.attributes.get("minecraft:movement").getValue() == 0.2F);
+        assertEquals(0.2F, onLoop(session, () -> player.attributes.get("minecraft:movement").getValue()));
+
+        this.server.send(speed(0.3F));
+        this.server.send(new Flush());
+        assertEquals(0, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
+        awaitOnLoop(session, () -> player.attributes.get("minecraft:movement").getValue() == 0.3F);
+        assertEquals(0.3F, onLoop(session, () -> player.attributes.get("minecraft:movement").getValue()));
+        this.assertNothingFailed();
+    }
+
+    // Boar takes a latency packet whose fromServer is false for its own, also when the server sends it, and keeps the client's answer from the server.
+    @Test
+    void passesTheServerOnlyTheAnswersToTheLatencyPacketsItMarkedFromTheServer() throws Exception {
+        this.spawn();
+        NetworkStackLatencyPacket marked = new NetworkStackLatencyPacket();
+        marked.setTimestamp(424242);
+        marked.setFromServer(true);
+        NetworkStackLatencyPacket unmarked = new NetworkStackLatencyPacket();
+        unmarked.setTimestamp(434343);
+        unmarked.setFromServer(false);
+        this.server.send(marked);
+        this.server.send(unmarked);
+        this.server.send(new Flush());
+        // The client gets the unmarked one marked.
+        List<NetworkStackLatencyPacket> latency = new ArrayList<>();
+        while (latency.stream().noneMatch(packet -> packet.getTimestamp() == 434343)) {
+            BedrockPacket packet = this.client.received.poll(10, TimeUnit.SECONDS);
+            assertNotNull(packet, latency.toString());
+            if (packet instanceof NetworkStackLatencyPacket latencyPacket && latencyPacket.isFromServer()) {
+                latency.add(latencyPacket);
+            }
+        }
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        this.client.session.get().sendPacket(authInput());
+
+        List<Long> answered = this.toServerUntil(PlayerAuthInputPacket.class).stream().filter(NetworkStackLatencyPacket.class::isInstance).map(packet -> ((NetworkStackLatencyPacket) packet).getTimestamp()).toList();
+        assertEquals(List.of(424242L * 1_000_000), answered);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void checksTheClientsPositionAndSendsTheServerBoarsPosition() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Seen seen = onLoop(session, () -> {
+            Seen check = new Seen(player);
+            player.getCheckHolder().put(Seen.class, check);
+            return check;
+        });
+        PlayerAuthInputPacket input = authInput();
+        Vector3f claimed = this.startGame.getPlayerPosition().add(5, 0, 0);
+        input.setPosition(claimed);
+        this.client.session.get().sendPacket(input);
+
+        BedrockPacket sent;
+        while (!((sent = this.server.await()) instanceof PlayerAuthInputPacket)) {
+            // The client's other packets.
+        }
+        assertEquals(List.of(claimed), seen.positions);
+        assertEquals(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), ((PlayerAuthInputPacket) sent).getPosition());
+        assertNotEquals(claimed, ((PlayerAuthInputPacket) sent).getPosition());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void appliesAServerBatchOnlyOnceTheClientAnswersIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        Vector3i floor = Vector3i.from(chunkX << 4, 0, chunkZ << 4);
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(floor, 0).isAir());
+
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(creative);
+        MobEffectPacket jumpBoost = new MobEffectPacket();
+        jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        jumpBoost.setEvent(MobEffectPacket.Event.ADD);
+        jumpBoost.setEffectId(8);
+        jumpBoost.setAmplifier(1);
+        jumpBoost.setDuration(200);
+        this.server.send(jumpBoost);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        this.server.send(motion);
+        this.server.send(onFire());
+        UpdateBlockPacket block = new UpdateBlockPacket();
+        block.setBlockPosition(floor.add(0, 1, 0));
+        block.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+        block.setDataLayer(0);
+        this.server.send(block);
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(AddEntityPacket.class);
+
+        assertEquals("other false false false true false", onLoop(session, () -> model(player, floor)));
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
+        assertEquals("CREATIVE true true true false true", onLoop(session, () -> model(player, floor)));
+        this.assertNothingFailed();
+    }
+
+    // Bad Packet A, the slot test of MobEquipment, Reach on a legacy attack and Boar's latency listener cancel with mitigations off too. Nobody is kicked.
+    @Test
+    void keepsSomeCancelsButKicksNobodyWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        PlayerAuthInputPacket notANumber = authInput();
+        notANumber.setPosition(Vector3f.from(Float.NaN, 64, 0));
+        InteractPacket damage = new InteractPacket();
+        damage.setAction(InteractPacket.Action.DAMAGE);
+        damage.setRuntimeEntityId(PIG_RUNTIME_ID);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(notANumber);
+            this.client.session.get().sendPacket(damage);
+            this.client.session.get().sendPacket(hold(9));
+            this.answerLatencyAfter(SetTimePacket.class);
+            this.client.session.get().sendPacket(next);
+            toServer.addAll(this.toServerBeforeInput(2));
+            return null;
+        });
+        assertTrue(toServer.stream().noneMatch(packet -> packet instanceof PlayerAuthInputPacket || packet instanceof InteractPacket || packet instanceof MobEquipmentPacket || packet instanceof NetworkStackLatencyPacket), toServer.toString());
+        assertEquals(List.of("BadPacketA pos=(NaN, 64.0, 0.0), rot=(0.0, 0.0, 0.0), delta=(0.0, 0.0, 0.0)"), violations);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void flagsButPassesAnInputWithANegativeTickWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket input = authInput();
+        input.setTick(-5);
+        InputRun[] run = new InputRun[1];
+        List<String> violations = this.violationsWhile(player, () -> run[0] = this.run(session, player, input));
+        assertEquals(new InputRun(true, false, false, false, true, true, true), run[0]);
+        assertEquals(List.of("BadPacketA impossible tick=-5"), violations);
+        // Not kicked: the next input reaches the server.
+        this.client.session.get().sendPacket(authInput());
+        this.toServerBeforeInput(1);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void flagsButRunsAnInputTimerRefusesWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        passTimersLimit(session, player);
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket refused = authInput();
+        refused.setTick(4);
+        InputRun[] run = new InputRun[1];
+        List<String> violations = this.violationsWhile(player, () -> run[0] = this.run(session, player, refused));
+        assertEquals(new InputRun(true, true, true, true, true, true, true), run[0]);
+        assertTimerRefusedOneInput(violations);
+        this.assertNothingFailed();
+    }
+
+    // The pig is past Reach's limit. Reach holds each attack until the next input in both modes.
+    @Test
+    void sendsTheServerAnAttackReachRefusesOnlyWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.addPig(session, 8);
+        this.client.session.get().sendPacket(this.attack());
+        this.client.session.get().sendPacket(authInput());
+        assertTrue(this.toServerBeforeInput(1).stream().noneMatch(InventoryTransactionPacket.class::isInstance));
+
+        mitigationsOff(session, player);
+        this.client.session.get().sendPacket(this.attack());
+        this.client.session.get().sendPacket(hold(0));
+        assertTrue(this.toServerUntil(MobEquipmentPacket.class).stream().noneMatch(InventoryTransactionPacket.class::isInstance));
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        List<BedrockPacket> toServer = this.toServerBeforeInput(2);
+        assertEquals(1, toServer.size(), toServer.toString());
+        assertEquals(InventoryTransactionType.ITEM_USE_ON_ENTITY, ((InventoryTransactionPacket) toServer.getFirst()).getTransactionType());
+        this.assertNothingFailed();
+    }
+
+    // A click far out of reach, and a request that moves a whole stack out of an empty slot, first with mitigations on and then off.
+    @Test
+    void cancelsAndUndoesAnInvalidClickWithMitigationsOnAndPassesAndFlagsItAndAnInvalidRequestWithThemOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        this.openInventory(session, player);
+        Vector3f eyes = this.startGame.getPlayerPosition();
+        ItemStackRequestPacket request = new ItemStackRequestPacket();
+        request.getRequests().add(new ItemStackRequest(-5, new ItemStackRequestAction[]{new PlaceAction(64, slotData(5, 77), slotData(1, 0))}, new String[0]));
+
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.place(eyes.toInt().add(30, -2, 0), eyes, ItemData.AIR));
+            this.client.session.get().sendPacket(request);
+            this.client.session.get().sendPacket(authInput());
+            toServer.addAll(this.toServerBeforeInput(1));
+            return null;
+        });
+        assertTrue(toServer.stream().noneMatch(InventoryTransactionPacket.class::isInstance), toServer.toString());
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof ItemStackRequestPacket sent && sent.getRequests().size() == 1), toServer.toString());
+        assertEquals(List.of(), violations);
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().anyMatch(UpdateBlockPacket.class::isInstance), toClient.toString());
+
+        mitigationsOff(session, player);
+        toServer.clear();
+        violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.place(eyes.toInt().add(30, -2, 0), eyes, ItemData.AIR));
+            this.client.session.get().sendPacket(request);
+            PlayerAuthInputPacket next = authInput();
+            next.setTick(2);
+            this.client.session.get().sendPacket(next);
+            toServer.addAll(this.toServerBeforeInput(2));
+            return null;
+        });
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket transaction && transaction.getTransactionType() == InventoryTransactionType.ITEM_USE), toServer.toString());
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof ItemStackRequestPacket sent && sent.getRequests().size() == 1), toServer.toString());
+        assertEquals(2, violations.size(), violations.toString());
+        assertTrue(violations.get(0).startsWith("Inventory invalid transaction: ITEM_USE: invalid block position"), violations.toString());
+        assertTrue(violations.get(1).startsWith("Inventory invalid item stack request: "), violations.toString());
+        toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().noneMatch(packet -> packet instanceof UpdateBlockPacket || packet instanceof InventorySlotPacket), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // The listener runs before Boar's own and cancels each transaction. Boar finds this one invalid.
+    @Test
+    void letsThroughAnInvalidTransactionThatAnEarlierListenerCancelledWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        PacketListener canceller = new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof InventoryTransactionPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        this.insert(session, canceller, listeners -> 0);
+        InventoryTransactionPacket noActions = new InventoryTransactionPacket();
+        noActions.setTransactionType(InventoryTransactionType.NORMAL);
+        this.client.session.get().sendPacket(noActions);
+        this.client.session.get().sendPacket(authInput());
+        List<BedrockPacket> toServer = this.toServerBeforeInput(1);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket transaction && transaction.getTransactionType() == InventoryTransactionType.NORMAL), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // The same input with mitigations on, then off: a move, a delta and a collision that Boar did not predict, a sprint and a glide the player cannot start, the end of a spin attack it never did, and a use of the stone it holds.
+    @Test
+    void sendsTheServerTheClientsPositionDeltaAndInputsOnlyWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        Vector3f claimed = this.startGame.getPlayerPosition().add(5, 0, 0);
+        Vector3f delta = Vector3f.from(0.25F, 0, 0);
+        Set<PlayerAuthInputData> flags = Set.of(PlayerAuthInputData.HORIZONTAL_COLLISION, PlayerAuthInputData.START_SPRINTING, PlayerAuthInputData.START_GLIDING,
+                PlayerAuthInputData.STOP_SPIN_ATTACK, PlayerAuthInputData.START_USING_ITEM);
+
+        PlayerAuthInputPacket on = this.sendAndForward(claimed, delta, flags, 1);
+        assertEquals(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), on.getPosition());
+        assertEquals(Vector3f.ZERO, on.getDelta());
+        assertTrue(on.getInputData().stream().noneMatch(flags::contains), on.getInputData().toString());
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket off = this.sendAndForward(claimed, delta, flags, 2);
+        assertEquals(claimed, off.getPosition());
+        assertEquals(delta, off.getDelta());
+        assertTrue(off.getInputData().containsAll(flags), off.getInputData().toString());
+        this.assertNothingFailed();
+    }
+
+    // Sends an input with this position, delta and these flags, and returns it as the server gets it.
+    private PlayerAuthInputPacket sendAndForward(Vector3f position, Vector3f delta, Set<PlayerAuthInputData> flags, long tick) throws Exception {
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(position);
+        input.setDelta(delta);
+        input.getInputData().addAll(flags);
+        input.setTick(tick);
+        return this.forward(input);
+    }
+
+    private PlayerAuthInputPacket sendAndForward(Vector3f position, long tick) throws Exception {
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(position);
+        input.setTick(tick);
+        return this.forward(input);
+    }
+
+    // Sends this input and returns it as the server gets it.
+    private PlayerAuthInputPacket forward(PlayerAuthInputPacket input) throws Exception {
+        this.client.session.get().sendPacket(input);
+        while (true) {
+            if (this.server.await() instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick()) {
+                return sent;
+            }
+        }
+    }
+
+    // Whether the player is in creative, has jump boost, a velocity from the server and the fire flag, whether the block above the floor is air, and whether Boar has the pig.
+    private static String model(BoarPlayer player, Vector3i floor) {
+        return (player.gameType == GameType.CREATIVE ? "CREATIVE" : "other") + " " + player.hasEffect(Effect.JUMP_BOOST) + " " + (player.certainVelocity != null) + " " + player.getFlagTracker().has(EntityFlag.ON_FIRE)
+                + " " + player.compensatedWorld.getBlockState(floor.add(0, 1, 0), 0).isAir() + " " + (player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
+    }
+
+    @Test
+    void holdsAChunkUntilTheClientAnswersWhileADimensionChangeIsPending() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ChangeDimensionPacket nether = new ChangeDimensionPacket();
+        nether.setDimension(1);
+        nether.setPosition(this.startGame.getPlayerPosition());
+        this.server.send(nether);
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(100);
+        chunk.setChunkZ(100);
+        chunk.setDimension(1);
+        chunk.setSubChunksLength(1);
+        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.server.send(chunk);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(LevelChunkPacket.class);
+
+        assertNull(onLoop(session, () -> player.compensatedWorld.getChunk(100, 100)));
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(100, 100) != null);
+        assertNotNull(onLoop(session, () -> player.compensatedWorld.getChunk(100, 100)));
+        this.assertNothingFailed();
+    }
+
+    // A listener before Boar's own reads the player's game type at each input. The client answers the batch between two inputs.
+    @Test
+    void appliesTwoRecordsOfOneKindInSendOrderBetweenTwoInputs() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<GameType> atInput = new CopyOnWriteArrayList<>();
+        PacketListener reader = new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof PlayerAuthInputPacket) {
+                    atInput.add(event.getPlayer().gameType);
+                }
+            }
+        };
+        this.insert(session, reader, listeners -> 0);
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        SetPlayerGameTypePacket adventure = new SetPlayerGameTypePacket();
+        adventure.setGamemode(GameType.ADVENTURE.ordinal());
+        this.server.send(creative);
+        this.server.send(adventure);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetPlayerGameTypePacket.class);
+
+        long inputs = inputsSeen();
+        this.client.session.get().sendPacket(authInput());
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        awaitOnLoop(session, () -> inputsSeen() == inputs + 2);
+        assertEquals(2, atInput.size(), atInput.toString());
+        assertFalse(atInput.getFirst() == GameType.CREATIVE || atInput.getFirst() == GameType.ADVENTURE, atInput.toString());
+        assertEquals(GameType.ADVENTURE, atInput.get(1));
+        this.assertNothingFailed();
+    }
+
+    // The boat's spawn carries its motion and its rider, whose acknowledgments find the boat only after its own.
+    @Test
+    void appliesTheMotionAndRiderThatComeWithAnEntitysSpawn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setMotion(Vector3f.from(0.25F, 0, 0));
+        boat.getEntityLinks().add(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+
+        EntityCache acknowledged = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID));
+        assertEquals(Vector3f.from(0.25F, 0, 0), onLoop(session, () -> acknowledged.getAcknowledgedMotion().toVector3f()));
+        assertTrue(onLoop(session, () -> acknowledged.isControlledBy(player.uniqueEntityId)));
+        this.assertNothingFailed();
+    }
+
+    // The link's acknowledgment of the boat's riders comes before the one that starts the player's ride.
+    @Test
+    void ridesABoatItIsLinkedToAsItsDriverFromTheMount() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData != null);
+
+        assertEquals(VehicleType.BOAT, onLoop(session, () -> player.vehicleData.type));
+        assertTrue(onLoop(session, () -> player.vehicleData.driver));
+        // A driver that a later rider acknowledgment made would wait for the boat's own input format.
+        assertFalse(onLoop(session, () -> player.vehicleData.awaitingBoatFormatInput));
+        this.assertNothingFailed();
+    }
+
+    // The server ends the ride with a teleport before the client answered the mount. The teleport's acknowledgment runs in the ride and the end of the ride drops it, as it is not the ride's dismount teleport.
+    @Test
+    void dropsATeleportThatEndsARideTheClientHadNotAnsweredYet() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f position = onLoop(session, () -> player.position.toVector3f());
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = new ArrayList<>(this.latencyAfter(SetEntityLinkPacket.class));
+        this.server.send(this.teleport(0));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        latency.addAll(this.latencyAfter(SetEntityLinkPacket.class));
+        assertEquals(1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
+        assertNull(onLoop(session, () -> player.vehicleData));
+        assertEquals(position, onLoop(session, () -> player.position.toVector3f()));
+        assertFalse(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void storesTheTickOfTheServersMovePlayerAsZero() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.teleport(55));
+        this.server.send(new Flush());
+        assertEquals(0, this.client.await(MovePlayerPacket.class).getTick());
+        assertEquals(0, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getMovePlayerContext().tick()));
+        this.assertNothingFailed();
+    }
+
+    // The server takes the link of the boat the player drives away. boarium's tracker drops the ride at once and Boar keeps it until the client answers, so an input in between runs the whole tick of the ride before the last step cancels it.
+    @Test
+    void cancelsAnInputOfARideTheServerEndedBeforeTheClientAnsweredOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.client.await(SetEntityLinkPacket.class);
+        assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+
+        assertEquals(new InputRun(false, true, true, true, true, true, true), this.run(session, player, authInput()));
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: vehicle"));
+        assertNotNull(onLoop(session, () -> player.vehicleData));
+        assertFalse(onLoop(session, () -> player.getTeleportUtil().hasPendingCorrection()));
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        assertEquals(new InputRun(true, true, true, true, true, true, true), this.run(session, player, next));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void dropsAHeldAttackWhenTimerRefusesTheNextInputOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.addPig(session, 1.5F);
+        this.client.session.get().sendPacket(this.attack(1));
+        this.client.session.get().sendPacket(MARKER);
+        assertEquals(List.of(), attacks(this.toServerUntil(MobEquipmentPacket.class)));
+        passTimersLimit(session, player);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(authInput());
+            this.client.session.get().sendPacket(MARKER);
+            toServer.addAll(this.toServerUntil(MobEquipmentPacket.class));
+            return null;
+        });
+        assertTrue(toServer.stream().noneMatch(packet -> packet instanceof InventoryTransactionPacket || packet instanceof PlayerAuthInputPacket), toServer.toString());
+        assertTimerRefusedOneInput(violations);
+
+        mitigationsOff(session, player);
+        this.client.session.get().sendPacket(this.attack(2));
+        passTimersLimit(session, player);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        toServer.clear();
+        violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(next);
+            toServer.addAll(this.toServerBeforeInput(2));
+            return null;
+        });
+        assertEquals(List.of(2), attacks(toServer));
+        assertTimerRefusedOneInput(violations);
+        this.assertNothingFailed();
+    }
+
+    // Reach holds two attacks at most.
+    @Test
+    void dropsTheOldestOfThreeHeldAttacksWithMitigationsOnAndSendsItAtOnceWithThemOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.addPig(session, 1.5F);
+        for (int tag = 1; tag <= 3; tag++) {
+            this.client.session.get().sendPacket(this.attack(tag));
+        }
+        this.client.session.get().sendPacket(MARKER);
+        assertEquals(List.of(), attacks(this.toServerUntil(MobEquipmentPacket.class)));
+        this.client.session.get().sendPacket(authInput());
+        assertEquals(List.of(2, 3), attacks(this.toServerBeforeInput(1)));
+
+        mitigationsOff(session, player);
+        for (int tag = 4; tag <= 6; tag++) {
+            this.client.session.get().sendPacket(this.attack(tag));
+        }
+        this.client.session.get().sendPacket(MARKER);
+        assertEquals(List.of(4), attacks(this.toServerUntil(MobEquipmentPacket.class)));
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        assertEquals(List.of(5, 6), attacks(this.toServerBeforeInput(2)));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, so that Bad Packet A cancels the input without a kick.
+    @Test
+    void keepsAHeldAttackOverAnInputBadPacketACancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.addPig(session, 1.5F);
+        mitigationsOff(session, player);
+        this.client.session.get().sendPacket(this.attack(1));
+        PlayerAuthInputPacket notANumber = authInput();
+        notANumber.setPosition(Vector3f.from(Float.NaN, 64, 0));
+        this.client.session.get().sendPacket(notANumber);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(packet -> packet instanceof InventoryTransactionPacket || packet instanceof PlayerAuthInputPacket), toServer.toString());
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        assertEquals(List.of(1), attacks(this.toServerBeforeInput(2)));
+        this.assertNothingFailed();
+    }
+
+    // The listener runs before Boar's own and cancels each of these packets.
+    @Test
+    void stillPredictsARequestAndTakesACloseAndALeaveThatAnEarlierListenerCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.driveABoat(session, player);
+        this.openInventory(session, player);
+        PacketListener canceller = new PacketListener() {
+            @Override
+            public void onPacketReceived(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof ItemStackRequestPacket || event.getPacket() instanceof ContainerClosePacket || event.getPacket() instanceof InteractPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        this.insert(session, canceller, listeners -> 0);
+        ItemStackRequestPacket move = new ItemStackRequestPacket();
+        move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setMousePosition(Vector3f.ZERO);
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) ContainerId.INVENTORY);
+        close.setType(ContainerType.INVENTORY);
+        this.client.session.get().sendPacket(move);
+        this.client.session.get().sendPacket(leave);
+        this.client.session.get().sendPacket(close);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(packet -> packet instanceof ItemStackRequestPacket || packet instanceof InteractPacket || packet instanceof ContainerClosePacket), toServer.toString());
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getCount()));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).isEmpty()));
+        assertTrue(onLoop(session, () -> player.vehicleData.pendingLeave));
+        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
+        this.assertNothingFailed();
+    }
+
+    // A break far out of reach, a CONTINUE_BREAK, which Boar never passes, and a drop. Then the far break alone.
+    @Test
+    void filtersTheBlockActionsOfAnInputOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        Vector3i far = this.startGame.getPlayerPosition().toInt().add(30, -2, 0);
+        Vector3i near = this.startGame.getPlayerPosition().toInt().add(1, -2, 0);
+        Object[] actions = {PlayerActionType.START_BREAK, far, PlayerActionType.CONTINUE_BREAK, near, PlayerActionType.DROP_ITEM, near};
+
+        PlayerAuthInputPacket filtered = this.forward(blockActions(1, actions));
+        assertEquals(List.of(PlayerActionType.DROP_ITEM), filtered.getPlayerActions().stream().map(PlayerBlockActionData::getAction).toList());
+        assertTrue(filtered.getInputData().contains(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS));
+        PlayerAuthInputPacket emptied = this.forward(blockActions(2, PlayerActionType.START_BREAK, far));
+        assertEquals(List.of(), emptied.getPlayerActions());
+        assertFalse(emptied.getInputData().contains(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS));
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket kept = this.forward(blockActions(3, actions));
+        assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.CONTINUE_BREAK, PlayerActionType.DROP_ITEM), kept.getPlayerActions().stream().map(PlayerBlockActionData::getAction).toList());
+        assertTrue(kept.getInputData().contains(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void flagsButNeitherKicksNorCancelsAPitchPastStraightDownWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket down = authInput();
+        down.setRotation(Vector3f.from(100, 0, 0));
+        List<String> violations = this.violationsWhile(player, () -> this.forward(down));
+        assertEquals(List.of("BadPacketB claimedPitch=100.0, wrappedPitch=90.0"), violations);
+        // Not kicked: the next input reaches the server.
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.forward(next);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void dropsTheAttackOfATouchClientFacingAwayOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.addPig(session, 1.5F);
+        this.forward(facingAway(1));
+        this.client.session.get().sendPacket(this.attack(1));
+        this.client.session.get().sendPacket(facingAway(2));
+        assertEquals(List.of(), attacks(this.toServerBeforeInput(2)));
+
+        mitigationsOff(session, player);
+        this.client.session.get().sendPacket(this.attack(2));
+        this.client.session.get().sendPacket(facingAway(3));
+        assertEquals(List.of(2), attacks(this.toServerBeforeInput(3)));
+        this.assertNothingFailed();
+    }
+
+    // The player starts to sprint forward and then lets go of the keys without a STOP_SPRINTING.
+    @Test
+    void addsAStopSprintingTheClientDidNotSendOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.forward(sprintingForward(1));
+        assertTrue(this.forward(standing(2)).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+
+        mitigationsOff(session, player);
+        this.forward(sprintingForward(3));
+        assertFalse(this.forward(standing(4)).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+        this.assertNothingFailed();
+    }
+
+    private static PlayerAuthInputPacket sprintingForward(long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.getInputData().add(PlayerAuthInputData.UP);
+        input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        input.setMotion(Vector2f.from(0, 1));
+        input.setRawMoveVector(Vector2f.from(0, 1));
+        input.setAnalogMoveVector(Vector2f.from(0, 1));
+        input.setTick(tick);
+        return input;
+    }
+
+    private static PlayerAuthInputPacket standing(long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setTick(tick);
+        return input;
+    }
+
+    // The same player with mitigations off and then on, on a stone floor, past the inputs Boar exempts: a move of 5 blocks, which Boar's prediction flags, and a kick.
+    @Test
+    void neitherSetsBackNorKicksWithMitigationsOffAndDoesBothWithThemOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.onAStoneFloorPastTheExemptInputs(session);
+        Vector3f start = this.startGame.getPlayerPosition();
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket[] sent = new PlayerAuthInputPacket[1];
+        List<String> off = this.violationsWhile(player, () -> sent[0] = this.sendAndForward(start.add(5, 0, 0), 10));
+        assertTrue(off.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), off.toString());
+        assertEquals(start.add(5, 0, 0), sent[0].getPosition());
+        onLoop(session, () -> {
+            player.kick("test kick");
+            return null;
+        });
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().noneMatch(packet -> packet instanceof CorrectPlayerMovePredictionPacket || packet instanceof DisconnectPacket), toClient.toString());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            // Boar does not report a flag within its cooldown after the last one.
+            player.tick += 1000;
+            return null;
+        });
+        // Boar took the client's position, where the player now stands.
+        this.sendAndForward(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), 11);
+        List<String> on = this.violationsWhile(player, () -> sent[0] = this.sendAndForward(start.add(10, 0, 0), 12));
+        assertTrue(on.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), on.toString());
+        assertNotEquals(start.add(10, 0, 0), sent[0].getPosition());
+        toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        onLoop(session, () -> {
+            player.kick("test kick");
+            return null;
+        });
+        assertTrue(this.client.await(DisconnectPacket.class).getKickMessage().endsWith("test kick"));
+        this.assertNothingFailed();
+    }
+
+    // The player sits on a static seat and the client claims a place half a block next to it, with mitigations on and then off.
+    @Test
+    void holdsThePlayerOnItsStaticSeatOnlyWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.onAStoneFloorPastTheExemptInputs(session);
+        Vector3f seat = onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f());
+        AddEntityPacket seatActor = this.addEntity(50, -50, TestBoar.STATIC_SEAT);
+        seatActor.setPosition(seat);
+        seatActor.getEntityLinks().add(new EntityLinkData(-50, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(seatActor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.staticSeat != null);
+        Vector3f beside = seat.add(0.5F, 0, 0);
+
+        assertClose(seat, this.sendAndForward(beside, 10).getPosition());
+        assertClose(seat, onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        mitigationsOff(session, player);
+        assertClose(beside, this.sendAndForward(beside, 11).getPosition());
+        assertClose(beside, onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        this.assertNothingFailed();
+    }
+
+    private static void assertClose(Vector3f expected, Vector3f actual) {
+        assertTrue(expected.distance(actual) < 1e-4F, "expected " + expected + ", got " + actual);
+    }
+
+    // Has the server put the player in survival on a stone floor, and settles it there with three inputs with mitigations off, so that a flag of those inputs sets nothing back.
+    private BoarPlayer onAStoneFloorPastTheExemptInputs(Session session) throws Exception {
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+        onLoop(session, () -> {
+            // Past the inputs Boar exempts after a loading screen, and short of the 200 after which Timer checks inputs, which the test sends faster than a client.
+            player.sinceLoadingScreen = 10;
+            // Boar's prediction flags nothing before tick 10.
+            player.tick = 100;
+            player.setDisableMitigations(true);
+            return null;
+        });
+        for (int tick = 1; tick <= 3; tick++) {
+            this.sendAndForward(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), tick);
+        }
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        return player;
+    }
+
+    // Each server packet that Boar makes a record for reaches the client before the latency packet that applies the record.
+    @Test
+    void passesEachServerPacketItRecordsToTheClientBeforeItsLatencyPacket() throws Exception {
+        this.spawn();
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        MobEffectPacket jumpBoost = new MobEffectPacket();
+        jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        jumpBoost.setEvent(MobEffectPacket.Event.ADD);
+        jumpBoost.setEffectId(8);
+        jumpBoost.setAmplifier(1);
+        jumpBoost.setDuration(200);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        List<BedrockPacket> batch = List.of(creative, jumpBoost, motion, onFire(), speed(0.2F), this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        for (BedrockPacket packet : batch) {
+            this.server.send(packet);
+        }
+        this.server.send(new Flush());
+
+        // From the batch's first packet up to the next latency packet.
+        List<Class<?>> beforeLatency = new ArrayList<>();
+        while (true) {
+            BedrockPacket packet = this.client.received.poll(10, TimeUnit.SECONDS);
+            assertNotNull(packet, beforeLatency.toString());
+            if (packet instanceof NetworkStackLatencyPacket latency) {
+                if (latency.isFromServer() && !beforeLatency.isEmpty()) {
+                    break;
+                }
+            } else if (!beforeLatency.isEmpty() || packet instanceof SetPlayerGameTypePacket) {
+                beforeLatency.add(packet.getClass());
+            }
+        }
+        assertEquals(batch.stream().map(Object::getClass).toList(), beforeLatency);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void sendsTheServerAPendingTeleportsDestinationWithMitigationsOnAndTheClientsPositionWithThemOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        // The client does not answer the teleport.
+        this.server.send(this.teleport(0));
+        this.server.send(new Flush());
+        this.client.await(MovePlayerPacket.class);
+        Vector3f claimed = this.startGame.getPlayerPosition().add(3, 0, 0);
+
+        assertEquals(this.startGame.getPlayerPosition().add(0, 5, 0), this.sendAndForward(claimed, 1).getPosition());
+        mitigationsOff(session, player);
+        assertEquals(claimed, this.sendAndForward(claimed, 2).getPosition());
+        assertEquals(1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        this.assertNothingFailed();
+    }
+
+    // Boar exempts the first input after the spawn and takes the client's position for it, on a floor Boar has.
+    @Test
+    void sendsTheServerThePositionTheInputsOwnTickGaveBoar() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+        Vector3f claimed = this.startGame.getPlayerPosition().add(3, 0, 0);
+
+        Vector3f sent = this.sendAndForward(claimed, 1).getPosition();
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: exempted"));
+        assertEquals(claimed.getX(), sent.getX(), 1e-4F);
+        assertEquals(claimed.getY(), sent.getY(), 1e-4F);
+        assertEquals(claimed.getZ(), sent.getZ(), 1e-4F);
+        this.assertNothingFailed();
+    }
+
+    // A listener before Boar's own cancels the server's game type, so the client never gets it.
+    @Test
+    void appliesTheRecordOfAServerPacketAListenerCancelledOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        PacketListener canceller = new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof SetPlayerGameTypePacket) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        this.insert(session, canceller, listeners -> 0);
+        SetPlayerGameTypePacket adventure = new SetPlayerGameTypePacket();
+        adventure.setGamemode(GameType.ADVENTURE.ordinal());
+        this.server.send(adventure);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetTimePacket.class, toClient::add);
+        assertTrue(this.toClientUntilAFence().stream().noneMatch(SetPlayerGameTypePacket.class::isInstance));
+        assertNotEquals(GameType.ADVENTURE, onLoop(session, () -> player.gameType));
+
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        this.assertNothingFailed();
+    }
+
+    // As in the test above, the server takes the link away and the client sends an input before it answers, here with the boat 5 blocks from where Boar has it, on a floor Boar has, in survival and past the first ticks after the spawn and its loading screen, where Boar flags a move.
+    @Test
+    void sendsAndAppliesTheSetBackOfAnInputOfARideItCancelledAfterTheTick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+        this.driveABoat(session, player);
+        onLoop(session, () -> {
+            player.tick = 100;
+            player.sinceLoadingScreen = 10;
+            return null;
+        });
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.client.await(SetEntityLinkPacket.class);
+
+        PlayerAuthInputPacket driving = authInput();
+        driving.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        driving.setPredictedVehicle(BOAT_UNIQUE_ID);
+        driving.setPosition(this.startGame.getPlayerPosition().add(5, 0, 0));
+        this.client.session.get().sendPacket(driving);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(PlayerAuthInputPacket.class::isInstance), toServer.toString());
+        assertTrue(onLoop(session, () -> player.getTeleportUtil().hasPendingCorrection()));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(CorrectPlayerMovePredictionPacket.class, toClient::add);
+        assertEquals(1, toClient.size());
+
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> !player.getTeleportUtil().hasPendingCorrection());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void sendsTheClientTheServersMobEffectAndMotionWithTickZero() throws Exception {
+        this.spawn();
+        MobEffectPacket jumpBoost = new MobEffectPacket();
+        jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        jumpBoost.setEvent(MobEffectPacket.Event.ADD);
+        jumpBoost.setEffectId(8);
+        jumpBoost.setAmplifier(1);
+        jumpBoost.setDuration(200);
+        jumpBoost.setTick(55);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        motion.setTick(55);
+        this.server.send(jumpBoost);
+        this.server.send(motion);
+        this.server.send(new Flush());
+        assertEquals(0, this.client.await(MobEffectPacket.class).getTick());
+        assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
+        this.assertNothingFailed();
+    }
+
+    // What one input ran in Boar: whether the server got it, whether Boar counted the player's tick and the accepted input, whether the post-prediction step ran, which counts the glide boost down, and whether the last step ran, which counts the block placement timers down, moves the flying state on and clears the riptide, spin attack and inventory action flags.
+    private record InputRun(boolean toServer, boolean playerTicked, boolean accepted, boolean postPrediction, boolean placementsTicked, boolean flyingTicked, boolean flagsCleared) {
+    }
+
+    // Puts Timer's balance past its limit, which Timer keeps private, so that it refuses the next input however long that input takes to come.
+    private static void passTimersLimit(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            // Timer skips the first 200 inputs after a loading screen.
+            player.sinceLoadingScreen = 1000;
+            Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
+            setLong(timer, "lastNS", System.nanoTime());
+            setLong(timer, "balance", TimeUnit.MILLISECONDS.toNanos(200));
+            return null;
+        });
+    }
+
+    private static void assertTimerRefusedOneInput(List<String> violations) {
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Timer balance="), violations.toString());
+    }
+
+    private static void setLong(Object target, String name, long value) throws ReflectiveOperationException {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.setLong(target, value);
+    }
+
+    // Puts this listener into Boar's list at the place this gives for the list, on the player's event loop.
+    private void insert(Session session, PacketListener listener, ToIntFunction<List<PacketListener>> place) throws Exception {
+        this.inserted.add(listener);
+        this.insertedFor = session;
+        onLoop(session, () -> {
+            List<PacketListener> listeners = PacketEvents.getApi().getListeners();
+            listeners.add(place.applyAsInt(listeners), listener);
+            return null;
+        });
+    }
+
+    private InputRun run(Session session, BoarPlayer player, PlayerAuthInputPacket input) throws Exception {
+        return this.run(session, player, input, false);
+    }
+
+    // For an input that gets the player kicked: no packet can follow it to the server, so this waits for the kick and then a fixed time.
+    private InputRun runKicked(Session session, BoarPlayer player, PlayerAuthInputPacket input) throws Exception {
+        return this.run(session, player, input, true);
+    }
+
+    private InputRun run(Session session, BoarPlayer player, PlayerAuthInputPacket input, boolean kicked) throws Exception {
+        long[] before = new long[2];
+        Vector3i placed = onLoop(session, () -> {
+            before[0] = player.tick;
+            before[1] = player.acceptedInputCount;
+            player.glideBoostTicks = 10;
+            player.getFlagTracker().flying(false);
+            player.getFlagTracker().setFlying(true);
+            player.dirtyRiptide = true;
+            player.thisTickSpinAttack = true;
+            player.doingInventoryAction = true;
+            return placementAtItsLastTick(player);
+        });
+        this.client.session.get().sendPacket(input);
+        List<BedrockPacket> toServer;
+        if (kicked) {
+            this.client.await(DisconnectPacket.class);
+            toServer = new ArrayList<>();
+            for (BedrockPacket packet; (packet = this.server.received.poll(500, TimeUnit.MILLISECONDS)) != null; ) {
+                toServer.add(packet);
+            }
+        } else {
+            this.client.session.get().sendPacket(MARKER);
+            toServer = this.toServerUntil(MobEquipmentPacket.class);
+            // Boar can send a packet later than the ones after it, as Reach does with an attack it held.
+            if (toServer.stream().noneMatch(packet -> packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick())) {
+                for (BedrockPacket packet; (packet = this.server.received.poll(500, TimeUnit.MILLISECONDS)) != null; ) {
+                    toServer.add(packet);
+                }
+            }
+        }
+        boolean got = toServer.stream().anyMatch(packet -> packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick());
+        return onLoop(session, () -> new InputRun(got, player.tick != before[0], player.acceptedInputCount != before[1], player.glideBoostTicks != 10,
+                !player.blockPlacements.isUnansweredPlacement(placed), player.getFlagTracker().isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
+    }
+
+    // A placement the server never answers, one tick before Boar forgets it. Boar's lifetime of a placement is measured with another placement first.
+    private static Vector3i placementAtItsLastTick(BoarPlayer player) {
+        Vector3i measured = Vector3i.from(0, 300, 0);
+        Vector3i placed = Vector3i.from(1, 300, 0);
+        player.blockPlacements.onClientPlace(measured, measured.down(), Direction.UP, 0);
+        int lifetime = 0;
+        while (player.blockPlacements.isUnansweredPlacement(measured)) {
+            player.blockPlacements.tick();
+            lifetime++;
+        }
+        player.blockPlacements.onClientPlace(placed, placed.down(), Direction.UP, 0);
+        for (int tick = 1; tick < lifetime; tick++) {
+            player.blockPlacements.tick();
+        }
+        return placed;
+    }
+
+    private static void mitigationsOff(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+    }
+
+    // The packets the server gets before the input with this tick, which it takes too.
+    private List<BedrockPacket> toServerBeforeInput(long tick) throws Exception {
+        List<BedrockPacket> before = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket input && input.getTick() == tick); ) {
+            before.add(packet);
+        }
+        return before;
+    }
+
+    // The inputs Boar's listeners have seen.
+    private static long inputsSeen() {
+        return RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+    }
+
+    // The packets the server gets before the next one of this type, which it takes too.
+    private List<BedrockPacket> toServerUntil(Class<? extends BedrockPacket> type) throws Exception {
+        List<BedrockPacket> before = new ArrayList<>();
+        for (BedrockPacket packet; !type.isInstance(packet = this.server.await()); ) {
+            before.add(packet);
+        }
+        return before;
+    }
+
+    // Puts the player in a boat it drives, which the client has answered.
+    private void driveABoat(Session session, BoarPlayer player) throws Exception {
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData != null);
+        assertTrue(onLoop(session, () -> player.vehicleData.driver));
+    }
+
+    // Opens the player's inventory, as dragonfly shows it, which the client has answered. Boar checks a request only while a container is open.
+    private void openInventory(Session session, BoarPlayer player) throws Exception {
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) ContainerId.INVENTORY);
+        open.setType(ContainerType.INVENTORY);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ContainerOpenPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null);
+    }
+
+    // The packets the client gets before a packet the server sends now, which comes after anything Boar already sent the client.
+    private List<BedrockPacket> toClientUntilAFence() throws Exception {
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.client.received.poll(10, TimeUnit.SECONDS)) instanceof SetTimePacket); ) {
+            assertNotNull(packet, toClient.toString());
+            toClient.add(packet);
+        }
+        return toClient;
+    }
+
+    // The tags of the attacks among these packets, in order.
+    private static List<Integer> attacks(List<BedrockPacket> packets) {
+        return packets.stream().filter(packet -> packet instanceof InventoryTransactionPacket transaction && transaction.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY)
+                .map(packet -> (int) ((InventoryTransactionPacket) packet).getClickPosition().getX()).toList();
+    }
+
+    // An input of a touch client whose body faces 120 degrees away from where it interacts, which is the pig in front.
+    private static PlayerAuthInputPacket facingAway(long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setInputMode(InputMode.TOUCH);
+        input.setRotation(Vector3f.from(0, 120, 0));
+        input.setInteractRotation(Vector2f.ZERO);
+        input.setTick(tick);
+        return input;
+    }
+
+    // An input with these block actions, all at the face up.
+    private static PlayerAuthInputPacket blockActions(long tick, Object... actionsAndPositions) {
+        PlayerAuthInputPacket input = authInput();
+        input.getInputData().add(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS);
+        for (int i = 0; i < actionsAndPositions.length; i += 2) {
+            PlayerBlockActionData action = new PlayerBlockActionData();
+            action.setAction((PlayerActionType) actionsAndPositions[i]);
+            action.setBlockPosition((Vector3i) actionsAndPositions[i + 1]);
+            action.setFace(1);
+            input.getPlayerActions().add(action);
+        }
+        input.setTick(tick);
+        return input;
+    }
+
+    // Adds a pig this far in front of the player, who is in survival, since Reach does not check a player in creative.
+    private void addPig(Session session, float ahead) throws Exception {
+        BoarPlayer player = this.inSurvival(session);
+        AddEntityPacket pig = this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig");
+        pig.setPosition(this.startGame.getPlayerPosition().add(0, -0.5F, ahead));
+        this.server.send(pig);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
+    }
+
+    private InventoryTransactionPacket attack() {
+        return this.attack(0);
+    }
+
+    // The client's attack on the pig with an empty hand, with this number as the X of its click position to tell it apart.
+    private InventoryTransactionPacket attack(int tag) {
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(PIG_RUNTIME_ID);
+        attack.setHotbarSlot(0);
+        attack.setItemInHand(ItemData.AIR);
+        attack.setPlayerPosition(this.startGame.getPlayerPosition());
+        attack.setClickPosition(Vector3f.from(tag, 0, 0));
+        return attack;
+    }
+
+    // A server teleport of the player 5 blocks up.
+    private MovePlayerPacket teleport(long tick) {
+        MovePlayerPacket move = new MovePlayerPacket();
+        move.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        move.setPosition(this.startGame.getPlayerPosition().add(0, 5, 0));
+        move.setRotation(Vector3f.ZERO);
+        move.setMode(MovePlayerPacket.Mode.TELEPORT);
+        move.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        move.setTick(tick);
+        return move;
+    }
+
+    // The player's metadata with the fire flag, at tick 42.
+    private static SetEntityDataPacket onFire() {
+        SetEntityDataPacket metadata = new SetEntityDataPacket();
+        metadata.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        metadata.getMetadata().setFlag(EntityFlag.ON_FIRE, true);
+        metadata.setTick(42);
+        return metadata;
+    }
+
+    // The player's movement speed, at tick 42.
+    private static UpdateAttributesPacket speed(float value) {
+        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        attributes.setAttributes(new ArrayList<>(List.of(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, value, 0, Float.MAX_VALUE, value, List.of()))));
+        attributes.setTick(42);
+        return attributes;
+    }
+
+    // A check that keeps what it sees of the client's packets: each packet's type and whether a listener before it cancelled it, and the position of each input.
+    @CheckInfo(name = "Seen")
+    private static final class Seen extends BaseCheck implements PacketCheck {
+        final List<String> packets = new CopyOnWriteArrayList<>();
+        final List<Vector3f> positions = new CopyOnWriteArrayList<>();
+
+        Seen(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketReceived(CloudburstPacketEvent event) {
+            this.packets.add(event.getPacket().getClass().getSimpleName() + (event.isCancelled() ? " cancelled" : ""));
+            if (event.getPacket() instanceof PlayerAuthInputPacket input) {
+                this.positions.add(input.getPosition());
+            }
+        }
+    }
+}

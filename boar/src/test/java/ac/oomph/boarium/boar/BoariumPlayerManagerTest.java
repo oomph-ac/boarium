@@ -1,10 +1,12 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.Boar;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BoariumPlayerManagerTest {
 
@@ -23,5 +25,17 @@ class BoariumPlayerManagerTest {
         assertEquals(7, BoariumPlayerManager.deviceOs("{\"DeviceOS\":7}".getBytes(StandardCharsets.UTF_8)));
         assertEquals(0, BoariumPlayerManager.deviceOs("{\"DeviceOS\":4294967303}".getBytes(StandardCharsets.UTF_8)));
         assertEquals(0, BoariumPlayerManager.deviceOs("{}".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void startsEveryPlayerWithMitigationsOnAlsoWhenBoarsConfigTurnsThemOff() throws Exception {
+        TestBoar.start();
+        boolean before = Boar.getConfig().disableMitigations();
+        Boar.getConfig().setDisableMitigations(true);
+        try {
+            assertFalse(new BoariumPlayerManager(1).shouldDisableMitigations(null));
+        } finally {
+            Boar.getConfig().setDisableMitigations(before);
+        }
     }
 }

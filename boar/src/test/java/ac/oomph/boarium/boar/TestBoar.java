@@ -21,6 +21,8 @@ public final class TestBoar {
     // The identifier of a static seat in the shared Boar's config
     public static final String STATIC_SEAT = "boarium:test_seat";
     private static Function<ClientLogin, Processor> processors;
+    // Boar starts only once in a JVM, so a start that failed is the cause of every later one.
+    private static Throwable startFailure;
     // The faults Boar reported that no test has taken with expectFault. Boar reports them on each player's event loop.
     private static final List<Fault> FAULTS = new ArrayList<>();
     // A fault that a test causes on purpose needs a place that no other test uses: Boar's own thread logs a count for a kind that comes again a minute or more later, during whichever test runs then.
@@ -85,15 +87,23 @@ public final class TestBoar {
     }
 
     public static synchronized Function<ClientLogin, Processor> start() throws IOException {
+        if (startFailure != null) {
+            throw new IllegalStateException("Boar failed to start in an earlier test", startFailure);
+        }
         if (processors == null) {
-            Boar.getInstance().getFaultRegistry().register(COLLECTOR);
-            Function<ClientLogin, Processor> started = BoariumBoar.start(Files.createTempDirectory(Files.createDirectories(Path.of("build")), "boar"), 1);
-            // Moves the collector behind Boar's own listeners, so that a fault is in the log by the time a test takes it.
-            Boar.getInstance().getFaultRegistry().register(COLLECTOR);
-            Boar.getInstance().getFaultRegistry().unregister(COLLECTOR);
-            Boar.getConfig().setStaticSeatIdentifiers(List.of(STATIC_SEAT));
-            assertNoFaults();
-            processors = started;
+            try {
+                Boar.getInstance().getFaultRegistry().register(COLLECTOR);
+                Function<ClientLogin, Processor> started = BoariumBoar.start(Files.createTempDirectory(Files.createDirectories(Path.of("build")), "boar"), 1);
+                // Moves the collector behind Boar's own listeners, so that a fault is in the log by the time a test takes it.
+                Boar.getInstance().getFaultRegistry().register(COLLECTOR);
+                Boar.getInstance().getFaultRegistry().unregister(COLLECTOR);
+                Boar.getConfig().setStaticSeatIdentifiers(List.of(STATIC_SEAT));
+                assertNoFaults();
+                processors = started;
+            } catch (IOException | RuntimeException | Error e) {
+                startFailure = e;
+                throw e;
+            }
         }
         return processors;
     }

@@ -34,21 +34,14 @@ import ac.boar.mappings.item.Items;
 import ac.boar.protocol.PacketEvents;
 import ac.boar.protocol.api.CloudburstPacketEvent;
 import ac.boar.protocol.api.PacketListener;
-import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
-import ac.oomph.boarium.client.ClientListener;
-import ac.oomph.boarium.client.ClientLogin;
-import ac.oomph.boarium.client.TestClient;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
-import ac.oomph.boarium.transport.TcpTransport;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.EventLoopGroup;
-import io.netty.channel.nio.NioEventLoopGroup;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -57,15 +50,9 @@ import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.nbt.NbtMapBuilder;
 import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.nbt.NbtUtils;
-import org.cloudburstmc.protocol.bedrock.BedrockPong;
-import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
-import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
-import org.cloudburstmc.protocol.bedrock.data.ClientPlayMode;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
-import org.cloudburstmc.protocol.bedrock.data.InputInteractionModel;
-import org.cloudburstmc.protocol.bedrock.data.InputMode;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
@@ -78,7 +65,6 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
-import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequestSlotData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
@@ -105,37 +91,27 @@ import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
-import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -143,16 +119,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -165,84 +135,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// In the session package to reach the fake server's own sends.
-@ExtendWith(NoFaults.class)
-class BoarSessionTest {
-    // Every packet Boar's listeners see, after them.
-    private static final Recorder RECORDER = new Recorder();
+class BoarSessionTest extends BoarSessionBase {
     private static final int FENCE_Z = 8;
     private static final int WALL_X = 5;
     // The client skips a block without this compound. Geyser 2.12 writes a block_id in it.
     private static final NbtMap VANILLA_BLOCK_DATA = NbtMap.builder().putInt("block_id", 0).build();
-    private static final long BOAT_RUNTIME_ID = 20;
-    private static final long BOAT_UNIQUE_ID = -20;
     private static final long HORSE_RUNTIME_ID = 21;
     private static final long HORSE_UNIQUE_ID = -21;
-    // The fake server's items, with their 1.26.30 runtime IDs
-    private static final SimpleItemDefinition STONE = new SimpleItemDefinition("minecraft:stone", 1, false);
-    private static final SimpleItemDefinition ELYTRA = new SimpleItemDefinition("minecraft:elytra", 603, false);
-    private static final SimpleItemDefinition LEATHER_BOOTS = new SimpleItemDefinition("minecraft:leather_boots", 370, false);
-    private static final List<ItemDefinition> ITEMS = List.of(
-            STONE, new SimpleItemDefinition("minecraft:shield", 387, false), new SimpleItemDefinition("minecraft:bow", 331, false),
-            ELYTRA, LEATHER_BOOTS, new SimpleItemDefinition("minecraft:bucket", 392, false), new SimpleItemDefinition("minecraft:water_bucket", 394, false));
-
-    private static Function<ClientLogin, Processor> processors;
-
-    private EventLoopGroup group;
-    private ClientListener listener;
-    private FakeSpectrumServer server;
-    private TestClient client;
-    private final CompletableFuture<CompletableFuture<Session>> session = new CompletableFuture<>();
-    private PrintStream stderr;
-    private final ByteArrayOutputStream logged = new ByteArrayOutputStream();
-    private StartGamePacket startGame;
-    // The runtime IDs of air and stone in the client's version when StartGame does not ask for hashed IDs
-    private final int airRuntimeId = this.table().firstIndex("minecraft:air");
-    private final int stoneRuntimeId = this.table().firstIndex("minecraft:stone");
-
-    // The client's protocol
-    BedrockCodec codec() {
-        return Bedrock_v1001.CODEC;
-    }
-
-    private BedrockBlockTable table() {
-        return BedrockBlockTable.forProtocol(this.codec().getProtocolVersion());
-    }
 
     // The tests that each BoarSession26_*Test also runs
     @Retention(RetentionPolicy.RUNTIME)
     @Target(ElementType.METHOD)
     @interface EveryCheckedVersion {
-    }
-
-    // Once for all the test classes, so that the recorder does not see each packet twice.
-    @BeforeAll
-    static void startBoar() throws Exception {
-        if (processors == null) {
-            processors = TestBoar.start();
-            PacketEvents.getApi().register(RECORDER);
-        }
-    }
-
-    @BeforeEach
-    void setUp() throws Exception {
-        this.stderr = System.err;
-        System.setErr(new PrintStream(new Tee(this.stderr, this.logged), true, StandardCharsets.UTF_8));
-        RECORDER.received.clear();
-        RECORDER.sent.clear();
-        this.group = new NioEventLoopGroup(2);
-        this.server = new FakeSpectrumServer(this.group, this.codec());
-        this.server.items = ITEMS;
-    }
-
-    @AfterEach
-    void tearDown() {
-        System.setErr(this.stderr);
-        if (this.listener != null) {
-            this.listener.close().syncUninterruptibly();
-        }
-        this.server.close();
-        this.group.shutdownGracefully(0, 0, TimeUnit.SECONDS).syncUninterruptibly();
     }
 
     @Test
@@ -371,7 +275,6 @@ class BoarSessionTest {
         this.assertNothingFailed();
     }
 
-    // A flag whose details have more than one line.
     @Test
     void kicksForANegativeTickAndKeepsTheInputFromTheServer() throws Exception {
         Session session = this.spawn();
@@ -392,6 +295,7 @@ class BoarSessionTest {
         this.assertNothingFailed();
     }
 
+    // A flag whose details have more than one line.
     @Test
     void logsTheLinesAfterTheFirstOfAFlagAtDebug() throws Exception {
         Session session = this.spawn();
@@ -2438,33 +2342,6 @@ class BoarSessionTest {
         }
     }
 
-    // Has the server put the player in survival, where Boar counts the items the player uses and moves, and returns Boar's player.
-    private BoarPlayer inSurvival(Session session) throws Exception {
-        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        SetPlayerGameTypePacket survival = new SetPlayerGameTypePacket();
-        survival.setGamemode(GameType.SURVIVAL.ordinal());
-        this.server.send(survival);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
-        awaitOnLoop(session, () -> player.gameType == GameType.SURVIVAL);
-        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.gameType));
-        return player;
-    }
-
-    // Has the server send the player's inventory with this item in this slot, which the client acknowledges.
-    private void giveAndAcknowledge(Session session, BoarPlayer player, int slot, ItemData item) throws Exception {
-        this.readItemsOnTheClient();
-        List<ItemData> inventory = new ArrayList<>(Collections.nCopies(36, ItemData.AIR));
-        inventory.set(slot, item);
-        InventoryContentPacket content = new InventoryContentPacket();
-        content.setContainerId(ContainerId.INVENTORY);
-        content.setContents(inventory);
-        this.server.send(content);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(InventoryContentPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(slot).isEmpty());
-    }
-
     private Vector3i standOnAStoneFloor(Session session) throws Exception {
         return this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
     }
@@ -2488,7 +2365,13 @@ class BoarSessionTest {
         this.server.send(new Flush());
         Vector3i feet = Vector3i.from((chunkX << 4) + 3, 1, (chunkZ << 4) + 5);
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir());
+        // While a dimension change is pending, as after a transfer, Boar applies the chunk only once the client answers the change.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!onLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir())) {
+            assertTrue(System.nanoTime() < deadline, "no floor within 10 seconds");
+            this.answerLatency();
+            Thread.sleep(20);
+        }
         long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
         for (int tick = 1; tick <= ticks; tick++) {
             this.answerLatency();
@@ -2502,23 +2385,6 @@ class BoarSessionTest {
         }
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + ticks);
         return feet;
-    }
-
-    // The violations of this player that Boar flags while this runs, each as its check and details
-    private List<String> violationsWhile(BoarPlayer player, Callable<?> run) throws Exception {
-        List<String> violations = new CopyOnWriteArrayList<>();
-        ViolationListener listener = violation -> {
-            if (violation.player() == player) {
-                violations.add(violation.check().getClass().getSimpleName() + " " + violation.verbose());
-            }
-        };
-        Boar.getInstance().getViolationRegistry().register(listener);
-        try {
-            run.call();
-        } finally {
-            Boar.getInstance().getViolationRegistry().unregister(listener);
-        }
-        return violations;
     }
 
     // The first runtime ID of a custom state in the player's palette
@@ -2559,31 +2425,9 @@ class BoarSessionTest {
         awaitOnLoop(session, () -> RECORDER.sent.contains(UpdateBlockPacket.class));
     }
 
-    // A click on the top face of this block with the item in hotbar slot 0, as a real client sends it.
-    private InventoryTransactionPacket place(Vector3i clicked, Vector3f eyes, ItemData inHand) {
-        InventoryTransactionPacket place = new InventoryTransactionPacket();
-        place.setTransactionType(InventoryTransactionType.ITEM_USE);
-        place.setActionType(0);
-        place.setTriggerType(ItemUseTransaction.TriggerType.PLAYER_INPUT);
-        place.setBlockPosition(clicked);
-        place.setBlockFace(1);
-        place.setHotbarSlot(0);
-        place.setItemInHand(inHand);
-        place.setPlayerPosition(eyes);
-        place.setClickPosition(Vector3f.from(0.5F, 1, 0.5F));
-        place.setBlockDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
-        place.setClientInteractPrediction(ItemUseTransaction.PredictedResult.SUCCESS);
-        return place;
-    }
-
     // Where the client says its eyes are when it stands in this block
     private static Vector3f eyes(Vector3i feet) {
         return Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62F, feet.getZ() + 0.5F);
-    }
-
-    // A slot of the player's inventory in an item stack request, with the stack network ID the client thinks it holds
-    private static ItemStackRequestSlotData slotData(int slot, int netId) {
-        return new ItemStackRequestSlotData(ContainerSlotType.HOTBAR_AND_INVENTORY, slot, netId, new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null));
     }
 
     // Gives the player stone in this hotbar slot and has the client hold it, once the server has all the client's earlier packets.
@@ -2641,52 +2485,6 @@ class BoarSessionTest {
         return toServer;
     }
 
-    // The client's MobEquipment when its player picks this hotbar slot, with an empty item in the packet.
-    private static MobEquipmentPacket hold(int slot) {
-        MobEquipmentPacket equipment = new MobEquipmentPacket();
-        equipment.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        equipment.setItem(ItemData.AIR);
-        equipment.setContainerId(ContainerId.INVENTORY);
-        equipment.setInventorySlot(slot);
-        equipment.setHotbarSlot(slot);
-        return equipment;
-    }
-
-    private AddEntityPacket addEntity(long runtimeId, long uniqueId, String identifier) {
-        AddEntityPacket add = new AddEntityPacket();
-        add.setIdentifier(identifier);
-        add.setRuntimeEntityId(runtimeId);
-        add.setUniqueEntityId(uniqueId);
-        add.setPosition(this.startGame.getPlayerPosition().add(2, 0, 0));
-        add.setMotion(Vector3f.ZERO);
-        add.setRotation(Vector2f.ZERO);
-        return add;
-    }
-
-    // A link between the vehicle and the player, by their unique IDs.
-    private static SetEntityLinkPacket link(long vehicleUniqueId, EntityLinkData.Type type) {
-        SetEntityLinkPacket link = new SetEntityLinkPacket();
-        link.setEntityLink(new EntityLinkData(vehicleUniqueId, FakeSpectrumServer.UNIQUE_ID, type, false, false));
-        return link;
-    }
-
-    // A sub-chunk at Y 0 to 15 with stone at Y 0 and air above, with these runtime IDs.
-    private static ByteBuf stoneFloor(int air, int stone) {
-        ByteBuf data = Unpooled.buffer();
-        // Sub-chunk version 9, one layer, at sub-chunk Y 0
-        data.writeByte(9).writeByte(1).writeByte(0);
-        // One bit per block, with runtime IDs in the palette
-        data.writeByte(1 << 1 | 1);
-        // Blocks are indexed x << 8 | z << 4 | y, so in each 32-block word the blocks at Y 0 are bits 0 and 16.
-        for (int word = 0; word < 4096 / 32; word++) {
-            data.writeIntLE(1 | 1 << 16);
-        }
-        VarInts.writeInt(data, 2);
-        VarInts.writeInt(data, air);
-        VarInts.writeInt(data, stone);
-        return data;
-    }
-
     // A sub-chunk at Y 0 to 15 with a stone floor at Y 0 and a line of oak fences along X at Y 1 and local Z FENCE_Z.
     private ByteBuf fenceLine() {
         int fence = this.table().defaultIndex("minecraft:oak_fence");
@@ -2727,17 +2525,6 @@ class BoarSessionTest {
         return data;
     }
 
-    private void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(data);
-        this.server.send(chunk);
-        this.server.send(new Flush());
-    }
-
     // The palette index, and so the runtime ID without custom blocks, of the state of this block with these values instead
     private int state(String name, Object... values) {
         BedrockBlockTable table = this.table();
@@ -2760,23 +2547,6 @@ class BoarSessionTest {
         return corners;
     }
 
-    // A stack of stone as the server and a real client send it, with the block it places.
-    private ItemData stones() {
-        return ItemData.builder().definition(STONE).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId)).build();
-    }
-
-    // A stack of stone with the stack network ID the server gave it
-    private ItemData stones(int count, int netId) {
-        return stones().toBuilder().count(count).usingNetId(true).netId(netId).build();
-    }
-
-    // The test client has no item or block definitions of its own, and needs them to read the items the server sends.
-    private void readItemsOnTheClient() throws Exception {
-        BedrockCodecHelper clientHelper = this.client.session.get().getPeer().getCodecHelper();
-        clientHelper.setItemDefinitions(Definitions.items(this.server.items));
-        clientHelper.setBlockDefinitions(Definitions.ANY_BLOCK);
-    }
-
     // Waits this long, and fails if the client gets any packet but Boar's latency packets.
     private void assertOnlyLatencyPacketsFor(long millis) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
@@ -2796,109 +2566,6 @@ class BoarSessionTest {
             received.add(packet.getClass());
         }
         return received;
-    }
-
-    // Answers each NetworkStackLatency the client was sent, as a real client does.
-    private void answerLatency() throws Exception {
-        for (BedrockPacket packet; (packet = this.client.received.poll()) != null; ) {
-            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
-                this.answer(latency);
-            }
-        }
-    }
-
-    // Answers each NetworkStackLatency the client is sent, up to the first after a packet of this type, so Boar applies that packet once the client has it.
-    private void answerLatencyAfter(Class<? extends BedrockPacket> type) throws Exception {
-        boolean seen = false;
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (true) {
-            BedrockPacket packet = this.client.received.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-            if (packet == null) {
-                throw new IllegalStateException("no NetworkStackLatency after " + type.getSimpleName() + " within 10 seconds");
-            }
-            seen |= type.isInstance(packet);
-            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
-                this.answer(latency);
-                if (seen) {
-                    return;
-                }
-            }
-        }
-    }
-
-    // A client that is not a PlayStation answers with the timestamp times a million, which Boar's NetworkLatencyPackets divides out.
-    private void answer(NetworkStackLatencyPacket latency) throws Exception {
-        NetworkStackLatencyPacket answer = new NetworkStackLatencyPacket();
-        answer.setTimestamp(latency.getTimestamp() * 1_000_000);
-        this.client.session.get().sendPacket(answer);
-    }
-
-    // Boar's world is read on the client's event loop, where Boar changes it.
-    private static <T> T onLoop(Session session, Callable<T> read) throws Exception {
-        return session.client().session().getPeer().getChannel().eventLoop().submit(read).get(10, TimeUnit.SECONDS);
-    }
-
-    private static void awaitOnLoop(Session session, BooleanSupplier condition) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!onLoop(session, condition::getAsBoolean) && System.nanoTime() < deadline) {
-            Thread.sleep(20);
-        }
-    }
-
-    private Session spawn() throws Exception {
-        return this.spawn(processors);
-    }
-
-    private Session spawn(Function<ClientLogin, Processor> processors) throws Exception {
-        return this.spawn(processors, 7);
-    }
-
-    private Session spawn(Function<ClientLogin, Processor> processors, int deviceOs) throws Exception {
-        BedrockPong pong = new BedrockPong().edition("MCPE").motd("boarium").subMotd("test").protocolVersion(this.codec().getProtocolVersion()).version(this.codec().getMinecraftVersion()).gameType("Survival");
-        TcpTransport transport = new TcpTransport(this.group, Duration.ofSeconds(5));
-        String addr = this.server.address();
-        SessionSettings settings = new SessionSettings(null, Duration.ofMinutes(1), SessionSettings.DEFAULT.latencyInterval(), processors);
-        this.listener = ClientListener.bind(this.group, new InetSocketAddress("127.0.0.1", 0), pong, false, Duration.ofMinutes(1), login -> this.session.complete(Session.login(login, transport, addr, settings)));
-        this.client = new TestClient("Tester", this.codec(), this.codec().getProtocolVersion());
-        this.client.deviceOs = deviceOs;
-        this.client.connect(this.group, this.listener.rakNetAddress());
-        this.client.loginDone.get(10, TimeUnit.SECONDS);
-
-        StartGamePacket startGame = this.client.await(StartGamePacket.class);
-        this.startGame = startGame;
-        RequestChunkRadiusPacket request = new RequestChunkRadiusPacket();
-        request.setRadius(8);
-        this.client.session.get().sendPacket(request);
-        assertEquals(PlayStatusPacket.Status.PLAYER_SPAWN, this.client.await(PlayStatusPacket.class).getStatus());
-        SetLocalPlayerAsInitializedPacket initialized = new SetLocalPlayerAsInitializedPacket();
-        initialized.setRuntimeEntityId(startGame.getRuntimeEntityId());
-        this.client.session.get().sendPacket(initialized);
-        return this.session.get(10, TimeUnit.SECONDS).get(10, TimeUnit.SECONDS);
-    }
-
-    private static PlayerAuthInputPacket authInput() {
-        PlayerAuthInputPacket input = new PlayerAuthInputPacket();
-        input.setRotation(Vector3f.ZERO);
-        input.setPosition(Vector3f.from(0, 64, 0));
-        input.setMotion(Vector2f.ZERO);
-        input.setInputMode(InputMode.MOUSE);
-        input.setPlayMode(ClientPlayMode.NORMAL);
-        input.setInputInteractionModel(InputInteractionModel.CROSSHAIR);
-        input.setDelta(Vector3f.ZERO);
-        input.setInteractRotation(Vector2f.ZERO);
-        input.setAnalogMoveVector(Vector2f.ZERO);
-        input.setVehicleRotation(Vector2f.ZERO);
-        input.setCameraOrientation(Vector3f.ZERO);
-        input.setRawMoveVector(Vector2f.ZERO);
-        input.setTick(1);
-        return input;
-    }
-
-    // Boar reports what its own code throws as a fault, and does not log each fault. boarium logs what it throws, and the log goes to standard error.
-    private void assertNothingFailed() {
-        TestBoar.assertNoFaults();
-        String log = this.logged.toString(StandardCharsets.UTF_8);
-        assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
     }
 
     // The fault in this place, which the test causes on purpose. assertNothingFailed no longer fails on it, nor on the lines the log has of it.
@@ -3092,43 +2759,6 @@ class BoarSessionTest {
         @Override
         public void sendMessage(String message) {
             this.messages.add(message);
-        }
-    }
-
-    private static final class Recorder implements PacketListener {
-        final BlockingQueue<Class<?>> received = new LinkedBlockingQueue<>();
-        final BlockingQueue<Class<?>> sent = new LinkedBlockingQueue<>();
-
-        @Override
-        public void onPacketReceived(CloudburstPacketEvent event) {
-            this.received.add(event.getPacket().getClass());
-        }
-
-        @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            this.sent.add(event.getPacket().getClass());
-        }
-    }
-
-    private static final class Tee extends OutputStream {
-        private final OutputStream first;
-        private final OutputStream second;
-
-        Tee(OutputStream first, OutputStream second) {
-            this.first = first;
-            this.second = second;
-        }
-
-        @Override
-        public synchronized void write(int b) throws java.io.IOException {
-            this.first.write(b);
-            this.second.write(b);
-        }
-
-        @Override
-        public synchronized void write(byte[] b, int off, int len) throws java.io.IOException {
-            this.first.write(b, off, len);
-            this.second.write(b, off, len);
         }
     }
 }
