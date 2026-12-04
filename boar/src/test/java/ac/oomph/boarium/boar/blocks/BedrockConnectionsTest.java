@@ -1,5 +1,6 @@
 package ac.oomph.boarium.boar.blocks;
 
+import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.BlockMappingInfo;
 import ac.boar.anticheat.util.Dimension;
@@ -21,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +65,10 @@ class BedrockConnectionsTest {
         SimpleBlockDefinition air = new SimpleBlockDefinition("minecraft:air", SharedIds.shared(airIndex), table.states(airIndex));
         this.player = new BoarPlayer(new Offline(), null, null, new BlockMappingInfo(air, air, air, air, IntList.of(air.getRuntimeId()), definition -> false, id -> id, id -> id), null, null, null, Map.of(), true);
         this.player.compensatedWorld.setDimension(Dimension.OVERWORLD);
-        this.player.compensatedWorld.put(0, 0, new BoarChunkSection[24], new boolean[24]);
+        // Boar holds a block update back until its sub-chunk is there, so the chunk starts with every sub-chunk.
+        BoarChunkSection[] sections = new BoarChunkSection[24];
+        Arrays.fill(sections, Boar.getInstance().getChunkCache().allAirSection(air.getRuntimeId()));
+        this.player.compensatedWorld.put(0, 0, sections, new boolean[24]);
     }
 
     // The first palette entry with this name and these state values
