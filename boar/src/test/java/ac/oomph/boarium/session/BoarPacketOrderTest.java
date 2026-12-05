@@ -1,6 +1,22 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.ack.Acknowledgment;
+import ac.boar.anticheat.ack.AcknowledgmentHandler;
+import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
+import ac.boar.anticheat.ack.types.AddEntityAck;
+import ac.boar.anticheat.ack.types.DimensionSwitchAck;
+import ac.boar.anticheat.ack.types.EntityDeathAck;
+import ac.boar.anticheat.ack.types.FollowerMotionAck;
+import ac.boar.anticheat.ack.types.FollowerMoveAck;
+import ac.boar.anticheat.ack.types.GameTypeAck;
+import ac.boar.anticheat.ack.types.PassengerLinkAck;
+import ac.boar.anticheat.ack.types.StaticSeatAck;
+import ac.boar.anticheat.ack.types.TeleportAcceptAck;
+import ac.boar.anticheat.ack.types.UpdateAbilitiesAck;
+import ac.boar.anticheat.ack.types.VehicleClearAck;
+import ac.boar.anticheat.ack.types.VehicleMotionAck;
+import ac.boar.anticheat.ack.types.VehicleSetAck;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.check.impl.timer.Timer;
@@ -27,6 +43,8 @@ import io.netty.channel.EventLoop;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
+import org.cloudburstmc.protocol.bedrock.data.Ability;
+import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.InputMode;
@@ -34,10 +52,13 @@ import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
+import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
+import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityEventType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
@@ -54,6 +75,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
@@ -61,12 +83,16 @@ import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
 import org.cloudburstmc.protocol.bedrock.packet.MoveEntityDeltaPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
@@ -74,8 +100,10 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +113,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -107,9 +136,36 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // A packet Boar passes at once, after the packets a test checks.
     private static final MobEquipmentPacket MARKER = hold(0);
 
+    // Puts back Boar's acknowledgment handlers that a test wrapped, and the session whose event loop applies acknowledgments while it runs.
+    private final List<Runnable> restoreHandlers = new ArrayList<>();
+    private Session wrappedFor;
+
     // Listeners a test put into Boar's list, and the session whose event loop reads the list while it runs.
     private final List<PacketListener> inserted = new ArrayList<>();
     private Session insertedFor;
+
+    // In reverse order, so that two wraps of one type put back Boar's own handler.
+    @AfterEach
+    void restoreAcknowledgmentHandlers() throws Exception {
+        if (this.restoreHandlers.isEmpty()) {
+            return;
+        }
+        Runnable restore = () -> {
+            for (int i = this.restoreHandlers.size() - 1; i >= 0; i--) {
+                this.restoreHandlers.get(i).run();
+            }
+        };
+        EventLoop loop = this.wrappedFor.client().session().getPeer().getChannel().eventLoop();
+        if (loop.isShutdown()) {
+            loop.terminationFuture().sync();
+            restore.run();
+        } else {
+            onLoop(this.wrappedFor, () -> {
+                restore.run();
+                return null;
+            });
+        }
+    }
 
     @AfterEach
     void removeInsertedListeners() throws Exception {
@@ -1475,6 +1531,335 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // Boar's rewind history size of 37 is not the one in the fake server's StartGame.
+    @Test
+    void takesThePlayerFromItsStartGameAndSendsTheClientBoarsRewindHistory() throws Exception {
+        int rewindHistory = Boar.getConfig().rewindHistory();
+        Boar.getConfig().setRewindHistory(37);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            assertEquals(this.startGame.getRuntimeEntityId(), onLoop(session, () -> player.runtimeEntityId));
+            assertEquals(37, this.startGame.getRewindHistorySize());
+        } finally {
+            Boar.getConfig().setRewindHistory(rewindHistory);
+        }
+        this.assertNothingFailed();
+    }
+
+    // The server's pig is hurt, which the client answers, and then dies. Boar applies the death once the client answers its batch.
+    @Test
+    void appliesTheDeathOfAnEntityOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        List<String> applied = this.appliedAcknowledgments(session, EntityDeathAck.class);
+        this.server.send(entityEvent(EntityEventType.HURT));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(EntityEventPacket.class);
+        // Boar has the answer once the client's next packet reaches the server.
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+
+        this.server.send(entityEvent(EntityEventType.DEATH));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(EntityEventPacket.class);
+        assertEquals(List.of(), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> !applied.isEmpty());
+        assertEquals(List.of("EntityDeathAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // boarium does not read a MotionPredictionHints from the server, so the test gives one for the boat to Boar's pipeline. The client answers the next batch.
+    @Test
+    void appliesTheMotionHintOfAnEntityThatKeepsAMovementHistory() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        List<String> applied = this.appliedAcknowledgments(session, FollowerMotionAck.class);
+        MotionPredictionHintsPacket hint = new MotionPredictionHintsPacket();
+        hint.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        hint.setMotion(Vector3f.ZERO);
+        hint.setOnGround(true);
+
+        toClient(session, player, hint);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetTimePacket.class);
+        awaitOnLoop(session, () -> !applied.isEmpty());
+        assertEquals(List.of("FollowerMotionAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // Adventure, which the player is not in at spawn. In the same batch the server puts another entity in survival. The client first answers the batches of the spawn, whose StartGame has a game type too.
+    @Test
+    void appliesTheGameTypeOfAnUpdatePlayerGameTypeOfThePlayerOnly() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetTimePacket.class);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        List<String> applied = this.appliedAcknowledgments(session, GameTypeAck.class);
+        UpdatePlayerGameTypePacket survival = new UpdatePlayerGameTypePacket();
+        survival.setEntityId(PIG_RUNTIME_ID);
+        survival.setGameType(GameType.SURVIVAL);
+        UpdatePlayerGameTypePacket adventure = new UpdatePlayerGameTypePacket();
+        adventure.setEntityId(FakeSpectrumServer.RUNTIME_ID);
+        adventure.setGameType(GameType.ADVENTURE);
+        this.server.send(survival);
+        this.server.send(adventure);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdatePlayerGameTypePacket.class);
+
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertEquals(List.of("GameTypeAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // Boar compares the unique ID of the packet with the player's runtime ID. In the same batch the server lets another entity fly.
+    @Test
+    void appliesTheAbilitiesOfThePlayerOnly() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<String> applied = this.appliedAcknowledgments(session, UpdateAbilitiesAck.class);
+        this.server.send(abilities(PIG_RUNTIME_ID, Ability.FLYING));
+        this.server.send(abilities(FakeSpectrumServer.RUNTIME_ID, Ability.MAY_FLY));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAbilitiesPacket.class);
+
+        awaitOnLoop(session, () -> player.abilities.contains(Ability.MAY_FLY));
+        assertFalse(onLoop(session, () -> player.abilities.contains(Ability.FLYING)));
+        assertEquals(List.of("UpdateAbilitiesAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void queuesTheTeleportOfTheServersRespawnOfThePlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+        Vector3f spawnPoint = this.startGame.getPlayerPosition().add(7, 0, 0);
+        this.server.send(respawn(FakeSpectrumServer.RUNTIME_ID, RespawnPacket.State.SERVER_READY, spawnPoint));
+        this.server.send(new Flush());
+        this.client.await(RespawnPacket.class);
+
+        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getPosition().toVector3f()));
+        this.assertNothingFailed();
+    }
+
+    // The vanilla server's respawn of the player has runtime ID 0. A respawn of another entity, and the player's own CLIENT_READY, queue no teleport.
+    @Test
+    void queuesATeleportOnlyForARespawnOfThePlayerThatIsNotClientReady() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+        Vector3f spawnPoint = this.startGame.getPlayerPosition().add(7, 0, 0);
+        Vector3f elsewhere = this.startGame.getPlayerPosition().add(-7, 0, 0);
+
+        toClient(session, player, respawn(0, RespawnPacket.State.SERVER_READY, spawnPoint));
+        toClient(session, player, respawn(PIG_RUNTIME_ID, RespawnPacket.State.SERVER_READY, elsewhere));
+        toClient(session, player, respawn(FakeSpectrumServer.RUNTIME_ID, RespawnPacket.State.CLIENT_READY, elsewhere));
+        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getPosition().toVector3f()));
+        this.assertNothingFailed();
+    }
+
+    // The checks see a ChangeDimension and a Respawn of the player before the steps that queue their teleports.
+    @Test
+    void runsTheChecksOfAChangeDimensionAndARespawnBeforeTheirTeleports() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SentStateSeen seen = this.sentStateSeen(session, player);
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+
+        toClient(session, player, this.nether());
+        toClient(session, player, respawn(FakeSpectrumServer.RUNTIME_ID, RespawnPacket.State.SERVER_READY, this.startGame.getPlayerPosition()));
+        assertEquals(List.of("ChangeDimensionPacket pendingTeleports=" + before, "RespawnPacket pendingTeleports=" + (before + 1)), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    // The boat comes with motion and the player as its rider. The client answers the batch.
+    @Test
+    void appliesTheRecordsOfAnEntitysSpawnInTheirOrder() throws Exception {
+        Session session = this.spawn();
+        List<String> applied = this.appliedAcknowledgments(session, AddEntityAck.class, VehicleMotionAck.class, PassengerLinkAck.class, FollowerMoveAck.class, FollowerMotionAck.class);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setMotion(Vector3f.from(0.25F, 0, 0));
+        boat.getEntityLinks().add(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+
+        awaitOnLoop(session, () -> applied.size() >= 5);
+        assertEquals(List.of("AddEntityAck", "VehicleMotionAck", "PassengerLinkAck", "FollowerMoveAck", "FollowerMotionAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // The server links the player to the boat as its rider, and then removes the link. The client answers each batch.
+    @Test
+    void appliesTheRecordsOfALinkInTheirOrder() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        List<String> applied = this.appliedAcknowledgments(session, PassengerLinkAck.class, VehicleSetAck.class, VehicleClearAck.class);
+
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> applied.size() >= 2);
+        assertEquals(List.of("PassengerLinkAck", "VehicleSetAck"), applied);
+
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> applied.size() >= 4);
+        assertEquals(List.of("PassengerLinkAck", "VehicleSetAck", "PassengerLinkAck", "VehicleClearAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // The client answers the batch of the server's ChangeDimension.
+    @Test
+    void appliesTheRecordsOfAChangeDimensionInTheirOrder() throws Exception {
+        Session session = this.spawn();
+        List<String> applied = this.appliedAcknowledgments(session, StaticSeatAck.class, TeleportAcceptAck.class, DimensionSwitchAck.class);
+        this.server.send(this.nether());
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ChangeDimensionPacket.class);
+
+        awaitOnLoop(session, () -> applied.size() >= 3);
+        assertEquals(List.of("StaticSeatAck", "TeleportAcceptAck", "DimensionSwitchAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and the server teleports the player 5 blocks up and then removes the boat. The client answers both.
+    @Test
+    void endsTheRideAtTheTeleportWhenTheServerRemovesTheRiddenBoat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+        this.server.send(this.teleport(0));
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(RemoveEntityPacket.class);
+
+        awaitOnLoop(session, () -> player.vehicleData == null);
+        assertEquals(this.startGame.getPlayerPosition().add(0, 5, 0), onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and the server teleports the player and then removes the pig. The client answers both.
+    @Test
+    void keepsTheRideWhenTheServerRemovesAnotherEntity() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        this.driveABoat(session, player);
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(PIG_UNIQUE_ID);
+        this.server.send(this.teleport(0));
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(RemoveEntityPacket.class);
+
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) == null);
+        assertNotNull(onLoop(session, () -> player.vehicleData));
+        this.assertNothingFailed();
+    }
+
+    // boarium does not read a PlayerList from the server, so the test gives one to Boar's pipeline.
+    @Test
+    void keepsTheEntityIdOfEachListedPlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        UUID other = UUID.randomUUID();
+        PlayerListPacket.Entry entry = new PlayerListPacket.Entry(other);
+        entry.setEntityId(77);
+        PlayerListPacket list = new PlayerListPacket();
+        list.setAction(PlayerListPacket.Action.ADD);
+        list.getEntries().add(entry);
+
+        toClient(session, player, list);
+        assertEquals(77L, onLoop(session, () -> player.listedPlayers.get(other)));
+        this.assertNothingFailed();
+    }
+
+    // An event of this type for the pig.
+    private static EntityEventPacket entityEvent(EntityEventType type) {
+        EntityEventPacket event = new EntityEventPacket();
+        event.setRuntimeEntityId(PIG_RUNTIME_ID);
+        event.setType(type);
+        return event;
+    }
+
+    // The abilities of the entity with this unique ID, with one ability in its base layer.
+    private static UpdateAbilitiesPacket abilities(long uniqueId, Ability ability) {
+        AbilityLayer layer = new AbilityLayer();
+        layer.setLayerType(AbilityLayer.Type.BASE);
+        layer.getAbilitiesSet().add(ability);
+        layer.getAbilityValues().add(ability);
+        UpdateAbilitiesPacket abilities = new UpdateAbilitiesPacket();
+        abilities.setUniqueEntityId(uniqueId);
+        abilities.setPlayerPermission(PlayerPermission.MEMBER);
+        abilities.setCommandPermission(CommandPermission.ANY);
+        abilities.setAbilityLayers(List.of(layer));
+        return abilities;
+    }
+
+    private static RespawnPacket respawn(long runtimeId, RespawnPacket.State state, Vector3f position) {
+        RespawnPacket respawn = new RespawnPacket();
+        respawn.setRuntimeEntityId(runtimeId);
+        respawn.setState(state);
+        respawn.setPosition(position);
+        return respawn;
+    }
+
+    // A change to the nether at the player's spawn point.
+    private ChangeDimensionPacket nether() {
+        ChangeDimensionPacket nether = new ChangeDimensionPacket();
+        nether.setDimension(1);
+        nether.setPosition(this.startGame.getPlayerPosition());
+        return nether;
+    }
+
+    // Wraps Boar's handler of each of these acknowledgment types until the test ends. The list gets the type of each acknowledgment of these types that Boar applies, in order.
+    @SafeVarargs
+    private List<String> appliedAcknowledgments(Session session, Class<? extends Acknowledgment>... types) throws Exception {
+        List<String> applied = new CopyOnWriteArrayList<>();
+        BoarAcknowledgmentRegistry registry = Boar.getInstance().getAcknowledgmentRegistry();
+        this.wrappedFor = session;
+        onLoop(session, () -> {
+            for (Class<? extends Acknowledgment> type : types) {
+                this.wrap(registry, type, applied);
+            }
+            return null;
+        });
+        return applied;
+    }
+
+    private <A extends Acknowledgment> void wrap(BoarAcknowledgmentRegistry registry, Class<A> type, List<String> applied) {
+        AcknowledgmentHandler<A> boars = registry.handler(type);
+        this.restoreHandlers.add(() -> registry.register(type, boars));
+        registry.register(type, (player, ack) -> {
+            applied.add(type.getSimpleName());
+            boars.handle(player, ack);
+        });
+    }
+
     // Puts a SentStateSeen check in the player's checks.
     private SentStateSeen sentStateSeen(Session session, BoarPlayer player) throws Exception {
         return onLoop(session, () -> {
@@ -2421,7 +2806,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
     }
 
-    // A check that keeps, for each packet to the client of these types, the part that an earlier step of its route changes, or only the type.
+    // A check that keeps, for each packet to the client of these types, the part of the packet or of Boar's state that a step of its route changes, or only the type.
     @CheckInfo(name = "SentStateSeen")
     private static final class SentStateSeen extends BaseCheck implements PacketCheck {
         final List<String> seen = new CopyOnWriteArrayList<>();
@@ -2440,6 +2825,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
                         + attributes.getAttributes().getFirst().getModifiers().stream().map(AttributeModifierData::getId).toList());
                 case MovementEffectPacket boost -> this.seen.add("MovementEffectPacket tick=" + boost.getTick());
                 case MoveEntityAbsolutePacket ignored -> this.seen.add("MoveEntityAbsolutePacket");
+                case ChangeDimensionPacket ignored -> this.seen.add("ChangeDimensionPacket pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
+                case RespawnPacket ignored -> this.seen.add("RespawnPacket pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
                 default -> {
                 }
             }
