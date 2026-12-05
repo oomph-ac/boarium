@@ -1935,6 +1935,102 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has its inventory open, a bundle in slot 1 and 64 stone in slot 2. The client puts 1 stone into bundle slot 0 with mitigations on, and 1 more with mitigations off.
+    @Test
+    void countsTheItemsAPlaceMovesIntoABundle() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.openTheInventoryWithABundle(session, player);
+        this.server.send(slot(ContainerId.INVENTORY, 2, stones(64, 300), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty());
+
+        this.client.session.get().sendPacket(request(-11, new PlaceAction(1, slotData(2, 300), bundleSlot(0, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        assertEquals(List.of(1, 1, 63), onLoop(session, () -> bundleCounts(player)));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-13, new PlaceAction(1, slotData(2, 300), bundleSlot(0, -11))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(2, 2, 62), onLoop(session, () -> bundleCounts(player)));
+        this.assertNothingFailed();
+    }
+
+    // The player has its inventory open and a bundle in slot 1. The server sets bundle slots 0 and 1 to 5 and 3 stone, and then slot 1 to air, and the client answers each.
+    // Then the client takes the 5 stone of bundle slot 0 into inventory slot 2, with mitigations off.
+    @Test
+    void countsTheItemsTheServerPutsInABundle() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.openTheInventoryWithABundle(session, player);
+        this.server.send(slot(BUNDLE_CONTAINER, 0, stones(5, 200), bundle()));
+        this.server.send(slot(BUNDLE_CONTAINER, 1, stones(3, 201), bundle()));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[1].isEmpty());
+        assertEquals(8, onLoop(session, () -> bundleCounts(player).getFirst()));
+
+        this.server.send(slot(BUNDLE_CONTAINER, 1, ItemData.AIR, bundle()));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[1].isEmpty());
+        assertEquals(5, onLoop(session, () -> bundleCounts(player).getFirst()));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(0, 0, 5), onLoop(session, () -> bundleCounts(player)));
+        this.assertNothingFailed();
+    }
+
+    // Opens the player's inventory with the bundle in slot 1, which the client answers.
+    private void openTheInventoryWithABundle(Session session, BoarPlayer player) throws Exception {
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) ContainerId.INVENTORY);
+        open.setType(ContainerType.INVENTORY);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(slot(ContainerId.INVENTORY, 1, bundle(), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && player.compensatedInventory.getBundleCache().get(BUNDLE_ID) != null);
+    }
+
+    // Boar's count of the items in the bundle, and the counts of bundle slot 0 and inventory slot 2.
+    private static List<Integer> bundleCounts(BoarPlayer player) {
+        CompensatedInventory inventory = player.compensatedInventory;
+        return List.of(inventory.getBundleCache().get(BUNDLE_ID).getBundle().count(), inventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].count(), inventory.inventoryContainer.get(2).count());
+    }
+
     // The fake server's items with a bundle.
     private static List<ItemDefinition> withBundle() {
         List<ItemDefinition> items = new ArrayList<>(ITEMS);
