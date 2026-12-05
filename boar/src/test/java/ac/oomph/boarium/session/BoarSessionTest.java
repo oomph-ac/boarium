@@ -1840,6 +1840,35 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has stone in slot 0. The server opens a structure block editor, a container with no slots, and sends contents for it, and the client answers.
+    @Test
+    void ignoresTheContentsOfAContainerWithNoSlots() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) 5);
+        open.setType(ContainerType.STRUCTURE_EDITOR);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(5);
+        content.setContents(List.of(stones(1, 2), stones(1, 3)));
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answers.
+        }
+
+        assertEquals(List.of("STRUCTURE_EDITOR", "null", "64 1"), onLoop(session, () -> List.of(player.compensatedInventory.openContainer.getType().name(),
+                String.valueOf(player.compensatedInventory.openContainer.getContents()),
+                player.compensatedInventory.inventoryContainer.get(0).count() + " " + player.compensatedInventory.inventoryContainer.get(0).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
     // The server gives the player a bundle in slot 1 and then sets slots -1, 63 and 64 of the bundle to stone, and the client answers. A bundle holds 64 items.
     @Test
     void setsOnlyTheSlotsABundleHolds() throws Exception {
