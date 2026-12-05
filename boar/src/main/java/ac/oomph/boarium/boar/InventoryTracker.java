@@ -59,7 +59,7 @@ final class InventoryTracker implements InventoryAccessor {
     }
 
     // Boar applies the server's item once the client acknowledges it, so until then its copy is older than the client's.
-    // The packet skips Boar's listeners, which see the server's own packet for this item.
+    // The packet skips Boar, which sees the server's own packet for this item.
     @Override
     public void updateSlot(int slot) {
         ItemData boarItem = this.player.compensatedInventory.inventoryContainer.get(slot).getData();

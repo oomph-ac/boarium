@@ -1404,9 +1404,11 @@ class BoarSessionTest extends BoarSessionBase {
         assertTrue(stones().equals(release.getItemInHand(), true, true, true), release.getItemInHand().toString());
         assertEquals(this.startGame.getPlayerPosition(), release.getHeadPosition());
         assertEquals(1, toServer.stream().filter(InventoryTransactionPacket.class::isInstance).count());
-        // Boar's own NetworkStackLatency packets are all the client gets.
+        // Boar's own NetworkStackLatency packets are all the client gets, until it gets nothing for 500 ms.
         List<BedrockPacket> toClient = new ArrayList<>();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         for (BedrockPacket packet; (packet = this.client.received.poll(500, TimeUnit.MILLISECONDS)) != null; ) {
+            assertTrue(System.nanoTime() < deadline, "the client still gets packets after 10 seconds: " + toClient);
             if (!(packet instanceof NetworkStackLatencyPacket)) {
                 toClient.add(packet);
             }

@@ -62,11 +62,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Hands each player's packets to Boar's packet listeners, the way CubeCraft's Boar platform does on CubeTap.
+ * Hands each player's packets to Boar, the way CubeCraft's Boar platform does on CubeTap.
  * Boar changes packets in place, so every packet it lets through is encoded again.
  */
 final class BoarProcessor implements Processor {
-    // The packets Boar's listeners read, as CubeCraft's Boar platform picks them.
+    // The packets Boar reads, as CubeCraft's Boar platform picks them.
     private static final List<Class<? extends BedrockPacket>> CLIENT_PACKETS = List.of(
             NetworkStackLatencyPacket.class, ServerboundLoadingScreenPacket.class, MovementPredictionSyncPacket.class, InventoryTransactionPacket.class, ItemStackRequestPacket.class,
             InteractPacket.class, ContainerClosePacket.class, MobEquipmentPacket.class, PlayerAuthInputPacket.class, AnimatePacket.class);

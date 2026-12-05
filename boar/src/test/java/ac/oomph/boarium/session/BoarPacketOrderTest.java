@@ -5,15 +5,23 @@ import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.ack.AcknowledgmentHandler;
 import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
 import ac.boar.anticheat.ack.types.AddEntityAck;
+import ac.boar.anticheat.ack.types.BlockEntityUpdateAck;
+import ac.boar.anticheat.ack.types.BlockUpdateAck;
+import ac.boar.anticheat.ack.types.ChunkRadiusUpdateAck;
+import ac.boar.anticheat.ack.types.CraftingDataAck;
+import ac.boar.anticheat.ack.types.CreativeContentAck;
 import ac.boar.anticheat.ack.types.DimensionSwitchAck;
 import ac.boar.anticheat.ack.types.EntityDeathAck;
 import ac.boar.anticheat.ack.types.FollowerMotionAck;
 import ac.boar.anticheat.ack.types.FollowerMoveAck;
 import ac.boar.anticheat.ack.types.GameTypeAck;
+import ac.boar.anticheat.ack.types.HotbarSlotAck;
 import ac.boar.anticheat.ack.types.PassengerLinkAck;
 import ac.boar.anticheat.ack.types.StaticSeatAck;
+import ac.boar.anticheat.ack.types.SubChunkLoadAck;
 import ac.boar.anticheat.ack.types.TeleportAcceptAck;
 import ac.boar.anticheat.ack.types.UpdateAbilitiesAck;
+import ac.boar.anticheat.ack.types.UpdateTradeAck;
 import ac.boar.anticheat.ack.types.VehicleClearAck;
 import ac.boar.anticheat.ack.types.VehicleMotionAck;
 import ac.boar.anticheat.ack.types.VehicleSetAck;
@@ -24,7 +32,6 @@ import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.packets.other.PacketCheckRunner;
-import ac.boar.anticheat.packets.player.PlayerInventoryPackets;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
@@ -39,14 +46,19 @@ import ac.boar.protocol.api.PacketListener;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.EventLoop;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
+import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.protocol.bedrock.data.Ability;
 import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
+import org.cloudburstmc.protocol.bedrock.data.BlockChangeEntry;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.HeightMapDataType;
 import org.cloudburstmc.protocol.bedrock.data.InputMode;
 import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
@@ -54,6 +66,8 @@ import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
+import org.cloudburstmc.protocol.bedrock.data.SubChunkData;
+import org.cloudburstmc.protocol.bedrock.data.SubChunkRequestResult;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
@@ -67,19 +81,27 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseStatus;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BlockEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ChunkRadiusUpdatedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
@@ -90,6 +112,7 @@ import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerHotbarPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
@@ -99,11 +122,14 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -111,6 +137,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -343,9 +370,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The listener sits between Boar's PlayerInventoryPackets and PacketCheckRunner, where it ran before Reach. It reads the cancel flag of the attack and cancels it.
+    // PacketCheckRunner is Boar's only listener, and the route runs in its place. The listener sits right after it, reads the cancel flag of the attack and cancels it.
     @Test
-    void runsAListenerBetweenBoarsOwnAfterTheWholeRouteSoItFindsTheAttackReachHeld() throws Exception {
+    void runsAListenerAfterBoarsOnlyListenerAfterTheWholeRouteSoItFindsTheAttackReachHeld() throws Exception {
         Session session = this.spawn();
         this.addPig(session, 1.5F);
         List<Boolean> cancelledBefore = new CopyOnWriteArrayList<>();
@@ -358,7 +385,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 }
             }
         };
-        this.insert(session, canceller, listeners -> listeners.indexOf(listeners.stream().filter(PlayerInventoryPackets.class::isInstance).findFirst().orElseThrow()) + 1);
+        this.insert(session, canceller, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()) + 1);
         this.client.session.get().sendPacket(this.attack());
         this.client.session.get().sendPacket(authInput());
         List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
@@ -1798,6 +1825,339 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    @Test
+    void appliesTheChunkRadiusOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        this.answerTheBatchesSoFar();
+        List<String> applied = this.appliedAcknowledgments(session, ChunkRadiusUpdateAck.class);
+        ChunkRadiusUpdatedPacket radius = new ChunkRadiusUpdatedPacket();
+        radius.setRadius(5);
+        this.server.send(radius);
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(ChunkRadiusUpdatedPacket.class, applied);
+
+        awaitOnLoop(session, () -> !applied.isEmpty());
+        assertEquals(List.of("ChunkRadiusUpdateAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // An all-air sub-chunk where the player stands is applied before the client answers. Then the server changes the dimension, and a sub-chunk in that batch waits for the client's answer.
+    @Test
+    void appliesASubChunkAtOnceUnlessADimensionChangeIsPending() throws Exception {
+        Session session = this.spawn();
+        List<String> applied = this.appliedAcknowledgments(session, SubChunkLoadAck.class);
+        this.server.send(this.allAirSubChunk(0));
+        this.server.send(new Flush());
+        this.client.await(SubChunkPacket.class);
+        assertEquals(List.of("SubChunkLoadAck"), applied);
+
+        this.server.send(this.nether());
+        this.server.send(this.allAirSubChunk(1));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SubChunkPacket.class);
+        assertEquals(List.of("SubChunkLoadAck"), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> applied.size() == 2);
+        this.assertNothingFailed();
+    }
+
+    // One block in each layer.
+    @Test
+    void appliesTheBlocksOfAnUpdateSubChunkBlocksOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        this.readItemsOnTheClient();
+        this.answerTheBatchesSoFar();
+        List<String> applied = this.appliedAcknowledgments(session, BlockUpdateAck.class);
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
+        UpdateSubChunkBlocksPacket blocks = new UpdateSubChunkBlocksPacket();
+        blocks.setPosition(Vector3i.from(position.getX() >> 4, position.getY() >> 4, position.getZ() >> 4));
+        blocks.getStandardBlocks().add(new BlockChangeEntry(position, Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId), 3, -1, BlockChangeEntry.MessageType.NONE));
+        blocks.getExtraBlocks().add(new BlockChangeEntry(position, Definitions.ANY_BLOCK.getDefinition(this.airRuntimeId), 3, -1, BlockChangeEntry.MessageType.NONE));
+        this.server.send(blocks);
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(UpdateSubChunkBlocksPacket.class, applied);
+
+        awaitOnLoop(session, () -> applied.size() == 2);
+        assertEquals(List.of("BlockUpdateAck", "BlockUpdateAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void appliesABlockEntityOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        this.answerTheBatchesSoFar();
+        List<String> applied = this.appliedAcknowledgments(session, BlockEntityUpdateAck.class);
+        BlockEntityDataPacket blockEntity = new BlockEntityDataPacket();
+        blockEntity.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        blockEntity.setData(NbtMap.EMPTY);
+        this.server.send(blockEntity);
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(BlockEntityDataPacket.class, applied);
+
+        awaitOnLoop(session, () -> !applied.isEmpty());
+        assertEquals(List.of("BlockEntityUpdateAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // Empty lists of each.
+    @Test
+    void appliesTheCreativeContentAndTheCraftingDataOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        this.answerTheBatchesSoFar();
+        List<String> applied = this.appliedAcknowledgments(session, CreativeContentAck.class, CraftingDataAck.class);
+        this.server.send(new CreativeContentPacket());
+        this.server.send(new CraftingDataPacket());
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(CraftingDataPacket.class, applied);
+
+        awaitOnLoop(session, () -> applied.size() == 2);
+        assertEquals(List.of("CreativeContentAck", "CraftingDataAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // A trade of another player, and a trade of the player whose container is not a trade, which the client answers. Then a trade of the player.
+    @Test
+    void appliesOnlyATradeOfThePlayer() throws Exception {
+        Session session = this.spawn();
+        this.answerTheBatchesSoFar();
+        List<String> applied = this.appliedAcknowledgments(session, UpdateTradeAck.class);
+        this.server.send(trade(PIG_RUNTIME_ID, ContainerType.TRADE));
+        this.server.send(trade(FakeSpectrumServer.RUNTIME_ID, ContainerType.CONTAINER));
+        this.server.send(new Flush());
+        this.answerTheBatchesSoFar();
+        assertEquals(List.of(), applied);
+
+        this.server.send(trade(FakeSpectrumServer.RUNTIME_ID, ContainerType.TRADE));
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(UpdateTradePacket.class, applied);
+        awaitOnLoop(session, () -> !applied.isEmpty());
+        assertEquals(List.of("UpdateTradeAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    // The player holds slot 2. The server selects slot 3 of the offhand and sets slot 4 of the inventory without selecting it, which the client answers. Then it selects slot 5 of the inventory.
+    @Test
+    void takesOnlyASelectedSlotOfTheInventoryFromAPlayerHotbar() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.answerTheBatchesSoFar();
+        this.client.session.get().sendPacket(hold(2));
+        this.toServerUntil(MobEquipmentPacket.class);
+        List<String> applied = this.appliedAcknowledgments(session, HotbarSlotAck.class);
+        this.server.send(hotbar(ContainerId.OFFHAND, 3, true));
+        this.server.send(hotbar(ContainerId.INVENTORY, 4, false));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(PlayerHotbarPacket.class);
+        // Boar has the answers once the client's next packet reaches the server.
+        this.client.session.get().sendPacket(hold(2));
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertEquals(List.of(), applied);
+        assertEquals(2, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+
+        this.server.send(hotbar(ContainerId.INVENTORY, 5, true));
+        this.server.send(new Flush());
+        this.answerLatencyAfterNothingApplied(PlayerHotbarPacket.class, applied);
+        awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 5);
+        assertEquals(List.of("HotbarSlotAck"), applied);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void appliesAnInventorySlotOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        InventorySlotPacket slot = new InventorySlotPacket();
+        slot.setContainerId(ContainerId.INVENTORY);
+        slot.setSlot(2);
+        slot.setItem(this.stones(64, 1));
+        slot.setStorageItem(ItemData.AIR);
+        this.server.send(slot);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(InventorySlotPacket.class);
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).isEmpty()));
+
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // The client gets the latency packets up to the first after a packet of this type, and answers them once the test finds nothing of the list applied.
+    private void answerLatencyAfterNothingApplied(Class<? extends BedrockPacket> type, List<String> applied) throws Exception {
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(type);
+        assertEquals(List.of(), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+    }
+
+    // A LevelChunk with a stone floor, and a SubChunk with a sub-chunk Boar reads and one it cannot read, which the test gives to Boar's pipeline. Boar keeps no reference to their buffers.
+    @Test
+    void keepsTheReferenceCountOfTheChunkBuffers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
+        ByteBuf chunkData = stoneFloor(this.airRuntimeId, this.stoneRuntimeId);
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(position.getX() >> 4);
+        chunk.setChunkZ(position.getZ() >> 4);
+        chunk.setDimension(0);
+        chunk.setSubChunksLength(1);
+        chunk.setData(chunkData);
+        // Boar's chunk cache keeps sections by their bytes, so this one differs from the chunk's to be decoded.
+        ByteBuf sectionData = stoneFloor(this.stoneRuntimeId, this.airRuntimeId);
+        // No sub-chunk has version 7.
+        ByteBuf unreadable = Unpooled.wrappedBuffer(new byte[]{7});
+        SubChunkPacket subChunks = new SubChunkPacket();
+        subChunks.setDimension(0);
+        subChunks.setCenterPosition(Vector3i.from(position.getX() >> 4, 0, position.getZ() >> 4));
+        subChunks.setSubChunks(new ArrayList<>(List.of(subChunk(Vector3i.from(0, 1, 0), sectionData), subChunk(Vector3i.from(0, 2, 0), unreadable))));
+
+        toClient(session, player, chunk);
+        toClient(session, player, subChunks);
+        this.expectFault("sub-chunk decode");
+        assertEquals(List.of(1, 1, 1), List.of(chunkData.refCnt(), sectionData.refCnt(), unreadable.refCnt()));
+        this.assertNothingFailed();
+    }
+
+    // The server sets slot 2 of the inventory to stone and then sends the whole inventory empty, in one batch, which the client answers.
+    @Test
+    void appliesTheInventoryRecordsOfABatchInSendOrder() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        InventorySlotPacket slot = new InventorySlotPacket();
+        slot.setContainerId(ContainerId.INVENTORY);
+        slot.setSlot(2);
+        slot.setItem(this.stones(64, 1));
+        slot.setStorageItem(ItemData.AIR);
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(ContainerId.INVENTORY);
+        content.setContents(new ArrayList<>(Collections.nCopies(36, ItemData.AIR)));
+        this.server.send(slot);
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        // Boar has the answers once the client's next packet reaches the server.
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // A SUCCESS entry of a SubChunk at this offset, with this data.
+    private static SubChunkData subChunk(Vector3i offset, ByteBuf data) {
+        SubChunkData entry = new SubChunkData();
+        entry.setPosition(offset);
+        entry.setResult(SubChunkRequestResult.SUCCESS);
+        entry.setData(data);
+        entry.setHeightMapType(HeightMapDataType.NO_DATA);
+        entry.setRenderHeightMapType(HeightMapDataType.NO_DATA);
+        return entry;
+    }
+
+    // A stone floor at chunk 5,5, and a latency packet that Boar takes for its own, which the test gives to Boar's pipeline.
+    @Test
+    void runsTheChecksOfAChunkAndOfALatencyPacketAfterBoarsWork() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        WorldSeen seen = onLoop(session, () -> {
+            WorldSeen check = new WorldSeen(player);
+            player.getCheckHolder().put(WorldSeen.class, check);
+            return check;
+        });
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(5);
+        chunk.setChunkZ(5);
+        chunk.setDimension(0);
+        chunk.setSubChunksLength(1);
+        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        NetworkStackLatencyPacket own = new NetworkStackLatencyPacket();
+        own.setTimestamp(WorldSeen.OWN_LATENCY);
+        own.setFromServer(false);
+
+        toClient(session, player, chunk);
+        toClient(session, player, own);
+        assertEquals(List.of("LevelChunkPacket loaded=true", "NetworkStackLatencyPacket fromServer=true"), seen.seen);
+        chunk.release();
+        this.assertNothingFailed();
+    }
+
+    // The client moves the stack of slot 0 to slot 1 in its open inventory, and the server rejects the request.
+    @Test
+    void putsBackTheStackOfARequestTheServerRejectsOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.openInventory(session, player);
+        ItemStackRequestPacket move = new ItemStackRequestPacket();
+        move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        this.client.session.get().sendPacket(move);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).isEmpty()));
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getCount()));
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -3, List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).getData().getCount()));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // The client answers the batches sent so far, and Boar has the answers once the client's next packet reaches the server.
+    private void answerTheBatchesSoFar() throws Exception {
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetTimePacket.class);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+    }
+
+    // The sub-chunk where the player stands, in this dimension, as all air.
+    private SubChunkPacket allAirSubChunk(int dimension) {
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
+        SubChunkData data = new SubChunkData();
+        data.setPosition(Vector3i.ZERO);
+        data.setResult(SubChunkRequestResult.SUCCESS_ALL_AIR);
+        data.setData(Unpooled.EMPTY_BUFFER);
+        data.setHeightMapType(HeightMapDataType.NO_DATA);
+        data.setRenderHeightMapType(HeightMapDataType.NO_DATA);
+        SubChunkPacket subChunk = new SubChunkPacket();
+        subChunk.setDimension(dimension);
+        subChunk.setCenterPosition(Vector3i.from(position.getX() >> 4, position.getY() >> 4, position.getZ() >> 4));
+        subChunk.setSubChunks(new ArrayList<>(List.of(data)));
+        return subChunk;
+    }
+
+    private static UpdateTradePacket trade(long playerUniqueId, ContainerType type) {
+        UpdateTradePacket trade = new UpdateTradePacket();
+        trade.setContainerId(2);
+        trade.setContainerType(type);
+        trade.setTraderUniqueEntityId(PIG_UNIQUE_ID);
+        trade.setPlayerUniqueEntityId(playerUniqueId);
+        trade.setDisplayName("");
+        trade.setOffers(NbtMap.EMPTY);
+        return trade;
+    }
+
+    private static PlayerHotbarPacket hotbar(int containerId, int slot, boolean select) {
+        PlayerHotbarPacket hotbar = new PlayerHotbarPacket();
+        hotbar.setContainerId(containerId);
+        hotbar.setSelectedHotbarSlot(slot);
+        hotbar.setSelectHotbarSlot(select);
+        return hotbar;
+    }
+
     // An event of this type for the pig.
     private static EntityEventPacket entityEvent(EntityEventType type) {
         EntityEventPacket event = new EntityEventPacket();
@@ -2827,6 +3187,27 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 case MoveEntityAbsolutePacket ignored -> this.seen.add("MoveEntityAbsolutePacket");
                 case ChangeDimensionPacket ignored -> this.seen.add("ChangeDimensionPacket pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
                 case RespawnPacket ignored -> this.seen.add("RespawnPacket pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
+                default -> {
+                }
+            }
+        }
+    }
+
+    // A check that keeps, for each LevelChunk to the client, whether Boar has the chunk then, and for the test's latency packet, whether it is marked as the server's.
+    @CheckInfo(name = "WorldSeen")
+    private static final class WorldSeen extends BaseCheck implements PacketCheck {
+        static final long OWN_LATENCY = 123;
+        final List<String> seen = new CopyOnWriteArrayList<>();
+
+        WorldSeen(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            switch (event.getPacket()) {
+                case LevelChunkPacket chunk -> this.seen.add("LevelChunkPacket loaded=" + (this.player.compensatedWorld.getChunk(chunk.getChunkX(), chunk.getChunkZ()) != null));
+                case NetworkStackLatencyPacket latency when latency.getTimestamp() == OWN_LATENCY -> this.seen.add("NetworkStackLatencyPacket fromServer=" + latency.isFromServer());
                 default -> {
                 }
             }

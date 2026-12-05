@@ -161,12 +161,12 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         return channel(session).eventLoop().scheduleAtFixedRate(guarded, 50, 50, TimeUnit.MILLISECONDS);
     }
 
-    // Boar's listeners see the player's packets through the session's processor, so only Boar's acknowledgments go in the pipeline, at the end of each batch the client is sent.
+    // Boar sees the player's packets through the session's processor, so only Boar's acknowledgments go in the pipeline, at the end of each batch the client is sent.
     @Override
     protected void installHandlers(BoarPlayer player, Channel channel) {
         channel.pipeline().addAfter(BedrockPacketCodec.NAME, BoarBatchAcknowledger.NAME, new BoarBatchAcknowledger(player));
         Session session = ((BoariumNetworkSession) player.getSession()).session();
-        // A packet Boar replays must skip its listeners, and the session's own sends skip the processor.
+        // A packet Boar replays must not reach Boar again, and the session's own sends skip the processor.
         player.setPacketInjector(session::sendToServer);
     }
 
@@ -251,7 +251,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         }
     }
 
-    // Boar's own packets to the client go past its listeners first, as the server's do, since it keeps track of the NetworkStackLatency packets it sends.
+    // Boar's own packets to the client go through Boar first, as the server's do, since it keeps track of the NetworkStackLatency packets it sends.
     private record Connection(BoariumPlayerManager players, Session session) implements BoarConnection {
         @Override
         public void sendPacket(BedrockPacket packet) {
