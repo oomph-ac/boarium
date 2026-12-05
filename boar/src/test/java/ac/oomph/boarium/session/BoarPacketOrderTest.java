@@ -30,10 +30,13 @@ import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.InputMode;
+import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
+import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
+import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
@@ -58,7 +61,10 @@ import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
+import org.cloudburstmc.protocol.bedrock.packet.MoveEntityDeltaPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
@@ -81,6 +87,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -96,6 +103,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BoarPacketOrderTest extends BoarSessionBase {
     private static final long PIG_RUNTIME_ID = 30;
     private static final long PIG_UNIQUE_ID = -30;
+    private static final long SEAT_RUNTIME_ID = 50;
     // A packet Boar passes at once, after the packets a test checks.
     private static final MobEquipmentPacket MARKER = hold(0);
 
@@ -1203,6 +1211,321 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server's teleport of the player at tick 55. The checks see it after the rewind step set its tick to 0 and before the teleport step queued it.
+    @Test
+    void runsTheChecksOfAMovePlayerAfterTheRewindAndBeforeTheTeleport() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SentSeen seen = onLoop(session, () -> {
+            SentSeen check = new SentSeen(player);
+            player.getCheckHolder().put(SentSeen.class, check);
+            return check;
+        });
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+
+        toClient(session, player, this.teleport(55));
+        assertEquals(List.of("MovePlayerPacket tick=0 pendingTeleports=" + before), seen.seen);
+        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        this.assertNothingFailed();
+    }
+
+    // A check throws at the server's teleport of the player, before the teleport step.
+    @Test
+    void reportsAStepThatThrowsOnAPacketToTheClientAndRunsTheStepsAfterIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ThrowsAtSend check = onLoop(session, () -> {
+            ThrowsAtSend added = new ThrowsAtSend(player);
+            player.getCheckHolder().put(ThrowsAtSend.class, added);
+            return added;
+        });
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+
+        toClient(session, player, this.teleport(0));
+        assertSame(check.thrown, this.expectFault("step checks on MovePlayerPacket to the client").cause());
+        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        this.assertNothingFailed();
+    }
+
+    // With debug mode on. A listener before Boar's own cancels the server's motion of the player, and one after Boar's own clears the cancel flag of the event, and one after that reads it.
+    @Test
+    void runsTheStepsOfAPacketToTheClientThatAListenerCancelledAndKeepsTheCancel() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<Boolean> seenAfter = new CopyOnWriteArrayList<>();
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof SetEntityMotionPacket) {
+                    event.setCancelled(true);
+                }
+            }
+        }, listeners -> 0);
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof SetEntityMotionPacket) {
+                    event.setCancelled(false);
+                }
+            }
+        }, List::size);
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof SetEntityMotionPacket) {
+                    seenAfter.add(event.isCancelled());
+                }
+            }
+        }, List::size);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        motion.setTick(55);
+        SentStateSeen seen = this.sentStateSeen(session, player);
+        int start = this.logged.toString(StandardCharsets.UTF_8).length();
+
+        BoarPacketContext context = onLoop(session, () -> {
+            Boar.getConfig().setDebugMode(true);
+            try {
+                return toClientOnLoop(player, motion);
+            } finally {
+                Boar.getConfig().setDebugMode(false);
+            }
+        });
+        assertTrue(context.cancelled());
+        assertEquals(List.of(true), seenAfter);
+        assertEquals(0, motion.getTick());
+        assertEquals(List.of("SetEntityMotionPacket tick=0"), seen.seen);
+        String log = this.logged.toString(StandardCharsets.UTF_8).substring(start);
+        assertTrue(log.lines().anyMatch(line -> line.contains("Tester: [packet-debug] cancelled SetEntityMotionPacket to the client step=listener " + BoarPacketOrderTest.class.getName() + "$")), log);
+        this.assertNothingFailed();
+    }
+
+    // Boar's listener of the packet checks gets the TextPacket, which has no route to the client, after a listener just before it.
+    @Test
+    void givesAPacketTypeWithNoRouteToTheClientToTheListeners() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SentSeen seen = onLoop(session, () -> {
+            SentSeen check = new SentSeen(player);
+            player.getCheckHolder().put(SentSeen.class, check);
+            return check;
+        });
+        this.insert(session, new PacketListener() {
+            @Override
+            public void onPacketSend(CloudburstPacketEvent event) {
+                if (event.getPacket() instanceof TextPacket) {
+                    seen.seen.add("listener");
+                }
+            }
+        }, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()));
+
+        toClient(session, player, new TextPacket());
+        assertEquals(List.of("listener", "TextPacket"), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    // The server's effect, metadata, movement speed, glide boost and motion of the player, each at tick 55, and the speed with an addition and a base multiplier.
+    @Test
+    void runsTheChecksOfAPacketToTheClientAfterTheStepsThatChangeIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SentStateSeen seen = this.sentStateSeen(session, player);
+        MobEffectPacket jumpBoost = new MobEffectPacket();
+        jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        jumpBoost.setEvent(MobEffectPacket.Event.ADD);
+        jumpBoost.setEffectId(8);
+        jumpBoost.setAmplifier(1);
+        jumpBoost.setDuration(200);
+        jumpBoost.setTick(55);
+        SetEntityDataPacket metadata = onFire();
+        metadata.setTick(55);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        motion.setTick(55);
+
+        for (BedrockPacket packet : List.of(jumpBoost, metadata, speedWithModifiers(), glideBoost(), motion)) {
+            toClient(session, player, packet);
+        }
+        assertEquals(List.of("MobEffectPacket tick=0", "SetEntityDataPacket tick=0", "UpdateAttributesPacket modifiers=[multiplier]", "MovementEffectPacket tick=" + Integer.MIN_VALUE,
+                "SetEntityMotionPacket tick=0"), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    // A check cancels the server's teleport of the player.
+    @Test
+    void queuesTheTeleportOfAMovePlayerThatACheckCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> player.getCheckHolder().put(CancelsAtSend.class, new CancelsAtSend(player)));
+        int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
+
+        BoarPacketContext context = toClient(session, player, this.teleport(0));
+        assertTrue(context.cancelled());
+        assertEquals("checks", context.cancelStep());
+        assertEquals("CancelsAtSend", context.cancelReason());
+        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        this.assertNothingFailed();
+    }
+
+    // The server spawns a static seat, and then moves it with no rotation, at which the seat step throws.
+    @Test
+    void reportsTheFirstStepThatThrowsOnAPacketToTheClientAndRunsTheStepsAfterIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(SEAT_RUNTIME_ID, -SEAT_RUNTIME_ID, TestBoar.STATIC_SEAT));
+        this.server.send(new Flush());
+        this.client.await(AddEntityPacket.class);
+        SentStateSeen seen = this.sentStateSeen(session, player);
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(SEAT_RUNTIME_ID);
+        move.setPosition(this.startGame.getPlayerPosition().add(3, 0, 0));
+
+        toClient(session, player, move);
+        assertInstanceOf(NullPointerException.class, this.expectFault("step seat on MoveEntityAbsolutePacket to the client").cause());
+        assertEquals(List.of("MoveEntityAbsolutePacket"), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void releasesTheStaticSeatOnAMoveEntityDelta() throws Exception {
+        this.releasesTheStaticSeat(MoveEntityDeltaPacket.class, origin -> {
+            MoveEntityDeltaPacket delta = new MoveEntityDeltaPacket();
+            delta.setRuntimeEntityId(SEAT_RUNTIME_ID);
+            delta.getFlags().add(MoveEntityDeltaPacket.Flag.HAS_X);
+            delta.setX(origin.getX() + 1);
+            return delta;
+        });
+    }
+
+    @Test
+    void releasesTheStaticSeatOnAMoveEntityAbsolute() throws Exception {
+        this.releasesTheStaticSeat(MoveEntityAbsolutePacket.class, origin -> {
+            MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+            move.setRuntimeEntityId(SEAT_RUNTIME_ID);
+            move.setPosition(origin.add(1, 0, 0));
+            move.setRotation(Vector3f.ZERO);
+            return move;
+        });
+    }
+
+    @Test
+    void releasesTheStaticSeatOnASetEntityMotion() throws Exception {
+        this.releasesTheStaticSeat(SetEntityMotionPacket.class, origin -> {
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(SEAT_RUNTIME_ID);
+            motion.setMotion(Vector3f.from(0.2F, 0, 0));
+            return motion;
+        });
+    }
+
+    @Test
+    void releasesTheStaticSeatOnAMovePlayer() throws Exception {
+        this.releasesTheStaticSeat(MovePlayerPacket.class, origin -> {
+            MovePlayerPacket move = new MovePlayerPacket();
+            move.setRuntimeEntityId(SEAT_RUNTIME_ID);
+            move.setPosition(origin.add(1, 0, 0));
+            move.setRotation(Vector3f.ZERO);
+            move.setMode(MovePlayerPacket.Mode.NORMAL);
+            return move;
+        });
+    }
+
+    // The player sits on a static seat, which the server then moves with a packet of this type. Once the client has the move, Boar no longer holds the player on the seat.
+    private void releasesTheStaticSeat(Class<? extends BedrockPacket> type, Function<Vector3f, BedrockPacket> moveFrom) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        AddEntityPacket seat = this.addEntity(SEAT_RUNTIME_ID, -SEAT_RUNTIME_ID, TestBoar.STATIC_SEAT);
+        seat.getEntityLinks().add(new EntityLinkData(-SEAT_RUNTIME_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(seat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.staticSeat != null);
+
+        this.server.send(moveFrom.apply(seat.getPosition()));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(type);
+        awaitOnLoop(session, () -> player.staticSeat == null);
+        assertNull(onLoop(session, () -> player.staticSeat));
+        this.assertNothingFailed();
+    }
+
+    // The server moves the pig with a MoveEntityAbsolute. Once the client has it, Boar has the pig where the server put it.
+    @Test
+    void movesAnEntityOnAMoveEntityAbsolute() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
+
+        Vector3f target = this.startGame.getPlayerPosition().add(5, 1, 5);
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(PIG_RUNTIME_ID);
+        move.setPosition(target);
+        move.setRotation(Vector3f.ZERO);
+        move.setTeleported(true);
+        this.server.send(move);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().getX() == target.getX()
+                && player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().getZ() == target.getZ());
+        this.assertNothingFailed();
+    }
+
+    // Puts a SentStateSeen check in the player's checks.
+    private SentStateSeen sentStateSeen(Session session, BoarPlayer player) throws Exception {
+        return onLoop(session, () -> {
+            SentStateSeen check = new SentStateSeen(player);
+            player.getCheckHolder().put(SentStateSeen.class, check);
+            return check;
+        });
+    }
+
+    // The server's glide boost of the player at tick 55.
+    private static MovementEffectPacket glideBoost() {
+        MovementEffectPacket boost = new MovementEffectPacket();
+        boost.setEntityRuntimeId(FakeSpectrumServer.RUNTIME_ID);
+        boost.setEffectType(MovementEffectType.GLIDE_BOOST);
+        boost.setDuration(20);
+        boost.setTick(55);
+        return boost;
+    }
+
+    // The player's movement speed with an addition and a base multiplier.
+    private static UpdateAttributesPacket speedWithModifiers() {
+        AttributeModifierData addition = new AttributeModifierData("addition", "addition", 0.05F, AttributeOperation.ADDITION, 0, false);
+        AttributeModifierData multiplier = new AttributeModifierData("multiplier", "multiplier", 0.3F, AttributeOperation.MULTIPLY_BASE, 0, false);
+        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        attributes.setAttributes(new ArrayList<>(List.of(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.1F, 0, Float.MAX_VALUE, 0.1F, List.of(addition, multiplier)))));
+        return attributes;
+    }
+
+    // The server's glide boost of the player at tick 55, which the client gets with the tick Boar sets.
+    @Test
+    void sendsTheClientItsGlideBoostWithTheTickBoarSets() throws Exception {
+        this.spawn();
+        this.server.send(glideBoost());
+        this.server.send(new Flush());
+        assertEquals(Integer.MIN_VALUE, this.client.await(MovementEffectPacket.class).getTick());
+        this.assertNothingFailed();
+    }
+
+    // The server's movement speed of the player with an addition and a base multiplier. Boar adds the addition to the base and keeps the multiplier.
+    @Test
+    void sendsTheClientItsMovementSpeedWithTheAdditionInTheBase() throws Exception {
+        this.spawn();
+        this.server.send(speedWithModifiers());
+        this.server.send(new Flush());
+        AttributeData sent = this.client.await(UpdateAttributesPacket.class).getAttributes().getFirst();
+        assertEquals(0.1F + 0.05F, sent.getDefaultValue());
+        assertEquals(List.of("multiplier"), sent.getModifiers().stream().map(AttributeModifierData::getId).toList());
+        this.assertNothingFailed();
+    }
+
     // The client's end of this loading screen.
     private static ServerboundLoadingScreenPacket endLoadingScreen(int id) {
         ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
@@ -1411,10 +1734,22 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return onLoop(session, () -> fromClientOnLoop(player, packet));
     }
 
-    // As above, for a caller on the player's event loop.
+    // Gives this packet to Boar's pipeline as one from the client, for a caller on the player's event loop, and does not send it on.
     private static BoarPacketContext fromClientOnLoop(BoarPlayer player, BedrockPacket packet) {
         BoarPacketContext context = new BoarPacketContext(player, packet);
         BoarPipeline.fromClient(context);
+        return context;
+    }
+
+    // Gives this packet to Boar's pipeline as one to the client, on the player's event loop, and does not send it on.
+    private static BoarPacketContext toClient(Session session, BoarPlayer player, BedrockPacket packet) throws Exception {
+        return onLoop(session, () -> toClientOnLoop(player, packet));
+    }
+
+    // Gives this packet to Boar's pipeline as one to the client, for a caller on the player's event loop, and does not send it on.
+    private static BoarPacketContext toClientOnLoop(BoarPlayer player, BedrockPacket packet) {
+        BoarPacketContext context = new BoarPacketContext(player, packet);
+        BoarPipeline.fromServer(context);
         return context;
     }
 
@@ -2064,6 +2399,82 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 throw new IllegalStateException(e);
             }
             super.handle(packet);
+        }
+    }
+
+    // A check that keeps what it sees of each MovePlayer and TextPacket to the client: the type, and for a MovePlayer its tick and Boar's count of pending teleports then.
+    @CheckInfo(name = "SentSeen")
+    private static final class SentSeen extends BaseCheck implements PacketCheck {
+        final List<String> seen = new CopyOnWriteArrayList<>();
+
+        SentSeen(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            if (event.getPacket() instanceof MovePlayerPacket move) {
+                this.seen.add("MovePlayerPacket tick=" + move.getTick() + " pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
+            } else if (event.getPacket() instanceof TextPacket) {
+                this.seen.add("TextPacket");
+            }
+        }
+    }
+
+    // A check that keeps, for each packet to the client of these types, the part that an earlier step of its route changes, or only the type.
+    @CheckInfo(name = "SentStateSeen")
+    private static final class SentStateSeen extends BaseCheck implements PacketCheck {
+        final List<String> seen = new CopyOnWriteArrayList<>();
+
+        SentStateSeen(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            switch (event.getPacket()) {
+                case SetEntityMotionPacket motion -> this.seen.add("SetEntityMotionPacket tick=" + motion.getTick());
+                case MobEffectPacket effect -> this.seen.add("MobEffectPacket tick=" + effect.getTick());
+                case SetEntityDataPacket metadata -> this.seen.add("SetEntityDataPacket tick=" + metadata.getTick());
+                case UpdateAttributesPacket attributes -> this.seen.add("UpdateAttributesPacket modifiers="
+                        + attributes.getAttributes().getFirst().getModifiers().stream().map(AttributeModifierData::getId).toList());
+                case MovementEffectPacket boost -> this.seen.add("MovementEffectPacket tick=" + boost.getTick());
+                case MoveEntityAbsolutePacket ignored -> this.seen.add("MoveEntityAbsolutePacket");
+                default -> {
+                }
+            }
+        }
+    }
+
+    // A check that cancels each MovePlayer to the client.
+    @CheckInfo(name = "CancelsAtSend")
+    private static final class CancelsAtSend extends BaseCheck implements PacketCheck {
+        CancelsAtSend(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            if (event.getPacket() instanceof MovePlayerPacket) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    // A check that throws at each MovePlayer to the client.
+    @CheckInfo(name = "ThrowsAtSend")
+    private static final class ThrowsAtSend extends BaseCheck implements PacketCheck {
+        final RuntimeException thrown = new IllegalStateException("thrown by the test");
+
+        ThrowsAtSend(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(CloudburstPacketEvent event) {
+            if (event.getPacket() instanceof MovePlayerPacket) {
+                throw this.thrown;
+            }
         }
     }
 
