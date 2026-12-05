@@ -7,7 +7,7 @@ network = "2.0.0.CR6-20261103.124955-24"
 libdatachannel = "0.24.6.0-20261029.091642-10"
 # Same Snappy library the protocol library pulls in.
 aircompressor = "2.0.3"
-# The Boar anticheat's dev2 branch, at its latest published snapshot. settings.gradle.kts builds against ../Boar in its place when that folder exists.
+# The Boar anticheat's dev2 branch, at its latest published snapshot.
 boar = "dev2-SNAPSHOT"
 # Boar compiles against these without bringing them, so they are Boar's versions; the NetherNet transport raises gson to 2.13.2 at runtime.
 guava = "33.6.0-jre"
