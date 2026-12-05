@@ -455,6 +455,32 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player drives a boat. The server gives the player a movement speed of 0.3 and a hunger of 5, and the client answers during the ride. Then the server ends the ride, and the client answers.
+    @Test
+    void appliesThePlayersAttributesDuringARide() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.driveABoat(session, player);
+        VehicleData ride = onLoop(session, () -> player.vehicleData);
+        String before = onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.position);
+        UpdateAttributesPacket attributes = speed(0.3F);
+        attributes.getAttributes().add(new AttributeData("minecraft:player.hunger", 0, 20, 5, 0, 20, 20, List.of()));
+        this.server.send(attributes);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAttributesPacket.class);
+        this.answerTheBatchesSoFar();
+        assertEquals(List.of(0.3F, 5.0F), onLoop(session, () -> List.of(player.attributes.get("minecraft:movement").getValue(), player.hunger)));
+        assertSame(ride, onLoop(session, () -> player.vehicleData));
+        assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.position));
+
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData == null);
+        assertEquals(0.3F, onLoop(session, player::getSpeed));
+        this.assertNothingFailed();
+    }
+
     // Boar takes a latency packet whose fromServer is false for its own, also when the server sends it, and keeps the client's answer from the server.
     @Test
     void passesTheServerOnlyTheAnswersToTheLatencyPacketsItMarkedFromTheServer() throws Exception {
