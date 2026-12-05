@@ -67,8 +67,10 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequestSlotData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TakeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseContainer;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseSlot;
@@ -104,6 +106,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 
@@ -139,6 +142,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BoarSessionTest extends BoarSessionBase {
+    // The bundle of the bundle tests, its container in an InventorySlot, and the ID that names it
+    private static final SimpleItemDefinition BUNDLE = new SimpleItemDefinition("minecraft:bundle", 1950, false);
+    private static final int BUNDLE_CONTAINER = 125;
+    private static final int BUNDLE_ID = 1;
     private static final int FENCE_Z = 8;
     private static final int WALL_X = 5;
     // The client skips a block without this compound. Geyser 2.12 writes a block_id in it.
@@ -1415,6 +1422,152 @@ class BoarSessionTest extends BoarSessionBase {
         }
         assertTrue(toClient.isEmpty(), toClient.toString());
         this.assertNothingFailed();
+    }
+
+    // The server opens a trade, whose two slots are 4 and 5, and the client answers. Then the server sets slots 0 to 7 of that container to stone, and the client answers.
+    @Test
+    void setsOnlyTheSlotsATradeContainerHolds() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        UpdateTradePacket trade = new UpdateTradePacket();
+        trade.setContainerId(2);
+        trade.setContainerType(ContainerType.TRADE);
+        trade.setTraderUniqueEntityId(-30);
+        trade.setPlayerUniqueEntityId(FakeSpectrumServer.UNIQUE_ID);
+        trade.setDisplayName("");
+        trade.setOffers(NbtMap.EMPTY);
+        this.server.send(trade);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateTradePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null);
+
+        for (int slot = 0; slot < 8; slot++) {
+            InventorySlotPacket stone = new InventorySlotPacket();
+            stone.setContainerId(2);
+            stone.setSlot(slot);
+            stone.setItem(stones(64, slot + 1));
+            stone.setStorageItem(ItemData.AIR);
+            this.server.send(stone);
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.openContainer.get(5).isEmpty());
+        assertEquals(List.of(5, 6), onLoop(session, () -> Arrays.stream(player.compensatedInventory.openContainer.getContents()).map(item -> item.getData().getNetId()).toList()));
+        this.assertNothingFailed();
+    }
+
+    // The server gives the player a bundle in slot 1 and then sets slots -1, 63 and 64 of the bundle to stone, and the client answers. A bundle holds 64 items.
+    @Test
+    void setsOnlyTheSlotsABundleHolds() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.server.send(slot(ContainerId.INVENTORY, 1, bundle(), ItemData.AIR));
+        for (int slot : new int[]{-1, 63, 64}) {
+            this.server.send(slot(BUNDLE_CONTAINER, slot, stones(1, 200 + slot), bundle()));
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.getBundleCache().get(BUNDLE_ID) != null
+                && !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[63].isEmpty());
+
+        assertEquals(List.of(263), onLoop(session, () -> bundleNetIds(player)));
+        this.assertNothingFailed();
+    }
+
+    // The player has a bundle with stone in its slots 0 and 63, and a trade is open, whose slots are 4 and 5, with 10 stone in slot 4. The client asks for four moves Boar refuses:
+    // from bundle slot 63 to trade slot 0, below the trade's slots; from trade slot 0 to bundle slot 5; from trade slot 4 to bundle slot 64, past the bundle; and from bundle slot 64.
+    // Then it moves the stone of bundle slot 63 to inventory slot 2.
+    @Test
+    void refusesABundleClickOutsideTheBundleOrTheContainer() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.server.send(slot(ContainerId.INVENTORY, 1, bundle(), ItemData.AIR));
+        this.server.send(slot(BUNDLE_CONTAINER, 0, stones(1, 200), bundle()));
+        this.server.send(slot(BUNDLE_CONTAINER, 63, stones(1, 263), bundle()));
+        UpdateTradePacket trade = new UpdateTradePacket();
+        trade.setContainerId(2);
+        trade.setContainerType(ContainerType.TRADE);
+        trade.setTraderUniqueEntityId(-30);
+        trade.setPlayerUniqueEntityId(FakeSpectrumServer.UNIQUE_ID);
+        trade.setDisplayName("");
+        trade.setOffers(NbtMap.EMPTY);
+        this.server.send(trade);
+        this.server.send(slot(2, 4, stones(10, 300), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && !player.compensatedInventory.openContainer.get(4).isEmpty());
+        String before = onLoop(session, () -> inventoryState(player));
+
+        this.client.session.get().sendPacket(request(-11, new TakeAction(1, bundleSlot(63, 263), tradeSlot(0, 0))));
+        this.client.session.get().sendPacket(request(-13, new PlaceAction(1, tradeSlot(0, 0), bundleSlot(5, 0))));
+        this.client.session.get().sendPacket(request(-15, new PlaceAction(1, tradeSlot(4, 300), bundleSlot(64, 0))));
+        this.client.session.get().sendPacket(request(-17, new TakeAction(1, bundleSlot(64, 0), slotData(2, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The requests.
+        }
+        assertEquals(before, onLoop(session, () -> inventoryState(player)));
+
+        this.client.session.get().sendPacket(request(-19, new TakeAction(1, bundleSlot(63, 263), slotData(2, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        assertEquals(List.of(200), onLoop(session, () -> bundleNetIds(player)));
+        assertEquals(263, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getNetId()));
+        this.assertNothingFailed();
+    }
+
+    // The fake server's items with a bundle.
+    private static List<ItemDefinition> withBundle() {
+        List<ItemDefinition> items = new ArrayList<>(ITEMS);
+        items.add(BUNDLE);
+        return items;
+    }
+
+    private static ItemData bundle() {
+        return ItemData.builder().definition(BUNDLE).count(1).usingNetId(true).netId(50).tag(NbtMap.builder().putInt("bundle_id", BUNDLE_ID).build()).build();
+    }
+
+    private static InventorySlotPacket slot(int containerId, int slot, ItemData item, ItemData storageItem) {
+        InventorySlotPacket packet = new InventorySlotPacket();
+        packet.setContainerId(containerId);
+        packet.setSlot(slot);
+        packet.setItem(item);
+        packet.setStorageItem(storageItem);
+        return packet;
+    }
+
+    private static ItemStackRequestPacket request(int id, ItemStackRequestAction action) {
+        ItemStackRequestPacket request = new ItemStackRequestPacket();
+        request.getRequests().add(new ItemStackRequest(id, new ItemStackRequestAction[]{action}, new String[0]));
+        return request;
+    }
+
+    // A slot of the bundle as the client names it in a request.
+    private static ItemStackRequestSlotData bundleSlot(int slot, int netId) {
+        return new ItemStackRequestSlotData(ContainerSlotType.DYNAMIC_CONTAINER, slot, netId, new FullContainerName(ContainerSlotType.DYNAMIC_CONTAINER, BUNDLE_ID));
+    }
+
+    // A slot of the trade's first ingredient as the client names it in a request.
+    private static ItemStackRequestSlotData tradeSlot(int slot, int netId) {
+        return new ItemStackRequestSlotData(ContainerSlotType.TRADE2_INGREDIENT_1, slot, netId, new FullContainerName(ContainerSlotType.TRADE2_INGREDIENT_1, null));
+    }
+
+    // The net IDs of the stacks in the bundle.
+    private static List<Integer> bundleNetIds(BoarPlayer player) {
+        return Arrays.stream(player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()).filter(item -> !item.isEmpty()).map(item -> item.getData().getNetId()).toList();
+    }
+
+    // The bundle, the trade and inventory slot 2.
+    private static String inventoryState(BoarPlayer player) {
+        return bundleNetIds(player) + " " + Arrays.stream(player.compensatedInventory.openContainer.getContents()).map(item -> item.getData().getCount()).toList()
+                + " " + player.compensatedInventory.inventoryContainer.get(2).getData();
     }
 
     @Test
