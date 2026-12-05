@@ -1758,6 +1758,87 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // Six abilities packets of the player, each in a batch the client answers:
+    // the commands layer, first in the packet, sets MAY_FLY off and the base layer sets it on;
+    // the base layer sets it off and the spectator layer on;
+    // the base layer sets only BUILD;
+    // the base layer sets MAY_FLY off;
+    // the base layer has MAY_FLY among its values but does not set it;
+    // a base layer sets MAY_FLY on, and a second base layer after it sets only BUILD.
+    @Test
+    void takesEachAbilityFromTheHighestLayerThatSetsIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.answerTheBatchesSoFar();
+        List<Boolean> mayFly = new ArrayList<>();
+        for (List<AbilityLayer> layers : List.of(
+                List.of(layer(AbilityLayer.Type.COMMANDS, Set.of(Ability.MAY_FLY), Set.of()), layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY), Set.of(Ability.MAY_FLY))),
+                List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY), Set.of()), layer(AbilityLayer.Type.SPECTATOR, Set.of(Ability.MAY_FLY), Set.of(Ability.MAY_FLY))),
+                List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))),
+                List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY), Set.of())),
+                List.of(layer(AbilityLayer.Type.BASE, Set.of(), Set.of(Ability.MAY_FLY))),
+                List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY), Set.of(Ability.MAY_FLY)), layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))))) {
+            this.sendAbilities(layers);
+            mayFly.add(onLoop(session, () -> player.abilities.contains(Ability.MAY_FLY)));
+        }
+        assertEquals(List.of(false, true, true, false, false, false), mayFly);
+        assertTrue(onLoop(session, () -> player.abilities.contains(Ability.BUILD)));
+        this.assertNothingFailed();
+    }
+
+    // The server lets the player fly and makes it fly, and the client answers. The player stops flying on its own. Then the server sends abilities without a layer that sets FLYING, and the client answers.
+    @Test
+    void keepsAPlayerWhoStoppedFlyingOnTheGroundWhenNoLayerSetsFlying() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.answerTheBatchesSoFar();
+        this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING))));
+        assertTrue(onLoop(session, () -> player.getFlagTracker().isFlying()));
+
+        PlayerAuthInputPacket stop = authInput();
+        stop.getInputData().add(PlayerAuthInputData.STOP_FLYING);
+        this.client.session.get().sendPacket(stop);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertFalse(onLoop(session, () -> player.getFlagTracker().isFlying()));
+
+        this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))));
+        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.getFlagTracker().isFlying())));
+        this.assertNothingFailed();
+    }
+
+    // The server makes the player fly without the ability to fly on its own, and the client answers. Then the server sends abilities that only set BUILD off, and the client answers.
+    @Test
+    void keepsAPlayerInFlightWhenNoLayerSetsFlyingOrMayFly() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.answerTheBatchesSoFar();
+        this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.BUILD), Set.of(Ability.FLYING, Ability.BUILD))));
+        assertEquals(List.of(false, true, true, true), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+
+        this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of())));
+        assertEquals(List.of(false, true, false, true), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+        this.assertNothingFailed();
+    }
+
+    // The player's abilities with these layers, in a batch the client answers.
+    private void sendAbilities(List<AbilityLayer> layers) throws Exception {
+        UpdateAbilitiesPacket abilities = abilities(FakeSpectrumServer.UNIQUE_ID, Ability.BUILD);
+        abilities.setAbilityLayers(layers);
+        this.server.send(abilities);
+        this.server.send(new Flush());
+        this.answerTheBatchesSoFar();
+    }
+
+    // A layer of this type that sets these abilities and has these values.
+    private static AbilityLayer layer(AbilityLayer.Type type, Set<Ability> set, Set<Ability> values) {
+        AbilityLayer layer = new AbilityLayer();
+        layer.setLayerType(type);
+        layer.getAbilitiesSet().addAll(set);
+        layer.getAbilityValues().addAll(values);
+        return layer;
+    }
+
     // The server moves the pig with a MoveEntityAbsolute. Boar moves the pig's interpolation target there once the client answers.
     @Test
     void movesTheInterpolationTargetOfAnEntityOnceTheClientAnswers() throws Exception {
