@@ -4,9 +4,8 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.violation.ViolationListener;
-import ac.boar.protocol.PacketEvents;
-import ac.boar.protocol.api.CloudburstPacketEvent;
-import ac.boar.protocol.api.PacketListener;
+import ac.boar.protocol.BoarPacketContext;
+import ac.boar.protocol.BoarPacketHook;
 import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
@@ -91,7 +90,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // A client that joins a fake server through boarium with Boar, and the helpers of the session tests. In the session package to reach the fake server's own sends.
 @ExtendWith(NoFaults.class)
 abstract class BoarSessionBase {
-    // Every packet Boar's listeners see, after them.
+    // Every packet Boar sees, after Boar's work on it.
     static final Recorder RECORDER = new Recorder();
     static final long BOAT_RUNTIME_ID = 20;
     static final long BOAT_UNIQUE_ID = -20;
@@ -115,6 +114,8 @@ abstract class BoarSessionBase {
     private final CompletableFuture<CompletableFuture<Session>> session = new CompletableFuture<>();
     private PrintStream stderr;
     final ByteArrayOutputStream logged = new ByteArrayOutputStream();
+    // The hooks this test added with insert.
+    private final List<BoarPacketHook> inserted = new ArrayList<>();
     StartGamePacket startGame;
     // The runtime IDs of air and stone in the client's version when StartGame does not ask for hashed IDs
     final int airRuntimeId = this.table().firstIndex("minecraft:air");
@@ -135,7 +136,7 @@ abstract class BoarSessionBase {
         loadMojangsLoginSettings();
         if (processors == null) {
             processors = TestBoar.start();
-            PacketEvents.getApi().register(RECORDER);
+            Boar.getInstance().getPacketHookRegistry().register(RECORDER);
         }
     }
 
@@ -164,12 +165,19 @@ abstract class BoarSessionBase {
 
     @AfterEach
     void tearDown() {
+        this.inserted.forEach(Boar.getInstance().getPacketHookRegistry()::unregister);
         System.setErr(this.stderr);
         if (this.listener != null) {
             this.listener.close().syncUninterruptibly();
         }
         this.server.close();
         this.group.shutdownGracefully(0, 0, TimeUnit.SECONDS).syncUninterruptibly();
+    }
+
+    // Adds this hook after the others, until the test ends.
+    void insert(BoarPacketHook hook) {
+        this.inserted.add(hook);
+        Boar.getInstance().getPacketHookRegistry().register(hook);
     }
 
     // The violations of this player that Boar flags while this runs, each as its check and details
@@ -455,18 +463,13 @@ abstract class BoarSessionBase {
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
     }
 
-    static final class Recorder implements PacketListener {
+    static final class Recorder implements BoarPacketHook {
         final BlockingQueue<Class<?>> received = new LinkedBlockingQueue<>();
         final BlockingQueue<Class<?>> sent = new LinkedBlockingQueue<>();
 
         @Override
-        public void onPacketReceived(CloudburstPacketEvent event) {
-            this.received.add(event.getPacket().getClass());
-        }
-
-        @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            this.sent.add(event.getPacket().getClass());
+        public void after(BoarPacketContext context, boolean fromClient) {
+            (fromClient ? this.received : this.sent).add(context.packet().getClass());
         }
     }
 

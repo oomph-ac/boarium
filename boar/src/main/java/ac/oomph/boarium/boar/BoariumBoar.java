@@ -4,7 +4,6 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BoarDefaultAcknowledgments;
 import ac.boar.anticheat.check.api.BoarDefaultChecks;
 import ac.boar.anticheat.config.Config;
-import ac.boar.protocol.BoarDefaultPacketListeners;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.client.ClientLogin;
@@ -75,7 +74,6 @@ public final class BoariumBoar {
         Boar.getInstance().getViolationRegistry().register(players.alerts);
         BoarDefaultChecks.registerAll(Boar.getInstance().getCheckRegistry());
         BoarDefaultAcknowledgments.registerAll(Boar.getInstance().getAcknowledgmentRegistry());
-        BoarDefaultPacketListeners.registerAll();
         // Each protocol's processor decodes the packet IDs of its own codec.
         Map<Integer, BoarProcessor> processors = new ConcurrentHashMap<>();
         for (int protocol : CHECKED_PROTOCOLS) {

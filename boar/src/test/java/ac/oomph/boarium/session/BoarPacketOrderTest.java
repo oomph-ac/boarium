@@ -31,7 +31,6 @@ import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.fault.Fault;
-import ac.boar.anticheat.packets.other.PacketCheckRunner;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
@@ -39,10 +38,8 @@ import ac.boar.anticheat.util.math.Direction;
 import ac.boar.anticheat.validator.blockbreak.ServerBreakBlockValidator;
 import ac.boar.api.anticheat.annotations.CheckInfo;
 import ac.boar.protocol.BoarPacketContext;
+import ac.boar.protocol.BoarPacketHook;
 import ac.boar.protocol.BoarPipeline;
-import ac.boar.protocol.PacketEvents;
-import ac.boar.protocol.api.CloudburstPacketEvent;
-import ac.boar.protocol.api.PacketListener;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
@@ -144,7 +141,6 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -167,10 +163,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
     private final List<Runnable> restoreHandlers = new ArrayList<>();
     private Session wrappedFor;
 
-    // Listeners a test put into Boar's list, and the session whose event loop reads the list while it runs.
-    private final List<PacketListener> inserted = new ArrayList<>();
-    private Session insertedFor;
-
     // In reverse order, so that two wraps of one type put back Boar's own handler.
     @AfterEach
     void restoreAcknowledgmentHandlers() throws Exception {
@@ -191,20 +183,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 restore.run();
                 return null;
             });
-        }
-    }
-
-    @AfterEach
-    void removeInsertedListeners() throws Exception {
-        if (this.inserted.isEmpty()) {
-            return;
-        }
-        EventLoop loop = this.insertedFor.client().session().getPeer().getChannel().eventLoop();
-        if (loop.isShutdown()) {
-            loop.terminationFuture().sync();
-            PacketEvents.getApi().getListeners().removeAll(this.inserted);
-        } else {
-            onLoop(this.insertedFor, () -> PacketEvents.getApi().getListeners().removeAll(this.inserted));
         }
     }
 
@@ -279,7 +257,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // The validator refuses a transaction without actions, and Boar cancels the client's answers to its own latency packets.
     @Test
-    void runsTheChecksOnAPacketAnEarlierListenerCancelled() throws Exception {
+    void runsTheChecksOnAPacketAnEarlierStepCancelled() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = onLoop(session, () -> {
@@ -302,20 +280,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The listener runs before Boar's own, and cancels each transaction and MobEquipment. Boar would let both through, but no step takes a cancel back, and the inventory step does not run for a cancelled packet, so the held slot stays.
+    // The hook runs before Boar's work, and cancels each transaction and MobEquipment. Boar would let both through, but no step takes a cancel back, and the inventory step does not run for a cancelled packet, so the held slot stays.
     @Test
-    void dropsAValidTransactionThatAnEarlierListenerCancelledAndKeepsTheHeldSlotOfACancelledMobEquipment() throws Exception {
+    void dropsAValidTransactionThatAHookCancelledAndKeepsTheHeldSlotOfACancelledMobEquipment() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        PacketListener canceller = new PacketListener() {
+        BoarPacketHook canceller = new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof InventoryTransactionPacket || event.getPacket() instanceof MobEquipmentPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && (context.packet() instanceof InventoryTransactionPacket || context.packet() instanceof MobEquipmentPacket)) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
-        this.insert(session, canceller, listeners -> 0);
+        this.insert(canceller);
         InventoryTransactionPacket release = new InventoryTransactionPacket();
         release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
         release.setActionType(0);
@@ -349,20 +327,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The listener runs before Boar's own, so the inventory step does not run for the attack and the checks step does.
+    // The hook runs before Boar's work, so the inventory step does not run for the attack and the checks step does.
     @Test
-    void sendsTheServerAHeldAttackThatAListenerBeforeReachCancelled() throws Exception {
+    void sendsTheServerAHeldAttackThatAHookBeforeReachCancelled() throws Exception {
         Session session = this.spawn();
         this.addPig(session, 1.5F);
-        PacketListener canceller = new PacketListener() {
+        BoarPacketHook canceller = new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof InventoryTransactionPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
-        this.insert(session, canceller, listeners -> 0);
+        this.insert(canceller);
         this.client.session.get().sendPacket(this.attack());
         this.client.session.get().sendPacket(authInput());
         List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
@@ -370,22 +348,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // PacketCheckRunner is Boar's only listener, and the route runs in its place. The listener sits right after it, reads the cancel flag of the attack and cancels it.
+    // The hook runs after Boar's work and reads whether the attack is cancelled.
     @Test
-    void runsAListenerAfterBoarsOnlyListenerAfterTheWholeRouteSoItFindsTheAttackReachHeld() throws Exception {
+    void runsAHookAfterTheWholeRouteSoItFindsTheAttackReachHeld() throws Exception {
         Session session = this.spawn();
         this.addPig(session, 1.5F);
         List<Boolean> cancelledBefore = new CopyOnWriteArrayList<>();
-        PacketListener canceller = new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof InventoryTransactionPacket) {
-                    cancelledBefore.add(event.isCancelled());
-                    event.setCancelled(true);
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
+                    cancelledBefore.add(context.cancelled());
                 }
             }
-        };
-        this.insert(session, canceller, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()) + 1);
+        });
         this.client.session.get().sendPacket(this.attack());
         this.client.session.get().sendPacket(authInput());
         List<BedrockPacket> toServer = this.toServerUntil(PlayerAuthInputPacket.class);
@@ -542,7 +518,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Bad Packet A, the slot test of MobEquipment, Reach on a legacy attack and Boar's latency listener cancel with mitigations off too. Nobody is kicked.
+    // Bad Packet A, the slot test of MobEquipment, Reach on a legacy attack and Boar's latency step cancel with mitigations off too. Nobody is kicked.
     @Test
     void keepsSomeCancelsButKicksNobodyWithMitigationsOff() throws Exception {
         Session session = this.spawn();
@@ -673,21 +649,21 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The listener runs before Boar's own and cancels each transaction. Boar would find this one invalid, but the inventory step does not run for a cancelled packet.
+    // The hook runs before Boar's work and cancels each transaction. Boar would find this one invalid, but the inventory step does not run for a cancelled packet.
     @Test
-    void dropsWithoutAFlagAnInvalidTransactionThatAnEarlierListenerCancelledWithMitigationsOff() throws Exception {
+    void dropsWithoutAFlagAnInvalidTransactionThatAHookCancelledWithMitigationsOff() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         mitigationsOff(session, player);
-        PacketListener canceller = new PacketListener() {
+        BoarPacketHook canceller = new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof InventoryTransactionPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
-        this.insert(session, canceller, listeners -> 0);
+        this.insert(canceller);
         InventoryTransactionPacket noActions = new InventoryTransactionPacket();
         noActions.setTransactionType(InventoryTransactionType.NORMAL);
         List<BedrockPacket> toServer = new ArrayList<>();
@@ -786,21 +762,21 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A listener before Boar's own reads the player's game type at each input. The client answers the batch between two inputs.
+    // A hook reads the player's game type before Boar's work on each input. The client answers the batch between two inputs.
     @Test
     void appliesTwoRecordsOfOneKindInSendOrderBetweenTwoInputs() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<GameType> atInput = new CopyOnWriteArrayList<>();
-        PacketListener reader = new PacketListener() {
+        BoarPacketHook reader = new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof PlayerAuthInputPacket) {
-                    atInput.add(event.getPlayer().gameType);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof PlayerAuthInputPacket) {
+                    atInput.add(context.player().gameType);
                 }
             }
         };
-        this.insert(session, reader, listeners -> 0);
+        this.insert(reader);
         SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
         creative.setGamemode(GameType.CREATIVE.ordinal());
         SetPlayerGameTypePacket adventure = new SetPlayerGameTypePacket();
@@ -1007,23 +983,23 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The listener runs before Boar's own and cancels each of these packets, so their inventory and vehicle steps do not run.
+    // The hook runs before Boar's work and cancels each of these packets, so their inventory and vehicle steps do not run.
     @Test
-    void neitherPredictsARequestNorTakesACloseOrALeaveThatAnEarlierListenerCancelled() throws Exception {
+    void neitherPredictsARequestNorTakesACloseOrALeaveThatAHookCancelled() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
         this.driveABoat(session, player);
         this.openInventory(session, player);
-        PacketListener canceller = new PacketListener() {
+        BoarPacketHook canceller = new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof ItemStackRequestPacket || event.getPacket() instanceof ContainerClosePacket || event.getPacket() instanceof InteractPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && (context.packet() instanceof ItemStackRequestPacket || context.packet() instanceof ContainerClosePacket || context.packet() instanceof InteractPacket)) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
-        this.insert(session, canceller, listeners -> 0);
+        this.insert(canceller);
         ItemStackRequestPacket move = new ItemStackRequestPacket();
         move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
         InteractPacket leave = new InteractPacket();
@@ -1046,13 +1022,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A listener before Boar's own cancels the MobEquipment of slot 1. The inventory step does not run for it, and the checks step does.
+    // A hook cancels the MobEquipment of slot 1 before Boar's work. The inventory step does not run for it, and the checks step does.
     @Test
     void skipsAStepButRunsAnAlwaysStepForAPacketThatIsAlreadyCancelled() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = this.seen(session, player);
-        this.insert(session, cancelsSlot(1), listeners -> 0);
+        this.insert(cancelsSlot(1));
 
         assertTrue(fromClient(session, player, hold(1)).cancelled());
         assertEquals(0, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
@@ -1062,27 +1038,23 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The inventory step cancels a MobEquipment of a slot past the hotbar, a listener after Boar's own clears the cancel flag of the event, and a listener after that one reads the flag.
+    // The inventory step cancels a MobEquipment of a slot past the hotbar, and a hook reads the cancel after Boar's work.
     @Test
-    void keepsACancelThatAListenerClears() throws Exception {
+    void showsAHookAfterBoarsWorkTheStepAndTheReasonOfACancel() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        List<Boolean> seenAfter = new CopyOnWriteArrayList<>();
-        this.insert(session, new PacketListener() {
+        List<String> seenAfter = new CopyOnWriteArrayList<>();
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                event.setCancelled(false);
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (fromClient) {
+                    seenAfter.add(context.cancelled() + " step=" + context.cancelStep() + " reason=" + context.cancelReason());
+                }
             }
-        }, List::size);
-        this.insert(session, new PacketListener() {
-            @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                seenAfter.add(event.isCancelled());
-            }
-        }, List::size);
+        });
 
         assertTrue(fromClient(session, player, hold(9)).cancelled());
-        assertEquals(List.of(true), seenAfter);
+        assertEquals(List.of("true step=inventory reason=hotbar slot out of range"), seenAfter);
         this.assertNothingFailed();
     }
 
@@ -1122,21 +1094,30 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar's listener of the packet checks gets the TextPacket, which has no route, after a listener just before it. Under a route, the checks would run where the first of Boar's listeners is.
+    // The packet checks get the TextPacket, which has no route, between the hook's two calls.
     @Test
-    void givesAPacketTypeWithNoRouteToTheListeners() throws Exception {
+    void givesAPacketTypeWithNoRouteToTheChecksBetweenTheHooks() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = this.seen(session, player);
-        this.insert(session, new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                seen.packets.add("listener");
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient) {
+                    seen.packets.add("hook before");
+                }
             }
-        }, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()));
+
+            @Override
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (fromClient) {
+                    seen.packets.add("hook after");
+                }
+            }
+        });
 
         fromClient(session, player, new TextPacket());
-        assertEquals(List.of("listener", "TextPacket"), seen.packets);
+        assertEquals(List.of("hook before", "TextPacket", "hook after"), seen.packets);
         this.assertNothingFailed();
     }
 
@@ -1168,20 +1149,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A listener before Boar's own cancels each loading screen packet. The client ends loading screen 8 while Boar has it in loading screen 7, and then ends 7.
+    // A hook cancels each loading screen packet before Boar's work. The client ends loading screen 8 while Boar has it in loading screen 7, and then ends 7.
     @Test
-    void endsTheLoadingScreenBeforeTheChecksAlsoWhenAListenerCancelledTheEnd() throws Exception {
+    void endsTheLoadingScreenBeforeTheChecksAlsoWhenAHookCancelledTheEnd() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         StateSeen seen = this.stateSeen(session, player);
-        this.insert(session, new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof ServerboundLoadingScreenPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof ServerboundLoadingScreenPacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
-        }, listeners -> 0);
+        });
         onLoop(session, () -> {
             player.inLoadingScreen = true;
             player.currentLoadingScreen = 7;
@@ -1194,20 +1175,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A listener before Boar's own cancels each of the client's latency answers. The client answers one at a time, up to the answer that applies the batch with the game type.
+    // A hook cancels each of the client's latency answers before Boar's work. The client answers one at a time, up to the answer that applies the batch with the game type.
     @Test
-    void appliesABatchBeforeTheChecksAlsoWhenAListenerCancelledItsAnswer() throws Exception {
+    void appliesABatchBeforeTheChecksAlsoWhenAHookCancelledItsAnswer() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         StateSeen seen = this.stateSeen(session, player);
-        this.insert(session, new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof NetworkStackLatencyPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof NetworkStackLatencyPacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
-        }, listeners -> 0);
+        });
         SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
         creative.setGamemode(GameType.CREATIVE.ordinal());
         this.server.send(creative);
@@ -1330,36 +1311,27 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With debug mode on. A listener before Boar's own cancels the server's motion of the player, and one after Boar's own clears the cancel flag of the event, and one after that reads it.
+    // With debug mode on. A hook cancels the server's motion of the player before Boar's work, and reads the cancel after it.
     @Test
-    void runsTheStepsOfAPacketToTheClientThatAListenerCancelledAndKeepsTheCancel() throws Exception {
+    void runsTheStepsOfAPacketToTheClientThatAHookCancelledAndKeepsTheCancel() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<Boolean> seenAfter = new CopyOnWriteArrayList<>();
-        this.insert(session, new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketSend(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof SetEntityMotionPacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof SetEntityMotionPacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
-        }, listeners -> 0);
-        this.insert(session, new PacketListener() {
+
             @Override
-            public void onPacketSend(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof SetEntityMotionPacket) {
-                    event.setCancelled(false);
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof SetEntityMotionPacket) {
+                    seenAfter.add(context.cancelled());
                 }
             }
-        }, List::size);
-        this.insert(session, new PacketListener() {
-            @Override
-            public void onPacketSend(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof SetEntityMotionPacket) {
-                    seenAfter.add(event.isCancelled());
-                }
-            }
-        }, List::size);
+        });
         SetEntityMotionPacket motion = new SetEntityMotionPacket();
         motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         motion.setMotion(Vector3f.from(0, 0.42, 0));
@@ -1380,13 +1352,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(0, motion.getTick());
         assertEquals(List.of("SetEntityMotionPacket tick=0"), seen.seen);
         String log = this.logged.toString(StandardCharsets.UTF_8).substring(start);
-        assertTrue(log.lines().anyMatch(line -> line.contains("Tester: [packet-debug] cancelled SetEntityMotionPacket to the client step=listener " + BoarPacketOrderTest.class.getName() + "$")), log);
+        assertTrue(log.lines().anyMatch(line -> line.contains("Tester: [packet-debug] cancelled SetEntityMotionPacket to the client step=hook " + BoarPacketOrderTest.class.getName() + "$")), log);
         this.assertNothingFailed();
     }
 
-    // Boar's listener of the packet checks gets the TextPacket, which has no route to the client, after a listener just before it.
+    // The packet checks get the TextPacket, which has no route to the client, between the hook's two calls.
     @Test
-    void givesAPacketTypeWithNoRouteToTheClientToTheListeners() throws Exception {
+    void givesAPacketTypeWithNoRouteToTheClientToTheChecksBetweenTheHooks() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         SentSeen seen = onLoop(session, () -> {
@@ -1394,17 +1366,24 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.getCheckHolder().put(SentSeen.class, check);
             return check;
         });
-        this.insert(session, new PacketListener() {
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketSend(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof TextPacket) {
-                    seen.seen.add("listener");
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof TextPacket) {
+                    seen.seen.add("hook before");
                 }
             }
-        }, listeners -> listeners.indexOf(listeners.stream().filter(PacketCheckRunner.class::isInstance).findFirst().orElseThrow()));
+
+            @Override
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof TextPacket) {
+                    seen.seen.add("hook after");
+                }
+            }
+        });
 
         toClient(session, player, new TextPacket());
-        assertEquals(List.of("listener", "TextPacket"), seen.seen);
+        assertEquals(List.of("hook before", "TextPacket", "hook after"), seen.seen);
         this.assertNothingFailed();
     }
 
@@ -2297,28 +2276,81 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
     }
 
-    // One listener before Boar's own cancels the MobEquipment of slot 1, and one after Boar's own sees each cancel. The inventory step cancels the MobEquipment of slot 9.
+    // One hook cancels the MobEquipment of slot 1 before Boar's work, and one sees each cancel after it. The inventory step cancels the MobEquipment of slot 9.
     @Test
-    void takesTheCancelOfAListenerBeforeTheRouteAndShowsEachCancelToAListenerAfterIt() throws Exception {
+    void takesTheCancelOfAHookBeforeTheRouteAndShowsEachCancelToAHookAfterIt() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<String> seenAfter = new CopyOnWriteArrayList<>();
-        this.insert(session, cancelsSlot(1), listeners -> 0);
-        this.insert(session, new PacketListener() {
+        this.insert(cancelsSlot(1));
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof MobEquipmentPacket equipment) {
-                    seenAfter.add(equipment.getHotbarSlot() + (event.isCancelled() ? " cancelled" : ""));
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof MobEquipmentPacket equipment) {
+                    seenAfter.add(equipment.getHotbarSlot() + (context.cancelled() ? " cancelled" : ""));
                 }
             }
-        }, List::size);
+        });
 
-        BoarPacketContext byListener = fromClient(session, player, hold(1));
-        assertTrue(byListener.cancelled());
-        assertTrue(byListener.cancelStep().startsWith("listener " + BoarPacketOrderTest.class.getName() + "$"), byListener.cancelStep());
+        BoarPacketContext byHook = fromClient(session, player, hold(1));
+        assertTrue(byHook.cancelled());
+        assertTrue(byHook.cancelStep().startsWith("hook " + BoarPacketOrderTest.class.getName() + "$"), byHook.cancelStep());
         assertTrue(fromClient(session, player, hold(9)).cancelled());
         assertFalse(fromClient(session, player, hold(2)).cancelled());
         assertEquals(List.of("1 cancelled", "9 cancelled", "2"), seenAfter);
+        this.assertNothingFailed();
+    }
+
+    // The hook tries to cancel the client's MobEquipment of slot 3 and to consume the server's SetTime after Boar's work, when Boar has let both through.
+    @Test
+    void reportsAHookThatCancelsAfterBoarsWorkAndLetsThePacketThrough() throws Exception {
+        this.spawn();
+        this.insert(new CancelsAfter());
+        this.client.session.get().sendPacket(hold(3));
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+
+        BedrockPacket sent;
+        do {
+            sent = this.server.await();
+        } while (!(sent instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 3));
+        this.client.await(SetTimePacket.class);
+        for (String place : List.of("hook CancelsAfter after MobEquipmentPacket from the client", "hook CancelsAfter after SetTimePacket to the client")) {
+            assertInstanceOf(IllegalStateException.class, this.expectFault(place).cause());
+        }
+        this.assertNothingFailed();
+    }
+
+    // The hook cancels the client's MobEquipment of slot 2 before Boar's work and then throws. The inventory step does not run for it, and the checks step does.
+    @Test
+    void keepsTheCancelOfAHookThatThrowsAfterItAndRunsTheAlwaysSteps() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Seen seen = this.seen(session, player);
+        CancelsThenThrows hook = new CancelsThenThrows();
+        this.insert(hook);
+
+        BoarPacketContext context = fromClient(session, player, hold(2));
+        assertSame(hook.thrown, this.expectFault("hook CancelsThenThrows before MobEquipmentPacket from the client").cause());
+        assertTrue(context.cancelled());
+        assertEquals("hook CancelsThenThrows", context.cancelStep());
+        assertEquals(List.of("MobEquipmentPacket cancelled"), seen.packets);
+        assertEquals(0, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsACheckThatThrowsOnAPacketTypeWithNoRoute() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ThrowsAtText check = onLoop(session, () -> {
+            ThrowsAtText added = new ThrowsAtText(player);
+            player.getCheckHolder().put(ThrowsAtText.class, added);
+            return added;
+        });
+
+        assertFalse(fromClient(session, player, new TextPacket()).cancelled());
+        assertSame(check.thrown, this.expectFault("step checks on TextPacket from the client").cause());
         this.assertNothingFailed();
     }
 
@@ -2340,27 +2372,25 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar's own listeners are out of the list while the packet goes through the pipeline, as after PacketEvents.terminate(). The inventory step would cancel the MobEquipment of slot 9.
+    // The recorder, the only hook, is out of the pipeline while the packet goes through it, as in production. The inventory step cancels the MobEquipment of slot 9.
     @Test
-    void runsNoStepOfARoutedPacketWhileBoarsListenersAreNotInTheList() throws Exception {
+    void runsTheRouteOfAPacketWithNoHookInThePipeline() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = this.seen(session, player);
         BoarPacketContext context = onLoop(session, () -> {
-            List<PacketListener> listeners = PacketEvents.getApi().getListeners();
-            List<PacketListener> all = new ArrayList<>(listeners);
-            listeners.removeIf(listener -> listener.getClass().getName().startsWith("ac.boar."));
+            Boar.getInstance().getPacketHookRegistry().unregister(RECORDER);
             try {
-                BoarPacketContext withoutBoar = new BoarPacketContext(player, hold(9));
-                BoarPipeline.fromClient(withoutBoar);
-                return withoutBoar;
+                BoarPacketContext withoutHooks = new BoarPacketContext(player, hold(9));
+                BoarPipeline.fromClient(withoutHooks);
+                return withoutHooks;
             } finally {
-                listeners.clear();
-                listeners.addAll(all);
+                Boar.getInstance().getPacketHookRegistry().register(RECORDER);
             }
         });
-        assertFalse(context.cancelled());
-        assertEquals(List.of(), seen.packets);
+        assertTrue(context.cancelled());
+        assertEquals("inventory", context.cancelStep());
+        assertEquals(List.of("MobEquipmentPacket cancelled"), seen.packets);
         this.assertNothingFailed();
     }
 
@@ -2441,17 +2471,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return equipment;
     }
 
-    // A listener clears the cancel flag of the event of a TextPacket, which has no route, after the context was cancelled.
+    // The context of a TextPacket, which has no route, is cancelled before it goes into the pipeline.
     @Test
-    void keepsACancelOfTheContextThatAListenerClearsForAPacketTypeWithNoRoute() throws Exception {
+    void runsTheChecksAndKeepsACancelOfTheContextForAPacketTypeWithNoRoute() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        this.insert(session, new PacketListener() {
-            @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                event.setCancelled(false);
-            }
-        }, listeners -> 0);
+        Seen seen = this.seen(session, player);
         BoarPacketContext context = onLoop(session, () -> {
             BoarPacketContext cancelled = new BoarPacketContext(player, new TextPacket());
             cancelled.cancel("cancelled by the test");
@@ -2459,16 +2484,43 @@ class BoarPacketOrderTest extends BoarSessionBase {
             return cancelled;
         });
         assertTrue(context.cancelled());
+        assertNull(context.cancelStep());
+        assertEquals("cancelled by the test", context.cancelReason());
+        assertEquals(List.of("TextPacket cancelled"), seen.packets);
         this.assertNothingFailed();
     }
 
-    // Cancels each MobEquipment of this hotbar slot from the client.
-    private static PacketListener cancelsSlot(int slot) {
-        return new PacketListener() {
+    // A hook cancels a TextPacket to the client, which has no route, before Boar's work.
+    @Test
+    void runsTheChecksOfAPacketTypeWithNoRouteToTheClientThatAHookCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SentSeen seen = onLoop(session, () -> {
+            SentSeen check = new SentSeen(player);
+            player.getCheckHolder().put(SentSeen.class, check);
+            return check;
+        });
+        this.insert(new BoarPacketHook() {
             @Override
-            public void onPacketReceived(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == slot) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof TextPacket) {
+                    context.cancel("cancelled by the test");
+                }
+            }
+        });
+
+        assertTrue(toClient(session, player, new TextPacket()).cancelled());
+        assertEquals(List.of("TextPacket"), seen.seen);
+        this.assertNothingFailed();
+    }
+
+    // Cancels each MobEquipment of this hotbar slot from the client, before Boar's work.
+    private static BoarPacketHook cancelsSlot(int slot) {
+        return new BoarPacketHook() {
+            @Override
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == slot) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
@@ -2762,20 +2814,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A listener before Boar's own cancels the server's game type, so the client never gets it.
+    // A hook cancels the server's game type before Boar's work, so the client never gets it.
     @Test
-    void appliesTheRecordOfAServerPacketAListenerCancelledOnceTheClientAnswers() throws Exception {
+    void appliesTheRecordOfAServerPacketAHookCancelledOnceTheClientAnswers() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        PacketListener canceller = new PacketListener() {
+        BoarPacketHook canceller = new BoarPacketHook() {
             @Override
-            public void onPacketSend(CloudburstPacketEvent event) {
-                if (event.getPacket() instanceof SetPlayerGameTypePacket) {
-                    event.setCancelled(true);
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (!fromClient && context.packet() instanceof SetPlayerGameTypePacket) {
+                    context.cancel("cancelled by the test");
                 }
             }
         };
-        this.insert(session, canceller, listeners -> 0);
+        this.insert(canceller);
         SetPlayerGameTypePacket adventure = new SetPlayerGameTypePacket();
         adventure.setGamemode(GameType.ADVENTURE.ordinal());
         this.server.send(adventure);
@@ -2881,17 +2933,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
         field.setLong(target, value);
     }
 
-    // Puts this listener into Boar's list at the place this gives for the list, on the player's event loop.
-    private void insert(Session session, PacketListener listener, ToIntFunction<List<PacketListener>> place) throws Exception {
-        this.inserted.add(listener);
-        this.insertedFor = session;
-        onLoop(session, () -> {
-            List<PacketListener> listeners = PacketEvents.getApi().getListeners();
-            listeners.add(place.applyAsInt(listeners), listener);
-            return null;
-        });
-    }
-
     private InputRun run(Session session, BoarPlayer player, PlayerAuthInputPacket input) throws Exception {
         return this.run(session, player, input, false);
     }
@@ -2970,7 +3011,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return before;
     }
 
-    // The inputs Boar's listeners have seen.
+    // The inputs Boar has seen.
     private static long inputsSeen() {
         return RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
     }
@@ -3118,9 +3159,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketReceived(CloudburstPacketEvent event) {
-            String name = event.getPacket().getClass().getSimpleName();
-            switch (event.getPacket()) {
+        public void onPacketReceived(BoarPacketContext context) {
+            String name = context.packet().getClass().getSimpleName();
+            switch (context.packet()) {
                 case ItemStackRequestPacket ignored -> this.seen.add(name + " slot1=" + this.player.compensatedInventory.inventoryContainer.get(1).count());
                 case MobEquipmentPacket ignored -> this.seen.add(name + " held=" + this.player.compensatedInventory.heldItemSlot);
                 case InteractPacket ignored -> this.seen.add(name + " pendingLeave=" + this.player.vehicleData.pendingLeave);
@@ -3166,10 +3207,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            if (event.getPacket() instanceof MovePlayerPacket move) {
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof MovePlayerPacket move) {
                 this.seen.add("MovePlayerPacket tick=" + move.getTick() + " pendingTeleports=" + this.player.getTeleportUtil().getPendingTeleports());
-            } else if (event.getPacket() instanceof TextPacket) {
+            } else if (context.packet() instanceof TextPacket) {
                 this.seen.add("TextPacket");
             }
         }
@@ -3185,8 +3226,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            switch (event.getPacket()) {
+        public void onPacketSend(BoarPacketContext context) {
+            switch (context.packet()) {
                 case SetEntityMotionPacket motion -> this.seen.add("SetEntityMotionPacket tick=" + motion.getTick());
                 case MobEffectPacket effect -> this.seen.add("MobEffectPacket tick=" + effect.getTick());
                 case SetEntityDataPacket metadata -> this.seen.add("SetEntityDataPacket tick=" + metadata.getTick());
@@ -3213,8 +3254,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            switch (event.getPacket()) {
+        public void onPacketSend(BoarPacketContext context) {
+            switch (context.packet()) {
                 case LevelChunkPacket chunk -> this.seen.add("LevelChunkPacket loaded=" + (this.player.compensatedWorld.getChunk(chunk.getChunkX(), chunk.getChunkZ()) != null));
                 case NetworkStackLatencyPacket latency when latency.getTimestamp() == OWN_LATENCY -> this.seen.add("NetworkStackLatencyPacket fromServer=" + latency.isFromServer());
                 default -> {
@@ -3231,9 +3272,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            if (event.getPacket() instanceof MovePlayerPacket) {
-                event.setCancelled(true);
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof MovePlayerPacket) {
+                this.cancel(context);
             }
         }
     }
@@ -3248,8 +3289,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketSend(CloudburstPacketEvent event) {
-            if (event.getPacket() instanceof MovePlayerPacket) {
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof MovePlayerPacket) {
                 throw this.thrown;
             }
         }
@@ -3265,15 +3306,15 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketReceived(CloudburstPacketEvent event) {
-            if (event.getPacket() instanceof MobEquipmentPacket) {
-                event.setCancelled(true);
+        public void onPacketReceived(BoarPacketContext context) {
+            if (context.packet() instanceof MobEquipmentPacket) {
+                this.cancel(context);
                 throw this.thrown;
             }
         }
     }
 
-    // A check that keeps what it sees of the client's packets: each packet's type and whether a listener before it cancelled it, and the position of each input.
+    // A check that keeps what it sees of the client's packets: each packet's type and whether a hook or a step before it cancelled it, and the position of each input.
     @CheckInfo(name = "Seen")
     private static final class Seen extends BaseCheck implements PacketCheck {
         final List<String> packets = new CopyOnWriteArrayList<>();
@@ -3284,10 +3325,52 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
 
         @Override
-        public void onPacketReceived(CloudburstPacketEvent event) {
-            this.packets.add(event.getPacket().getClass().getSimpleName() + (event.isCancelled() ? " cancelled" : ""));
-            if (event.getPacket() instanceof PlayerAuthInputPacket input) {
+        public void onPacketReceived(BoarPacketContext context) {
+            this.packets.add(context.packet().getClass().getSimpleName() + (context.cancelled() ? " cancelled" : ""));
+            if (context.packet() instanceof PlayerAuthInputPacket input) {
                 this.positions.add(input.getPosition());
+            }
+        }
+    }
+
+    // A check that throws at each TextPacket from the client.
+    @CheckInfo(name = "ThrowsAtText")
+    private static final class ThrowsAtText extends BaseCheck implements PacketCheck {
+        final RuntimeException thrown = new IllegalStateException("thrown by the test");
+
+        ThrowsAtText(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketReceived(BoarPacketContext context) {
+            if (context.packet() instanceof TextPacket) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // Cancels the client's MobEquipment of slot 3 and consumes the server's SetTime, after Boar's work.
+    private static final class CancelsAfter implements BoarPacketHook {
+        @Override
+        public void after(BoarPacketContext context, boolean fromClient) {
+            if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 3) {
+                context.cancel("cancelled by the test");
+            } else if (!fromClient && context.packet() instanceof SetTimePacket) {
+                context.consume("consumed by the test");
+            }
+        }
+    }
+
+    // Cancels the client's MobEquipment of slot 2 before Boar's work, and then throws.
+    private static final class CancelsThenThrows implements BoarPacketHook {
+        final RuntimeException thrown = new IllegalStateException("thrown by the test");
+
+        @Override
+        public void before(BoarPacketContext context, boolean fromClient) {
+            if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 2) {
+                context.cancel("cancelled by the test");
+                throw this.thrown;
             }
         }
     }
