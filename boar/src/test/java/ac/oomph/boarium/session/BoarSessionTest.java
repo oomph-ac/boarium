@@ -375,7 +375,7 @@ class BoarSessionTest extends BoarSessionBase {
     }
 
     @Test
-    void reportsAFaultWhenAnAcknowledgmentHandlerThrowsAndRunsTheNextHandler() throws Exception {
+    void reportsAFaultWhenAnAcknowledgmentThrowsAndAppliesTheNext() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         RuntimeException thrown = new IllegalStateException("thrown by the test");

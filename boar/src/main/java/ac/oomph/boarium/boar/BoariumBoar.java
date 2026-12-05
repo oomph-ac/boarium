@@ -1,7 +1,6 @@
 package ac.oomph.boarium.boar;
 
 import ac.boar.anticheat.Boar;
-import ac.boar.anticheat.ack.BoarDefaultAcknowledgments;
 import ac.boar.anticheat.check.api.BoarDefaultChecks;
 import ac.boar.anticheat.config.Config;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
@@ -73,7 +72,6 @@ public final class BoariumBoar {
         // Boar's own alerts reach only those who turn them on with a command, and boarium has no commands.
         Boar.getInstance().getViolationRegistry().register(players.alerts);
         BoarDefaultChecks.registerAll(Boar.getInstance().getCheckRegistry());
-        BoarDefaultAcknowledgments.registerAll(Boar.getInstance().getAcknowledgmentRegistry());
         // Each protocol's processor decodes the packet IDs of its own codec.
         Map<Integer, BoarProcessor> processors = new ConcurrentHashMap<>();
         for (int protocol : CHECKED_PROTOCOLS) {
