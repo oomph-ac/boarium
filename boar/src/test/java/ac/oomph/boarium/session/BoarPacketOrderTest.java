@@ -1623,7 +1623,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Adventure, which the player is not in at spawn. In the same batch the server puts another entity in survival. The client first answers the batches of the spawn, whose StartGame has a game type too.
+    // Adventure, which the player is not in at spawn. In the same batch the server puts another entity in survival, and sends survival with the player's runtime ID where the packet has a unique ID.
+    // The client first answers the batches of the spawn, whose StartGame has a game type too.
     @Test
     void appliesTheGameTypeOfAnUpdatePlayerGameTypeOfThePlayerOnly() throws Exception {
         Session session = this.spawn();
@@ -1634,14 +1635,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.client.session.get().sendPacket(MARKER);
         this.toServerUntil(MobEquipmentPacket.class);
         List<String> applied = this.appliedAcknowledgments(session, GameTypeAck.class);
-        UpdatePlayerGameTypePacket survival = new UpdatePlayerGameTypePacket();
-        survival.setEntityId(PIG_RUNTIME_ID);
-        survival.setGameType(GameType.SURVIVAL);
-        UpdatePlayerGameTypePacket adventure = new UpdatePlayerGameTypePacket();
-        adventure.setEntityId(FakeSpectrumServer.RUNTIME_ID);
-        adventure.setGameType(GameType.ADVENTURE);
-        this.server.send(survival);
-        this.server.send(adventure);
+        this.server.send(gameType(PIG_UNIQUE_ID, GameType.SURVIVAL));
+        this.server.send(gameType(FakeSpectrumServer.RUNTIME_ID, GameType.SURVIVAL));
+        this.server.send(gameType(FakeSpectrumServer.UNIQUE_ID, GameType.ADVENTURE));
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdatePlayerGameTypePacket.class);
 
@@ -1650,19 +1646,20 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar compares the unique ID of the packet with the player's runtime ID. In the same batch the server lets another entity fly.
+    // In the same batch the server lets another entity fly, and gives instant building with the player's runtime ID where the packet has a unique ID.
     @Test
     void appliesTheAbilitiesOfThePlayerOnly() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<String> applied = this.appliedAcknowledgments(session, UpdateAbilitiesAck.class);
-        this.server.send(abilities(PIG_RUNTIME_ID, Ability.FLYING));
-        this.server.send(abilities(FakeSpectrumServer.RUNTIME_ID, Ability.MAY_FLY));
+        this.server.send(abilities(PIG_UNIQUE_ID, Ability.FLYING));
+        this.server.send(abilities(FakeSpectrumServer.RUNTIME_ID, Ability.INSTABUILD));
+        this.server.send(abilities(FakeSpectrumServer.UNIQUE_ID, Ability.MAY_FLY));
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateAbilitiesPacket.class);
 
         awaitOnLoop(session, () -> player.abilities.contains(Ability.MAY_FLY));
-        assertFalse(onLoop(session, () -> player.abilities.contains(Ability.FLYING)));
+        assertFalse(onLoop(session, () -> player.abilities.contains(Ability.FLYING) || player.abilities.contains(Ability.INSTABUILD)));
         assertEquals(List.of("UpdateAbilitiesAck"), applied);
         this.assertNothingFailed();
     }
@@ -1917,19 +1914,23 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A trade of another player, and a trade of the player whose container is not a trade, which the client answers. Then a trade of the player.
+    // The server spawns the pig, the trader of each trade. A trade of the player whose container is not a trade, which the client answers. Then a trade whose player ID is not the player's, which the client opens for its own player all the same.
     @Test
-    void appliesOnlyATradeOfThePlayer() throws Exception {
+    void appliesATradeOfTheTradeContainerTypeWhateverItsPlayerId() throws Exception {
         Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
         this.answerTheBatchesSoFar();
         List<String> applied = this.appliedAcknowledgments(session, UpdateTradeAck.class);
-        this.server.send(trade(PIG_RUNTIME_ID, ContainerType.TRADE));
-        this.server.send(trade(FakeSpectrumServer.RUNTIME_ID, ContainerType.CONTAINER));
+        this.server.send(trade(FakeSpectrumServer.UNIQUE_ID, ContainerType.CONTAINER));
         this.server.send(new Flush());
         this.answerTheBatchesSoFar();
         assertEquals(List.of(), applied);
 
-        this.server.send(trade(FakeSpectrumServer.RUNTIME_ID, ContainerType.TRADE));
+        this.server.send(trade(PIG_UNIQUE_ID, ContainerType.TRADE));
         this.server.send(new Flush());
         this.answerLatencyAfterNothingApplied(UpdateTradePacket.class, applied);
         awaitOnLoop(session, () -> !applied.isEmpty());
@@ -2164,6 +2165,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         event.setRuntimeEntityId(PIG_RUNTIME_ID);
         event.setType(type);
         return event;
+    }
+
+    // The game type of the entity with this unique ID.
+    private static UpdatePlayerGameTypePacket gameType(long uniqueId, GameType type) {
+        UpdatePlayerGameTypePacket gameType = new UpdatePlayerGameTypePacket();
+        gameType.setEntityId(uniqueId);
+        gameType.setGameType(type);
+        return gameType;
     }
 
     // The abilities of the entity with this unique ID, with one ability in its base layer.
