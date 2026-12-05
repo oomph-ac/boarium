@@ -5,9 +5,6 @@ import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.ack.AcknowledgmentHandler;
 import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
 import ac.boar.anticheat.ack.types.AddEntityAck;
-import ac.boar.anticheat.ack.types.BlockEntityUpdateAck;
-import ac.boar.anticheat.ack.types.BlockUpdateAck;
-import ac.boar.anticheat.ack.types.ChunkRadiusUpdateAck;
 import ac.boar.anticheat.ack.types.CraftingDataAck;
 import ac.boar.anticheat.ack.types.CreativeContentAck;
 import ac.boar.anticheat.ack.types.DimensionSwitchAck;
@@ -18,7 +15,6 @@ import ac.boar.anticheat.ack.types.GameTypeAck;
 import ac.boar.anticheat.ack.types.HotbarSlotAck;
 import ac.boar.anticheat.ack.types.PassengerLinkAck;
 import ac.boar.anticheat.ack.types.StaticSeatAck;
-import ac.boar.anticheat.ack.types.SubChunkLoadAck;
 import ac.boar.anticheat.ack.types.TeleportAcceptAck;
 import ac.boar.anticheat.ack.types.UpdateAbilitiesAck;
 import ac.boar.anticheat.ack.types.UpdateTradeAck;
@@ -34,6 +30,8 @@ import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.util.Dimension;
+import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Direction;
 import ac.boar.anticheat.validator.blockbreak.ServerBreakBlockValidator;
 import ac.boar.api.anticheat.annotations.CheckInfo;
@@ -140,7 +138,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1927,19 +1927,24 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The spawn set the radius to 12, so a chunk 8 chunks from the player is in view until the client has the radius of 5.
     @Test
     void appliesTheChunkRadiusOnceTheClientAnswers() throws Exception {
         Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.answerTheBatchesSoFar();
-        List<String> applied = this.appliedAcknowledgments(session, ChunkRadiusUpdateAck.class);
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
         ChunkRadiusUpdatedPacket radius = new ChunkRadiusUpdatedPacket();
         radius.setRadius(5);
         this.server.send(radius);
         this.server.send(new Flush());
-        this.answerLatencyAfterNothingApplied(ChunkRadiusUpdatedPacket.class, applied);
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(ChunkRadiusUpdatedPacket.class);
+        assertFalse(onLoop(session, () -> player.compensatedWorld.isOutOfRadius(position.getX() + 8 * 16, position.getZ())));
 
-        awaitOnLoop(session, () -> !applied.isEmpty());
-        assertEquals(List.of("ChunkRadiusUpdateAck"), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.compensatedWorld.isOutOfRadius(position.getX() + 8 * 16, position.getZ()));
         this.assertNothingFailed();
     }
 
@@ -1947,59 +1952,78 @@ class BoarPacketOrderTest extends BoarSessionBase {
     @Test
     void appliesASubChunkAtOnceUnlessADimensionChangeIsPending() throws Exception {
         Session session = this.spawn();
-        List<String> applied = this.appliedAcknowledgments(session, SubChunkLoadAck.class);
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
+        // The section of the player's position, in the dimension Boar has at the time of the call.
+        BooleanSupplier knownWherePlayerStands = () -> {
+            BoarChunk chunk = player.compensatedWorld.getChunk(position.getX() >> 4, position.getZ() >> 4);
+            return chunk != null && chunk.isSectionKnown((position.getY() - player.compensatedWorld.getMinY()) >> 4);
+        };
+        assertFalse(onLoop(session, knownWherePlayerStands::getAsBoolean));
         this.server.send(this.allAirSubChunk(0));
         this.server.send(new Flush());
         this.client.await(SubChunkPacket.class);
-        assertEquals(List.of("SubChunkLoadAck"), applied);
+        assertTrue(onLoop(session, knownWherePlayerStands::getAsBoolean));
 
         this.server.send(this.nether());
         this.server.send(this.allAirSubChunk(1));
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(SubChunkPacket.class);
-        assertEquals(List.of("SubChunkLoadAck"), applied);
+        assertEquals(Dimension.OVERWORLD, onLoop(session, () -> player.compensatedWorld.getDimension()));
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> applied.size() == 2);
+        awaitOnLoop(session, () -> player.compensatedWorld.getDimension().equals(Dimension.THE_NETHER) && knownWherePlayerStands.getAsBoolean());
         this.assertNothingFailed();
     }
 
-    // One block in each layer.
+    // The sub-chunk where the player stands is all air, and the server puts stone in both layers at the player's position.
     @Test
     void appliesTheBlocksOfAnUpdateSubChunkBlocksOnceTheClientAnswers() throws Exception {
         Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.readItemsOnTheClient();
+        this.server.send(this.allAirSubChunk(0));
         this.answerTheBatchesSoFar();
-        List<String> applied = this.appliedAcknowledgments(session, BlockUpdateAck.class);
         Vector3i position = this.startGame.getPlayerPosition().toInt();
+        Supplier<List<Integer>> layers = () -> List.of(player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), 0),
+                player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), 1));
         UpdateSubChunkBlocksPacket blocks = new UpdateSubChunkBlocksPacket();
         blocks.setPosition(Vector3i.from(position.getX() >> 4, position.getY() >> 4, position.getZ() >> 4));
         blocks.getStandardBlocks().add(new BlockChangeEntry(position, Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId), 3, -1, BlockChangeEntry.MessageType.NONE));
-        blocks.getExtraBlocks().add(new BlockChangeEntry(position, Definitions.ANY_BLOCK.getDefinition(this.airRuntimeId), 3, -1, BlockChangeEntry.MessageType.NONE));
+        blocks.getExtraBlocks().add(new BlockChangeEntry(position, Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId), 3, -1, BlockChangeEntry.MessageType.NONE));
         this.server.send(blocks);
         this.server.send(new Flush());
-        this.answerLatencyAfterNothingApplied(UpdateSubChunkBlocksPacket.class, applied);
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(UpdateSubChunkBlocksPacket.class);
+        assertEquals(List.of(this.airRuntimeId, this.airRuntimeId), onLoop(session, layers::get));
 
-        awaitOnLoop(session, () -> applied.size() == 2);
-        assertEquals(List.of("BlockUpdateAck", "BlockUpdateAck"), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> List.of(this.stoneRuntimeId, this.stoneRuntimeId).equals(layers.get()));
         this.assertNothingFailed();
     }
 
+    // A block entity needs a chunk, so the sub-chunk where the player stands is all air.
     @Test
     void appliesABlockEntityOnceTheClientAnswers() throws Exception {
         Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.allAirSubChunk(0));
         this.answerTheBatchesSoFar();
-        List<String> applied = this.appliedAcknowledgments(session, BlockEntityUpdateAck.class);
+        Vector3i position = this.startGame.getPlayerPosition().toInt();
         BlockEntityDataPacket blockEntity = new BlockEntityDataPacket();
-        blockEntity.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        blockEntity.setBlockPosition(position);
         blockEntity.setData(NbtMap.EMPTY);
         this.server.send(blockEntity);
         this.server.send(new Flush());
-        this.answerLatencyAfterNothingApplied(BlockEntityDataPacket.class, applied);
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(BlockEntityDataPacket.class);
+        assertNull(onLoop(session, () -> player.compensatedWorld.getBlockEntity(position.getX(), position.getY(), position.getZ())));
 
-        awaitOnLoop(session, () -> !applied.isEmpty());
-        assertEquals(List.of("BlockEntityUpdateAck"), applied);
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.compensatedWorld.getBlockEntity(position.getX(), position.getY(), position.getZ()) != null);
         this.assertNothingFailed();
     }
 
@@ -2327,6 +2351,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     private <A extends Acknowledgment> void wrap(BoarAcknowledgmentRegistry registry, Class<A> type, List<String> applied) {
         AcknowledgmentHandler<A> boars = registry.handler(type);
+        assertNotNull(boars, type.getSimpleName() + " has no handler in the registry");
         this.restoreHandlers.add(() -> registry.register(type, boars));
         registry.register(type, (player, ack) -> {
             applied.add(type.getSimpleName());

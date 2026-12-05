@@ -2,7 +2,6 @@ package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
-import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.compensated.CompensatedInventory;
@@ -379,33 +378,24 @@ class BoarSessionTest extends BoarSessionBase {
     void reportsAFaultWhenAnAcknowledgmentHandlerThrowsAndRunsTheNextHandler() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        BoarAcknowledgmentRegistry registry = Boar.getInstance().getAcknowledgmentRegistry();
         RuntimeException thrown = new IllegalStateException("thrown by the test");
         AtomicBoolean ranNext = new AtomicBoolean();
         this.client.received.clear();
         onLoop(session, () -> {
-            registry.register(ThrowingAck.class, (acknowledged, ack) -> {
-                throw thrown;
-            });
-            registry.register(NextAck.class, (acknowledged, ack) -> ranNext.set(true));
-            player.queueAcknowledgment(new ThrowingAck());
-            player.queueAcknowledgment(new NextAck());
+            player.queueAcknowledgment(new ThrowingAck(thrown));
+            player.queueAcknowledgment(new NextAck(ranNext));
             player.getConnection().getChannel().flush();
             return null;
         });
-        try {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (!ranNext.get() && System.nanoTime() < deadline) {
-                this.answerLatency();
-                Thread.sleep(20);
-            }
-            assertTrue(ranNext.get());
-            Fault fault = this.expectFault("acknowledgment ThrowingAck");
-            assertSame(player, fault.player());
-            assertSame(thrown, fault.cause());
-        } finally {
-            onLoop(session, () -> registry.unregister(ThrowingAck.class) & registry.unregister(NextAck.class));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!ranNext.get() && System.nanoTime() < deadline) {
+            this.answerLatency();
+            Thread.sleep(20);
         }
+        assertTrue(ranNext.get());
+        Fault fault = this.expectFault("acknowledgment ThrowingAck");
+        assertSame(player, fault.player());
+        assertSame(thrown, fault.cause());
         this.assertNothingFailed();
     }
 
@@ -3382,10 +3372,18 @@ class BoarSessionTest extends BoarSessionBase {
         }
     }
 
-    private record ThrowingAck() implements Acknowledgment {
+    private record ThrowingAck(RuntimeException thrown) implements Acknowledgment {
+        @Override
+        public void apply(BoarPlayer player) {
+            throw this.thrown;
+        }
     }
 
-    private record NextAck() implements Acknowledgment {
+    private record NextAck(AtomicBoolean ran) implements Acknowledgment {
+        @Override
+        public void apply(BoarPlayer player) {
+            this.ran.set(true);
+        }
     }
 
     // Someone who has Boar's alerts on.
