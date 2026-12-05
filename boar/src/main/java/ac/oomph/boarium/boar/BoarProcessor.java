@@ -11,53 +11,13 @@ import ac.oomph.boarium.session.PacketContext;
 import ac.oomph.boarium.session.Processor;
 import ac.oomph.boarium.session.Session;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
-import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
-import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
-import org.cloudburstmc.protocol.bedrock.packet.AnimatePacket;
+import org.cloudburstmc.protocol.bedrock.codec.BedrockPacketDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
-import org.cloudburstmc.protocol.bedrock.packet.BlockEntityDataPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ChunkRadiusUpdatedPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
-import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
-import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
-import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
-import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
-import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
-import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
-import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
-import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
-import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
-import org.cloudburstmc.protocol.bedrock.packet.MoveEntityDeltaPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
-import org.cloudburstmc.protocol.bedrock.packet.MovementPredictionSyncPacket;
-import org.cloudburstmc.protocol.bedrock.packet.NetworkChunkPublisherUpdatePacket;
-import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
-import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
-import org.cloudburstmc.protocol.bedrock.packet.PlayerHotbarPacket;
-import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
-import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
-import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
-import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -66,17 +26,8 @@ import java.util.stream.Collectors;
  * Boar changes packets in place, so every packet it lets through is encoded again.
  */
 final class BoarProcessor implements Processor {
-    // The packets Boar reads, as CubeCraft's Boar platform picks them.
-    private static final List<Class<? extends BedrockPacket>> CLIENT_PACKETS = List.of(
-            NetworkStackLatencyPacket.class, ServerboundLoadingScreenPacket.class, MovementPredictionSyncPacket.class, InventoryTransactionPacket.class, ItemStackRequestPacket.class,
-            InteractPacket.class, ContainerClosePacket.class, MobEquipmentPacket.class, PlayerAuthInputPacket.class, AnimatePacket.class);
-    private static final List<Class<? extends BedrockPacket>> SERVER_PACKETS = List.of(
-            NetworkStackLatencyPacket.class, NetworkChunkPublisherUpdatePacket.class, ChunkRadiusUpdatedPacket.class, LevelChunkPacket.class, SubChunkPacket.class, UpdateBlockPacket.class,
-            UpdateSubChunkBlocksPacket.class, BlockEntityDataPacket.class, RemoveEntityPacket.class, MoveEntityDeltaPacket.class, MoveEntityAbsolutePacket.class, MovePlayerPacket.class,
-            StartGamePacket.class, SetPlayerGameTypePacket.class, UpdatePlayerGameTypePacket.class, UpdateAbilitiesPacket.class, SetEntityDataPacket.class, EntityEventPacket.class,
-            UpdateAttributesPacket.class, MobEffectPacket.class, SetEntityMotionPacket.class, MovementEffectPacket.class, CreativeContentPacket.class, CraftingDataPacket.class,
-            ContainerOpenPacket.class, ContainerClosePacket.class, UpdateTradePacket.class, InventorySlotPacket.class, InventoryContentPacket.class, ItemStackResponsePacket.class,
-            PlayerHotbarPacket.class, SetEntityLinkPacket.class, ChangeDimensionPacket.class, RespawnPacket.class, AddPlayerPacket.class, AddEntityPacket.class);
+    // Routed in Boar, but not decoded here. A player list holds the skin of each player in it, so it is large, and a list the protocol library cannot decode would disconnect the player.
+    static final Set<Class<? extends BedrockPacket>> NOT_DECODED = Set.of(PlayerListPacket.class);
 
     private final BoariumPlayerManager players;
     private final Set<Integer> clientDecode;
@@ -84,12 +35,13 @@ final class BoarProcessor implements Processor {
 
     BoarProcessor(BoariumPlayerManager players, BedrockCodec codec) {
         this.players = players;
-        this.clientDecode = ids(codec, CLIENT_PACKETS);
-        this.serverDecode = ids(codec, SERVER_PACKETS);
+        this.clientDecode = ids(codec, BoarPipeline.fromClientTypes());
+        this.serverDecode = ids(codec, BoarPipeline.fromServerTypes());
     }
 
-    private static Set<Integer> ids(BedrockCodec codec, List<Class<? extends BedrockPacket>> packets) {
-        return packets.stream().map(packet -> codec.getPacketDefinition(packet).getId()).collect(Collectors.toUnmodifiableSet());
+    // Skips a type this codec does not have.
+    private static Set<Integer> ids(BedrockCodec codec, Set<Class<? extends BedrockPacket>> packets) {
+        return packets.stream().filter(type -> !NOT_DECODED.contains(type)).map(codec::getPacketDefinition).filter(Objects::nonNull).map(BedrockPacketDefinition::getId).collect(Collectors.toUnmodifiableSet());
     }
 
     @Override

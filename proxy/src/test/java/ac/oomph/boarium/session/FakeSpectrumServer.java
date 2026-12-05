@@ -138,6 +138,16 @@ public final class FakeSpectrumServer {
         this.send(this.connection.get(10, TimeUnit.SECONDS), this.encode(packet), true);
     }
 
+    // Sends a packet encoded by Cloudburst without the decode flag, so the proxy decodes it only for a processor that asks for its type.
+    void sendUndecoded(BedrockPacket packet) throws Exception {
+        this.sendUndecoded(this.encode(packet));
+    }
+
+    // Sends these bytes of a packet, header and body, without the decode flag.
+    void sendUndecoded(byte[] packet) throws Exception {
+        this.send(this.connection.get(10, TimeUnit.SECONDS), packet, false);
+    }
+
     private byte[] encode(BedrockPacket packet) {
         BedrockCodecHelper helper = this.codec.createHelper();
         ByteBuf encoded = Unpooled.buffer();

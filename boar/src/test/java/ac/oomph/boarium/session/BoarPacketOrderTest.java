@@ -1644,7 +1644,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // boarium does not read a MotionPredictionHints from the server, so the test gives one for the boat to Boar's pipeline. The client answers the next batch.
+    // The server sends a MotionPredictionHints for the boat as bytes, which boarium decodes for Boar. The client answers the next batch.
     @Test
     void appliesTheMotionHintOfAnEntityThatKeepsAMovementHistory() throws Exception {
         Session session = this.spawn();
@@ -1659,7 +1659,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         hint.setMotion(Vector3f.ZERO);
         hint.setOnGround(true);
 
-        toClient(session, player, hint);
+        this.server.sendUndecoded(hint);
         this.server.send(new SetTimePacket());
         this.server.send(new Flush());
         this.answerLatencyAfter(SetTimePacket.class);

@@ -40,8 +40,12 @@ import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
+import ac.oomph.boarium.server.packet.SpectrumPackets;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -52,6 +56,7 @@ import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.nbt.NbtUtils;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
+import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
@@ -77,6 +82,9 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryAct
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventorySource;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
+import org.cloudburstmc.protocol.bedrock.data.skin.ImageData;
+import org.cloudburstmc.protocol.bedrock.data.skin.SerializedSkin;
+import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -92,8 +100,10 @@ import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
@@ -108,6 +118,7 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -699,6 +710,159 @@ class BoarSessionTest extends BoarSessionBase {
 
     private static int occurrences(String text, String part) {
         return text.split(Pattern.quote(part), -1).length - 1;
+    }
+
+    // The server sends a motion hint and player lists as bytes. boarium decodes the hint for Boar and encodes it again. It passes each player list as the server's bytes, also those the library would change or could not read.
+    @Test
+    @EveryCheckedVersion
+    void decodesTheMotionHintsAndPassesThePlayerListsAsTheServersBytes() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<byte[]> lists = this.takeFromTheClient(PlayerListPacket.class);
+        MotionPredictionHintsPacket hint = new MotionPredictionHintsPacket();
+        hint.setRuntimeEntityId(12345);
+        hint.setMotion(Vector3f.from(0.25, -0.5, 1.5));
+        hint.setOnGround(true);
+        this.server.sendUndecoded(hint);
+        this.server.send(new Flush());
+        assertArrayEquals(this.encoded(hint), this.encoded(this.client.await(MotionPredictionHintsPacket.class)));
+        assertTrue(RECORDER.sent.contains(MotionPredictionHintsPacket.class), RECORDER.sent.toString());
+
+        List<byte[]> variants = this.playerLists();
+        for (byte[] list : variants) {
+            this.server.sendUndecoded(list);
+        }
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.client.await(SetTimePacket.class);
+        assertEquals(variants.size(), lists.size());
+        for (int i = 0; i < variants.size(); i++) {
+            assertArrayEquals(variants.get(i), lists.get(i), "player list " + i);
+        }
+        assertTrue(this.client.session.get().isConnected());
+        assertFalse(RECORDER.sent.contains(PlayerListPacket.class), RECORDER.sent.toString());
+        assertEquals(Map.of(), onLoop(session, () -> Map.copyOf(player.listedPlayers)));
+        this.assertNothingFailed();
+    }
+
+    // An ordinary list that adds a player and one that removes it, then lists the library would change or could not read: a 64x64 cape, a 512x512 skin, 600 KiB of geometry, 3 bytes after the end, a build platform it does not know, and from protocol 2168 another value in the byte after an entry's action. Each is a packet's header and body.
+    private List<byte[]> playerLists() {
+        UUID other = new UUID(0, 1);
+        List<byte[]> lists = new ArrayList<>();
+        lists.add(this.withHeader(playerList(added(other, skin(64, 64, ImageData.EMPTY, 4096)))));
+        PlayerListPacket.Entry removed = new PlayerListPacket.Entry(other);
+        removed.setAction(PlayerListPacket.Action.REMOVE);
+        PlayerListPacket removal = playerList(removed);
+        removal.setAction(PlayerListPacket.Action.REMOVE);
+        lists.add(this.withHeader(removal));
+        lists.add(this.withHeader(playerList(added(other, skin(64, 64, ImageData.of(64, 64, new byte[ImageData.DOUBLE_SKIN_SIZE]), 4096)))));
+        lists.add(this.withHeader(playerList(added(other, skin(512, 512, ImageData.EMPTY, 4096)))));
+        lists.add(this.withHeader(playerList(added(other, skin(64, 64, ImageData.EMPTY, 600 * 1024)))));
+        byte[] ordinary = lists.getFirst();
+        byte[] trailing = Arrays.copyOf(ordinary, ordinary.length + 3);
+        trailing[ordinary.length] = 1;
+        trailing[ordinary.length + 1] = 2;
+        trailing[ordinary.length + 2] = 3;
+        lists.add(trailing);
+        byte[] platform = ordinary.clone();
+        // The build platform is a little-endian int right before the skin's ID, which starts with its length.
+        byte[] skinId = SKIN_ID.getBytes(StandardCharsets.UTF_8);
+        int at = -1;
+        for (int i = 0; i + 5 < platform.length && at < 0; i++) {
+            if (platform[i] == BuildPlatform.UWP.getId() && platform[i + 1] == 0 && platform[i + 2] == 0 && platform[i + 3] == 0 && platform[i + 4] == skinId.length && platform[i + 5] == skinId[0]) {
+                at = i;
+            }
+        }
+        assertTrue(at >= 0);
+        platform[at] = 99;
+        lists.add(platform);
+        if (this.codec().getProtocolVersion() >= 2168) {
+            // The header and the entry count take a byte each, then the entry's action, then the byte the library reads past.
+            byte[] afterAction = ordinary.clone();
+            afterAction[3] = 7;
+            lists.add(afterAction);
+        }
+        return lists;
+    }
+
+    private static final String SKIN_ID = "c18e65aa-7b21-4637-9b63-8ad63622ef01.Custom";
+
+    private static PlayerListPacket playerList(PlayerListPacket.Entry entry) {
+        PlayerListPacket list = new PlayerListPacket();
+        list.setAction(PlayerListPacket.Action.ADD);
+        list.getEntries().add(entry);
+        return list;
+    }
+
+    private static PlayerListPacket.Entry added(UUID uuid, SerializedSkin skin) {
+        PlayerListPacket.Entry entry = new PlayerListPacket.Entry(uuid);
+        entry.setAction(PlayerListPacket.Action.ADD);
+        entry.setEntityId(-50);
+        entry.setName("Other");
+        entry.setXuid("2535412345678901");
+        entry.setPlatformChatId("");
+        entry.setBuildPlatform(BuildPlatform.UWP);
+        entry.setSkin(skin);
+        entry.setTrustedSkin(true);
+        entry.setColor(new Color(0xFF445566, true));
+        return entry;
+    }
+
+    // A skin of this size, cape and length of geometry.
+    private static SerializedSkin skin(int width, int height, ImageData cape, int geometryLength) {
+        byte[] image = new byte[width * height * 4];
+        for (int i = 0; i < image.length; i++) {
+            image[i] = (byte) (i * 31 + 7);
+        }
+        StringBuilder geometry = new StringBuilder("{\"format_version\":\"1.12.0\",\"minecraft:geometry\":[{\"description\":{\"identifier\":\"geometry.custom\"},\"bones\":[");
+        while (geometry.length() < geometryLength - 6) {
+            geometry.append("{\"name\":\"b").append(geometry.length()).append("\"},");
+        }
+        geometry.append("{}]}]}");
+        return SerializedSkin.builder().skinId(SKIN_ID).playFabId("4a5b6c7d8e9f0a1b").geometryName("geometry.custom").skinResourcePatch("{\"geometry\":{\"default\":\"geometry.custom\"}}")
+                .skinData(ImageData.of(width, height, image)).capeData(cape).geometryData(geometry.toString()).geometryDataEngineVersion("1.21.90").primaryUser(true)
+                .capeId(cape.getImage().length == 0 ? "" : "cape-id").fullSkinId("c18e65aa-full").skinColor("#b37b62").color(new Color(0xFFB37B62, true)).build();
+    }
+
+    // This packet as the client's protocol writes it, without its header.
+    private byte[] encoded(BedrockPacket packet) {
+        ByteBuf out = Unpooled.buffer();
+        try {
+            this.codec().tryEncode(this.codec().createHelper(), out, packet);
+            return ByteBufUtil.getBytes(out);
+        } finally {
+            out.release();
+        }
+    }
+
+    // This packet's header and body, as the client's protocol writes them.
+    private byte[] withHeader(BedrockPacket packet) {
+        ByteBuf out = Unpooled.buffer();
+        try {
+            VarInts.writeUnsignedInt(out, this.codec().getPacketDefinition(packet.getClass()).getId());
+            this.codec().tryEncode(this.codec().createHelper(), out, packet);
+            return ByteBufUtil.getBytes(out);
+        } finally {
+            out.release();
+        }
+    }
+
+    // The bytes of each packet of this type the client gets from now on, header and body. The client does not decode them.
+    private List<byte[]> takeFromTheClient(Class<? extends BedrockPacket> type) throws Exception {
+        int id = this.codec().getPacketDefinition(type).getId();
+        List<byte[]> taken = new CopyOnWriteArrayList<>();
+        this.client.session.get().getPeer().getChannel().pipeline().addBefore(BedrockPacketCodec.NAME, "taken " + type.getSimpleName(), new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                if (msg instanceof ByteBuf packet && (VarInts.readUnsignedInt(packet.duplicate()) & SpectrumPackets.PACKET_ID_MASK) == id) {
+                    taken.add(ByteBufUtil.getBytes(packet));
+                    packet.release();
+                    return;
+                }
+                ctx.fireChannelRead(msg);
+            }
+        });
+        return taken;
     }
 
     @Test
