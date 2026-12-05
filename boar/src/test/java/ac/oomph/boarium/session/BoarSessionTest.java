@@ -1661,6 +1661,28 @@ class BoarSessionTest extends BoarSessionBase {
         }
     }
 
+    // A mob of the next server can have the unique ID of a listed player of the last server. Before protocol 2168 the proxy's own removal of the list at a transfer also clears it.
+    @Test
+    @EveryCheckedVersion
+    void forgetsTheListedPlayersOfTheLastServerAtATransfer() throws Exception {
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            this.server.send(playerList(added(new UUID(0, 1), skin(64, 64, ImageData.EMPTY, 4096))));
+            this.server.send(new Flush());
+            this.client.await(PlayerListPacket.class);
+            assertTrue(onLoop(session, () -> player.isPlayerEntity(-50)));
+
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            assertEquals(Map.of(), onLoop(session, () -> Map.copyOf(player.listedPlayers)));
+            assertFalse(onLoop(session, () -> player.isPlayerEntity(-50)));
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
     @Test
     void tracksAnotherPlayerAsAPlayer() throws Exception {
         Session session = this.spawn();

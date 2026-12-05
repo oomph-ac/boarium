@@ -114,7 +114,7 @@ final class BoarProcessor implements Processor {
         }
     }
 
-    // A server can be left mid-batch, with no Flush to come. Its entities, the player's ride and its items end with it.
+    // A server can be left mid-batch, with no Flush to come. Its entities, the player's ride, its items and its listed players end with it.
     @Override
     public void preTransfer(Session session, String origin, String target) {
         this.flush(session);
@@ -122,6 +122,7 @@ final class BoarProcessor implements Processor {
         if (player != null) {
             ((EntityTracker) player.getEntityAccessor()).clear();
             ((InventoryTracker) player.getInventoryAccessor()).clear();
+            player.listedPlayers.clear();
         }
     }
 
