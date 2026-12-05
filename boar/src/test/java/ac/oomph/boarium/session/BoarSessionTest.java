@@ -72,6 +72,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.PotionMixData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.RecipeUnlockingRequirement;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.CraftingRecipeData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.MultiRecipeData;
@@ -1981,6 +1982,52 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:shield", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getDefinition().getIdentifier()));
         assertEquals(62, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).getData().getCount()));
         this.assertNothingFailed();
+    }
+
+    // Three CraftingData packets that the client answers:
+    // one that clears the recipes, with the bucket recipe (network ID 2) and a potion mix;
+    // one that does not clear them, with the shield recipe (network ID 1), a shield recipe with network ID 2, a bucket recipe with network ID 0, and a potion mix of the same input and reagent as the first but another output;
+    // and, after the player crafted the bucket with the old recipe 2 with mitigations on and a shield with them off, one that clears the recipes, with the shield recipe only.
+    @Test
+    @EveryCheckedVersion
+    void addsTheRecipesOfACraftingDataThatDoesNotClearThem() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        PotionMixData mix = new PotionMixData(1, 0, 2, 0, 3, 0);
+        CraftingDataPacket first = this.craftingData(true, List.of(bucketOfAStone(2)));
+        first.getPotionMixData().add(mix);
+        this.sendCraftingData(first);
+        CraftingDataPacket more = this.craftingData(false, List.of(shieldOfAStone(1), shieldOfAStone(2), bucketOfAStone(0)));
+        more.getPotionMixData().add(new PotionMixData(1, 0, 2, 0, 4, 0));
+        this.sendCraftingData(more);
+        assertEquals(Map.of(1, "minecraft:shield", 2, "minecraft:bucket"), onLoop(session, () -> recipeResults(player)));
+        assertEquals(List.of(mix), onLoop(session, () -> List.copyOf(player.compensatedInventory.getPotionMixData())));
+
+        this.craft(-21, bucketOfAStone(2), 1);
+        assertEquals("minecraft:bucket", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getDefinition().getIdentifier()));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.craft(-23, shieldOfAStone(1), 2);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals("minecraft:shield", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getDefinition().getIdentifier()));
+
+        this.sendCraftingData(this.craftingData(true, List.of(shieldOfAStone(1))));
+        assertEquals(Map.of(1, "minecraft:shield"), onLoop(session, () -> recipeResults(player)));
+        assertEquals(List.of(mix), onLoop(session, () -> List.copyOf(player.compensatedInventory.getPotionMixData())));
+        this.assertNothingFailed();
+    }
+
+    // The item each recipe Boar holds makes, by network ID.
+    private static Map<Integer, String> recipeResults(BoarPlayer player) {
+        Map<Integer, String> results = new HashMap<>();
+        player.compensatedInventory.getCraftingData().forEach((netId, recipe) -> results.put(netId, ((CraftingRecipeData) recipe).getResults().getFirst().getDefinition().getIdentifier()));
+        return results;
     }
 
     // Gives the player 64 stone in slot 0 and opens its inventory, which the client answers.
