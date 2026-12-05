@@ -4,6 +4,7 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.check.impl.timer.Timer;
+import ac.boar.anticheat.compensated.cache.container.ContainerCache;
 import ac.boar.anticheat.compensated.cache.container.impl.TradeContainerCache;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
@@ -2179,22 +2180,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server spawns the pig, the trader of each trade. A trade of the player whose container is not a trade, which the client answers. Then a trade whose player ID is not the player's, which the client opens for its own player all the same.
+    // A trade of the player in container 2 whose container type is not a trade, which the client answers.
+    // Then a trade in container 3 whose player ID is not the player's, which the client opens for its own player all the same.
     @Test
-    void appliesATradeOfTheTradeContainerTypeWhateverItsPlayerId() throws Exception {
+    void appliesATradeWhateverItsContainerTypeAndPlayerId() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
-        this.server.send(new Flush());
-        this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
         this.answerTheBatchesSoFar();
-        this.server.send(trade(FakeSpectrumServer.UNIQUE_ID, ContainerType.CONTAINER));
-        this.server.send(new Flush());
-        this.answerTheBatchesSoFar();
-        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
-
-        this.server.send(trade(PIG_UNIQUE_ID, ContainerType.TRADE));
+        this.server.send(trade(2, FakeSpectrumServer.UNIQUE_ID, ContainerType.CONTAINER));
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(UpdateTradePacket.class);
         assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
@@ -2202,6 +2195,21 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.answer(packet);
         }
         awaitOnLoop(session, () -> player.compensatedInventory.openContainer instanceof TradeContainerCache);
+        // A trade's slots are 4 and 5, whatever the container type of the packet.
+        assertEquals(List.of((byte) 2, ContainerType.TRADE, false, true, true, false), onLoop(session, () -> {
+            ContainerCache trade = player.compensatedInventory.openContainer;
+            return List.of(trade.getId(), trade.getType(), trade.holdsSlot(3), trade.holdsSlot(4), trade.holdsSlot(5), trade.holdsSlot(6));
+        }));
+
+        this.server.send(trade(3, PIG_UNIQUE_ID, ContainerType.TRADE));
+        this.server.send(new Flush());
+        latency = this.latencyAfter(UpdateTradePacket.class);
+        assertEquals((byte) 2, onLoop(session, () -> player.compensatedInventory.openContainer.getId()));
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer.getId() == 3);
+        assertInstanceOf(TradeContainerCache.class, onLoop(session, () -> player.compensatedInventory.openContainer));
         this.assertNothingFailed();
     }
 
@@ -2404,9 +2412,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return data;
     }
 
-    private static UpdateTradePacket trade(long playerUniqueId, ContainerType type) {
+    private static UpdateTradePacket trade(int containerId, long playerUniqueId, ContainerType type) {
         UpdateTradePacket trade = new UpdateTradePacket();
-        trade.setContainerId(2);
+        trade.setContainerId(containerId);
         trade.setContainerType(type);
         trade.setTraderUniqueEntityId(PIG_UNIQUE_ID);
         trade.setPlayerUniqueEntityId(playerUniqueId);
