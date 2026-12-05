@@ -16,6 +16,7 @@ import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
 import ac.oomph.boarium.transport.TcpTransport;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -25,6 +26,7 @@ import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.BedrockPong;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
+import org.cloudburstmc.protocol.bedrock.codec.PacketSerializeException;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.data.ClientPlayMode;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
@@ -70,11 +72,14 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -463,13 +468,51 @@ abstract class BoarSessionBase {
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
     }
 
+    // Records each packet Boar sees, and fails the test in which Boar's work changed the bytes of a packet that it did not report as modified, since boarium would then pass on the bytes the packet came with.
     static final class Recorder implements BoarPacketHook {
         final BlockingQueue<Class<?>> received = new LinkedBlockingQueue<>();
         final BlockingQueue<Class<?>> sent = new LinkedBlockingQueue<>();
+        private final Map<BoarPacketContext, byte[]> before = new ConcurrentHashMap<>();
+
+        @Override
+        public boolean readsOnly() {
+            return true;
+        }
+
+        @Override
+        public void before(BoarPacketContext context, boolean fromClient) {
+            try {
+                this.before.put(context, encoded(context));
+            } catch (PacketSerializeException e) {
+                // Some tests give Boar packets that the library cannot encode, such as a TextPacket without its text.
+            }
+        }
 
         @Override
         public void after(BoarPacketContext context, boolean fromClient) {
             (fromClient ? this.received : this.sent).add(context.packet().getClass());
+            byte[] before = this.before.remove(context);
+            if (before == null) {
+                return;
+            }
+            // As a task after the packet, so that it also sees what the hooks after this one wrote.
+            context.postTasks().add(() -> {
+                if (!context.modified() && !Arrays.equals(before, encoded(context))) {
+                    throw new AssertionError(context.packet().getClass().getSimpleName() + " changed in Boar, which did not report it as modified: " + context.packet());
+                }
+            });
+        }
+
+        // The packet as boarium encodes it for this player's session.
+        private static byte[] encoded(BoarPacketContext context) {
+            Session session = TestBoar.session(context.player());
+            ByteBuf out = Unpooled.buffer();
+            try {
+                session.codec().tryEncode(session.client().session().getPeer().getCodecHelper(), out, context.packet());
+                return ByteBufUtil.getBytes(out);
+            } finally {
+                out.release();
+            }
         }
     }
 

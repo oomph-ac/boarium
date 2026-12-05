@@ -6,6 +6,7 @@ import ac.boar.anticheat.fault.FaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.session.Processor;
+import ac.oomph.boarium.session.Session;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +39,10 @@ public final class TestBoar {
     // Marks a server batch as begun for this player, as BoarProcessor does at each packet from the server. Call on the client's event loop.
     public static void openServerBatch(BoarPlayer player) {
         ((BoariumPlayerManager.AckTransport) player.getAckTransport()).serverBatchOpen = true;
+    }
+
+    public static Session session(BoarPlayer player) {
+        return ((BoariumPlayerManager.BoariumNetworkSession) player.getSession()).session();
     }
 
     // Whether the console's limit on Boar's flags still keeps a count for this player.

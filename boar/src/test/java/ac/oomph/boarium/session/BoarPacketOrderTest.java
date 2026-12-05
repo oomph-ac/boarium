@@ -353,6 +353,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         BoarPacketHook canceller = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && (context.packet() instanceof InventoryTransactionPacket || context.packet() instanceof MobEquipmentPacket)) {
                     context.cancel("cancelled by the test");
@@ -400,6 +405,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.addPig(session, 1.5F);
         BoarPacketHook canceller = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
                     context.cancel("cancelled by the test");
@@ -421,6 +431,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.addPig(session, 1.5F);
         List<Boolean> cancelledBefore = new CopyOnWriteArrayList<>();
         this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
@@ -723,6 +738,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         mitigationsOff(session, player);
         BoarPacketHook canceller = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof InventoryTransactionPacket) {
                     context.cancel("cancelled by the test");
@@ -835,6 +855,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<GameType> atInput = new CopyOnWriteArrayList<>();
         BoarPacketHook reader = new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof PlayerAuthInputPacket) {
@@ -1059,6 +1084,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.openInventory(session, player);
         BoarPacketHook canceller = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && (context.packet() instanceof ItemStackRequestPacket || context.packet() instanceof ContainerClosePacket || context.packet() instanceof InteractPacket)) {
                     context.cancel("cancelled by the test");
@@ -1111,6 +1141,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<String> seenAfter = new CopyOnWriteArrayList<>();
         this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 if (fromClient) {
@@ -1168,6 +1203,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Seen seen = this.seen(session, player);
         this.insert(new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient) {
                     seen.packets.add("hook before");
@@ -1223,6 +1263,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         StateSeen seen = this.stateSeen(session, player);
         this.insert(new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof ServerboundLoadingScreenPacket) {
                     context.cancel("cancelled by the test");
@@ -1248,6 +1293,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         StateSeen seen = this.stateSeen(session, player);
         this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof NetworkStackLatencyPacket) {
@@ -1385,6 +1435,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<Boolean> seenAfter = new CopyOnWriteArrayList<>();
         this.insert(new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof SetEntityMotionPacket) {
                     context.cancel("cancelled by the test");
@@ -1433,6 +1488,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
             return check;
         });
         this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof TextPacket) {
@@ -2351,6 +2411,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.insert(cancelsSlot(1));
         this.insert(new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof MobEquipmentPacket equipment) {
                     seenAfter.add(equipment.getHotbarSlot() + (context.cancelled() ? " cancelled" : ""));
@@ -2568,6 +2633,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
         this.insert(new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof TextPacket) {
                     context.cancel("cancelled by the test");
@@ -2583,6 +2653,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // Cancels each MobEquipment of this hotbar slot from the client, before Boar's work.
     private static BoarPacketHook cancelsSlot(int slot) {
         return new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == slot) {
@@ -2887,6 +2962,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         BoarPacketHook canceller = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof SetPlayerGameTypePacket) {
                     context.cancel("cancelled by the test");
@@ -2969,6 +3049,46 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
         assertEquals(0, this.client.await(MobEffectPacket.class).getTick());
         assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
+        this.assertNothingFailed();
+    }
+
+    // The server sends as bytes, not marked for decoding, a packet of each type whose route writes to it, except StartGame, which comes only at login. The client gets each with Boar's change.
+    @Test
+    void sendsTheClientBoarsChangesToTheServersPacketsThatCameAsBytes() throws Exception {
+        this.spawn();
+        MobEffectPacket jumpBoost = new MobEffectPacket();
+        jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        jumpBoost.setEvent(MobEffectPacket.Event.ADD);
+        jumpBoost.setEffectId(8);
+        jumpBoost.setAmplifier(1);
+        jumpBoost.setDuration(200);
+        jumpBoost.setTick(55);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        motion.setTick(55);
+        UpdateAttributesPacket speed = speedWithModifiers();
+        speed.setTick(55);
+        NetworkStackLatencyPacket boarsOwn = new NetworkStackLatencyPacket();
+        boarsOwn.setTimestamp(434343);
+        boarsOwn.setFromServer(false);
+        for (BedrockPacket packet : List.of(jumpBoost, motion, this.teleport(55), onFire(), speed, glideBoost(), boarsOwn)) {
+            this.server.sendUndecoded(packet);
+        }
+        this.server.send(new Flush());
+        assertEquals(0, this.client.await(MobEffectPacket.class).getTick());
+        assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
+        assertEquals(0, this.client.await(MovePlayerPacket.class).getTick());
+        assertEquals(0, this.client.await(SetEntityDataPacket.class).getTick());
+        UpdateAttributesPacket attributes = this.client.await(UpdateAttributesPacket.class);
+        assertEquals(0, attributes.getTick());
+        assertEquals(0.1F + 0.05F, attributes.getAttributes().getFirst().getDefaultValue());
+        assertEquals(Integer.MIN_VALUE, this.client.await(MovementEffectPacket.class).getTick());
+        NetworkStackLatencyPacket latency = this.client.await(NetworkStackLatencyPacket.class);
+        while (latency.getTimestamp() != 434343) {
+            latency = this.client.await(NetworkStackLatencyPacket.class);
+        }
+        assertTrue(latency.isFromServer());
         this.assertNothingFailed();
     }
 
@@ -3419,6 +3539,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // Cancels the client's MobEquipment of slot 3 and consumes the server's SetTime, after Boar's work.
     private static final class CancelsAfter implements BoarPacketHook {
         @Override
+        public boolean readsOnly() {
+            return true;
+        }
+
+        @Override
         public void after(BoarPacketContext context, boolean fromClient) {
             if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 3) {
                 context.cancel("cancelled by the test");
@@ -3431,6 +3556,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // Cancels the client's MobEquipment of slot 2 before Boar's work, and then throws.
     private static final class CancelsThenThrows implements BoarPacketHook {
         final RuntimeException thrown = new IllegalStateException("thrown by the test");
+
+        @Override
+        public boolean readsOnly() {
+            return true;
+        }
 
         @Override
         public void before(BoarPacketContext context, boolean fromClient) {

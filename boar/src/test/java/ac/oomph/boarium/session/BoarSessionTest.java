@@ -4,6 +4,7 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.ack.BoarAcknowledgmentRegistry;
 import ac.boar.anticheat.check.api.BaseCheck;
+import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.ItemUseTracker;
@@ -22,6 +23,7 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.violation.Violation;
 import ac.boar.anticheat.violation.ViolationListener;
+import ac.boar.api.anticheat.annotations.CheckInfo;
 import ac.boar.api.anticheat.model.Identifiable;
 import ac.boar.api.anticheat.model.MessageRecipient;
 import ac.boar.mappings.block.Blocks;
@@ -59,6 +61,7 @@ import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
+import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
@@ -84,14 +87,17 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTra
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
 import org.cloudburstmc.protocol.bedrock.data.skin.ImageData;
 import org.cloudburstmc.protocol.bedrock.data.skin.SerializedSkin;
+import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
@@ -106,6 +112,7 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
@@ -128,6 +135,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -408,6 +416,11 @@ class BoarSessionTest extends BoarSessionBase {
         RuntimeException thrown = new IllegalStateException("thrown by the test");
         BoarPacketHook hook = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof SetEntityMotionPacket) {
                     context.postTasks().add(() -> {
@@ -472,11 +485,21 @@ class BoarSessionTest extends BoarSessionBase {
         List<String> seen = new CopyOnWriteArrayList<>();
         BoarPacketHook first = new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 seen.add("first");
             }
         };
         BoarPacketHook second = new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void after(BoarPacketContext context, boolean fromClient) {
                 seen.add("second");
@@ -508,6 +531,11 @@ class BoarSessionTest extends BoarSessionBase {
         Session session = this.spawn();
         AtomicInteger ran = new AtomicInteger();
         BoarPacketHook hook = new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (!fromClient && context.packet() instanceof SetEntityMotionPacket motion && motion.getRuntimeEntityId() == 4242) {
@@ -712,7 +740,7 @@ class BoarSessionTest extends BoarSessionBase {
         return text.split(Pattern.quote(part), -1).length - 1;
     }
 
-    // The server sends a motion hint and player lists as bytes. boarium decodes the hint for Boar and encodes it again. It passes each player list as the server's bytes, also those the library would change or could not read.
+    // The server sends a motion hint and player lists as bytes. boarium decodes the hint for Boar, which does not change it, so the hint too passes as the server's bytes. It passes each player list as the server's bytes, also those the library would change or could not read.
     @Test
     @EveryCheckedVersion
     void decodesTheMotionHintsAndPassesThePlayerListsAsTheServersBytes() throws Exception {
@@ -863,6 +891,173 @@ class BoarSessionTest extends BoarSessionBase {
             }
         });
         return taken;
+    }
+
+    // Boar reads the motion hint and does not change it.
+    @Test
+    @EveryCheckedVersion
+    void passesTheClientTheServersBytesOfAPacketBoarDidNotChange() throws Exception {
+        this.spawn();
+        List<byte[]> hints = this.takeFromTheClient(MotionPredictionHintsPacket.class);
+        byte[] sent = withTrailingBytes(this.withHeader(hint()));
+        this.sendUndecodedAndAwait(sent);
+        assertTrue(RECORDER.sent.contains(MotionPredictionHintsPacket.class), RECORDER.sent.toString());
+        assertEquals(1, hints.size());
+        assertArrayEquals(sent, hints.getFirst());
+        this.assertNothingFailed();
+    }
+
+    // Boar reads the ContainerClose, the Interact and the end of a loading screen, and does not change them.
+    @Test
+    @EveryCheckedVersion
+    void passesTheServerTheClientsBytesOfAPacketBoarDidNotChange() throws Exception {
+        this.spawn();
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) 1);
+        close.setType(ContainerType.NONE);
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setMousePosition(Vector3f.ZERO);
+        ServerboundLoadingScreenPacket loaded = new ServerboundLoadingScreenPacket();
+        loaded.setType(ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
+        loaded.setLoadingScreenId(7);
+        Map<Integer, byte[]> sent = new HashMap<>();
+        for (BedrockPacket packet : List.of(close, leave, loaded)) {
+            int id = this.codec().getPacketDefinition(packet.getClass()).getId();
+            sent.put(id, withTrailingBytes(this.withHeader(packet)));
+            this.client.session.get().getPeer().sendPacket(BedrockPacketWrapper.create(id, 0, 0, null, Unpooled.wrappedBuffer(sent.get(id))));
+        }
+        Map<Integer, byte[]> received = new HashMap<>();
+        while (received.size() < sent.size()) {
+            for (byte[] packet : FakeSpectrumServer.poll(this.server.batches)) {
+                int id = VarInts.readUnsignedInt(Unpooled.wrappedBuffer(packet)) & SpectrumPackets.PACKET_ID_MASK;
+                if (sent.containsKey(id)) {
+                    received.putIfAbsent(id, packet);
+                }
+            }
+        }
+        for (Class<?> type : List.of(ContainerClosePacket.class, InteractPacket.class, ServerboundLoadingScreenPacket.class)) {
+            assertTrue(RECORDER.received.contains(type), RECORDER.received.toString());
+        }
+        for (int id : sent.keySet()) {
+            assertArrayEquals(sent.get(id), received.get(id), "packet " + id);
+        }
+        this.assertNothingFailed();
+    }
+
+    // The client gets the server's bytes of the hint while only a hook that says it only reads is added, and the library's encoding once a hook that may write is added too.
+    @Test
+    void encodesAgainAPacketThatAHookWhichMayWriteToItSaw() throws Exception {
+        this.spawn();
+        List<byte[]> hints = this.takeFromTheClient(MotionPredictionHintsPacket.class);
+        this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+        });
+        byte[] sent = withTrailingBytes(this.withHeader(hint()));
+        this.sendUndecodedAndAwait(sent);
+        this.insert(new BoarPacketHook() {
+        });
+        this.sendUndecodedAndAwait(sent);
+        assertEquals(2, hints.size());
+        assertArrayEquals(sent, hints.get(0));
+        assertArrayEquals(this.withHeader(hint()), hints.get(1));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void encodesAgainAPacketThatACheckWhichMayWriteToItSaw() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<byte[]> hints = this.takeFromTheClient(MotionPredictionHintsPacket.class);
+        onLoop(session, () -> player.getCheckHolder().put(MayWrite.class, new MayWrite(player)));
+        this.sendUndecodedAndAwait(withTrailingBytes(this.withHeader(hint())));
+        assertEquals(1, hints.size());
+        assertArrayEquals(this.withHeader(hint()), hints.getFirst());
+        this.assertNothingFailed();
+    }
+
+    // A hook that says it only reads, and still changes a packet whose route does not write to it.
+    @Test
+    void reportsAPacketThatChangedWithoutCountingAsModified() throws Exception {
+        this.spawn();
+        this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (context.packet() instanceof MotionPredictionHintsPacket hint) {
+                    hint.setMotion(Vector3f.ZERO);
+                }
+            }
+        });
+        this.sendUndecodedAndAwait(this.withHeader(hint()));
+        assertInstanceOf(AssertionError.class, this.expectFault("task after MotionPredictionHintsPacket to the client").cause());
+        this.assertNothingFailed();
+    }
+
+    // A hook added after the recorder that says it only reads changes a MobEquipment from the client after Boar's work.
+    @Test
+    void reportsAPacketThatAHookChangedAfterBoarWithoutCountingAsModified() throws Exception {
+        this.spawn();
+        this.insert(new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 3) {
+                    equipment.setHotbarSlot(6);
+                }
+            }
+        });
+        this.client.session.get().sendPacket(hold(3));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        assertInstanceOf(AssertionError.class, this.expectFault("task after MobEquipmentPacket from the client").cause());
+        this.assertNothingFailed();
+    }
+
+    private static MotionPredictionHintsPacket hint() {
+        MotionPredictionHintsPacket hint = new MotionPredictionHintsPacket();
+        hint.setRuntimeEntityId(12345);
+        hint.setMotion(Vector3f.from(0.25, -0.5, 1.5));
+        hint.setOnGround(true);
+        return hint;
+    }
+
+    // These bytes of a packet with 3 more after its end, which the library does not write back.
+    private static byte[] withTrailingBytes(byte[] packet) {
+        byte[] trailing = Arrays.copyOf(packet, packet.length + 3);
+        trailing[packet.length] = 1;
+        trailing[packet.length + 1] = 2;
+        trailing[packet.length + 2] = 3;
+        return trailing;
+    }
+
+    // Has the server send these bytes of a packet and then a SetTime, and waits until the client has the SetTime.
+    private void sendUndecodedAndAwait(byte[] packet) throws Exception {
+        this.server.sendUndecoded(packet);
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.client.await(SetTimePacket.class);
+    }
+
+    // A packet check from outside Boar, which does not say that it only reads packets.
+    @CheckInfo(name = "MayWrite")
+    private static final class MayWrite extends BaseCheck implements PacketCheck {
+        MayWrite(BoarPlayer player) {
+            super(player);
+        }
     }
 
     @Test
@@ -3080,6 +3275,11 @@ class BoarSessionTest extends BoarSessionBase {
     private static BoarPacketHook everyPacket(Consumer<BoarPacketContext> action) {
         return new BoarPacketHook() {
             @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 action.accept(context);
             }
@@ -3115,6 +3315,11 @@ class BoarSessionTest extends BoarSessionBase {
 
         Thrower(Class<? extends BedrockPacket> type) {
             this.type = type;
+        }
+
+        @Override
+        public boolean readsOnly() {
+            return true;
         }
 
         @Override

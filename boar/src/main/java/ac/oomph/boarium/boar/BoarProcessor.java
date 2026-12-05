@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 
 /**
  * Hands each player's packets to Boar, the way CubeCraft's Boar platform does on CubeTap.
- * Boar changes packets in place, so every packet it lets through is encoded again.
+ * Boar changes packets in place, so every packet it reports as modified is encoded again.
  */
 final class BoarProcessor implements Processor {
     // Routed in Boar, but not decoded here. A player list holds the skin of each player in it, so it is large, and a list the protocol library cannot decode would disconnect the player.
@@ -137,10 +137,11 @@ final class BoarProcessor implements Processor {
         if (context.packet() == null) {
             return;
         }
-        if (passes(player, context.packet(), received)) {
-            context.setModified();
-        } else {
+        BoarPacketContext boar = run(player, context.packet(), received);
+        if (boar.cancelled()) {
             context.cancel();
+        } else if (boar.modified()) {
+            context.setModified();
         }
     }
 
@@ -157,12 +158,17 @@ final class BoarProcessor implements Processor {
     }
 
     /**
-     * Shows a packet to Boar, as one the client sent when {@code received} is set, or one sent to the client otherwise, and runs the tasks Boar left for after it.
-     * A task that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
-     *
      * @return false when Boar cancelled the packet
      */
     static boolean passes(BoarPlayer player, BedrockPacket packet, boolean received) {
+        return !run(player, packet, received).cancelled();
+    }
+
+    /**
+     * Shows a packet to Boar, as one the client sent when {@code received} is set, or one sent to the client otherwise, and runs the tasks Boar left for after it.
+     * A task that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
+     */
+    private static BoarPacketContext run(BoarPlayer player, BedrockPacket packet, boolean received) {
         BoarPacketContext context = new BoarPacketContext(player, packet);
         if (received) {
             BoarPipeline.fromClient(context);
@@ -170,7 +176,7 @@ final class BoarProcessor implements Processor {
             BoarPipeline.fromServer(context);
         }
         if (context.cancelled()) {
-            return false;
+            return context;
         }
         for (Runnable task : context.postTasks()) {
             try {
@@ -179,6 +185,6 @@ final class BoarProcessor implements Processor {
                 player.fault("task after " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), e);
             }
         }
-        return true;
+        return context;
     }
 }
