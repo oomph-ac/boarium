@@ -56,6 +56,7 @@ import org.cloudburstmc.nbt.NbtMapBuilder;
 import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.nbt.NbtUtils;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
+import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
@@ -71,8 +72,21 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.RecipeUnlockingRequirement;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.CraftingRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.MultiRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.RecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.ShapedRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.ShapelessRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.SmithingTransformRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.SmithingTrimRecipeData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.descriptor.DefaultDescriptor;
+import org.cloudburstmc.protocol.bedrock.data.inventory.descriptor.ItemDescriptorWithCount;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequestSlotData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ConsumeAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftRecipeAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftResultsDeprecatedAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TakeAction;
@@ -95,6 +109,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
@@ -162,6 +177,9 @@ class BoarSessionTest extends BoarSessionBase {
     private static final SimpleItemDefinition BUNDLE = new SimpleItemDefinition("minecraft:bundle", 1950, false);
     private static final int BUNDLE_CONTAINER = 125;
     private static final int BUNDLE_ID = 1;
+    // The results of the recipes of the craft test, which are items of the fake server
+    private static final SimpleItemDefinition SHIELD = new SimpleItemDefinition("minecraft:shield", 387, false);
+    private static final SimpleItemDefinition BUCKET = new SimpleItemDefinition("minecraft:bucket", 392, false);
     private static final int FENCE_Z = 8;
     private static final int WALL_X = 5;
     // The client skips a block without this compound. Geyser 2.12 writes a block_id in it.
@@ -1907,9 +1925,9 @@ class BoarSessionTest extends BoarSessionBase {
         return packet;
     }
 
-    private static ItemStackRequestPacket request(int id, ItemStackRequestAction action) {
+    private static ItemStackRequestPacket request(int id, ItemStackRequestAction... actions) {
         ItemStackRequestPacket request = new ItemStackRequestPacket();
-        request.getRequests().add(new ItemStackRequest(id, new ItemStackRequestAction[]{action}, new String[0]));
+        request.getRequests().add(new ItemStackRequest(id, actions, new String[0]));
         return request;
     }
 
@@ -1932,6 +1950,108 @@ class BoarSessionTest extends BoarSessionBase {
     private static String inventoryState(BoarPlayer player) {
         return bundleNetIds(player) + " " + Arrays.stream(player.compensatedInventory.openContainer.getContents()).map(item -> item.getData().getCount()).toList()
                 + " " + player.compensatedInventory.inventoryContainer.get(2).getData();
+    }
+
+    // The server sends a shaped recipe that makes a shield of a stone, a shapeless one that makes a bucket of a stone, and a multi, a smithing transform and a smithing trim recipe,
+    // in the lists this version's encoder writes, and the client answers.
+    // With mitigations on and then off, the player puts a stone in its crafting grid and crafts one of them into its inventory, as the client asks for it.
+    @Test
+    @EveryCheckedVersion
+    void takesTheRecipesOfTheCraftingDataAndAcceptsACraft() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        ItemDescriptorWithCount stone = new ItemDescriptorWithCount(new DefaultDescriptor(STONE, 0), 1);
+        this.sendCraftingData(this.craftingData(true, List.of(shieldOfAStone(1), bucketOfAStone(2), MultiRecipeData.of(new UUID(0, 3), 3),
+                SmithingTransformRecipeData.of("transform", stone, stone, stone, ItemData.builder().definition(SHIELD).count(1).build(), "smithing_table", 4),
+                SmithingTrimRecipeData.of("trim", stone, stone, stone, "smithing_table", 5))));
+        assertEquals(Set.of(1, 2, 3, 4, 5), onLoop(session, () -> Set.copyOf(player.compensatedInventory.getCraftingData().keySet())));
+
+        this.craft(-21, bucketOfAStone(2), 1);
+        assertEquals("minecraft:bucket", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getDefinition().getIdentifier()));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.craft(-23, shieldOfAStone(1), 2);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals("minecraft:shield", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getDefinition().getIdentifier()));
+        assertEquals(62, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).getData().getCount()));
+        this.assertNothingFailed();
+    }
+
+    // Gives the player 64 stone in slot 0 and opens its inventory, which the client answers.
+    private void giveStoneAndOpenTheInventory(Session session, BoarPlayer player) throws Exception {
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) ContainerId.INVENTORY);
+        open.setType(ContainerType.INVENTORY);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ContainerOpenPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null);
+    }
+
+    // A shaped recipe with this network ID that makes a shield of a stone
+    private static ShapedRecipeData shieldOfAStone(int netId) {
+        return ShapedRecipeData.shaped("shield", 1, 1, List.of(new ItemDescriptorWithCount(new DefaultDescriptor(STONE, 0), 1)), List.of(ItemData.builder().definition(SHIELD).count(1).build()),
+                new UUID(0, netId), "crafting_table", 0, netId, false, RecipeUnlockingRequirement.INVALID);
+    }
+
+    // A shapeless recipe with this network ID that makes a bucket of a stone
+    private static ShapelessRecipeData bucketOfAStone(int netId) {
+        return ShapelessRecipeData.shapeless("bucket", List.of(new ItemDescriptorWithCount(new DefaultDescriptor(STONE, 0), 1)), List.of(ItemData.builder().definition(BUCKET).count(1).build()),
+                new UUID(0, netId), "crafting_table", 0, netId, RecipeUnlockingRequirement.INVALID);
+    }
+
+    // A CraftingData with these recipes, in the lists this version's encoder writes.
+    private CraftingDataPacket craftingData(boolean cleanRecipes, List<? extends RecipeData> recipes) {
+        CraftingDataPacket crafting = new CraftingDataPacket();
+        crafting.setCleanRecipes(cleanRecipes);
+        for (RecipeData recipe : recipes) {
+            if (this.codec().getProtocolVersion() < Bedrock_v2168.CODEC.getProtocolVersion()) {
+                crafting.getCraftingData().add(recipe);
+                continue;
+            }
+            switch (recipe) {
+                case ShapedRecipeData shaped -> crafting.getShapedData().add(shaped);
+                case ShapelessRecipeData shapeless -> crafting.getShapelessData().add(shapeless);
+                case MultiRecipeData multi -> crafting.getMultiData().add(multi);
+                case SmithingTransformRecipeData transform -> crafting.getSmithingTransformData().add(transform);
+                case SmithingTrimRecipeData trim -> crafting.getSmithingTrimData().add(trim);
+                default -> throw new IllegalArgumentException(recipe.toString());
+            }
+        }
+        return crafting;
+    }
+
+    // Sends this CraftingData in a batch that the client answers, and waits until Boar has the answer.
+    private void sendCraftingData(CraftingDataPacket crafting) throws Exception {
+        this.server.send(crafting);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(CraftingDataPacket.class);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answers.
+        }
+    }
+
+    // The client's requests to put a stone of inventory slot 0 in the 2x2 crafting grid and to craft this recipe of it into this inventory slot.
+    private void craft(int requestId, CraftingRecipeData recipe, int slot) throws Exception {
+        ItemStackRequestSlotData grid = new ItemStackRequestSlotData(ContainerSlotType.CRAFTING_INPUT, 28, requestId, new FullContainerName(ContainerSlotType.CRAFTING_INPUT, null));
+        ItemStackRequestSlotData output = new ItemStackRequestSlotData(ContainerSlotType.CREATED_OUTPUT, 50, requestId - 1, new FullContainerName(ContainerSlotType.CREATED_OUTPUT, null));
+        this.client.session.get().sendPacket(request(requestId, new PlaceAction(1, slotData(0, 1), new ItemStackRequestSlotData(ContainerSlotType.CRAFTING_INPUT, 28, 0, grid.getContainerName()))));
+        this.client.session.get().sendPacket(request(requestId - 1, new CraftRecipeAction(recipe.getNetId(), 1), new CraftResultsDeprecatedAction(recipe.getResults().toArray(ItemData[]::new), 1),
+                new ConsumeAction(1, grid), new PlaceAction(1, output, slotData(slot, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The requests.
+        }
     }
 
     @Test
