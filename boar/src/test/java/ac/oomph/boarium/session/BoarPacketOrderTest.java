@@ -187,28 +187,28 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     @Test
-    void ticksPlacementsAndFlyingButNotThePlayerForAnInputACheckCancelled() throws Exception {
+    void ticksNeitherThePlayerNorPlacementsNorFlyingForAnInputACheckCancelled() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         PlayerAuthInputPacket input = authInput();
         // Bad Packet A cancels it.
         input.setPosition(Vector3f.from(Float.NaN, 64, 0));
-        assertEquals(new InputRun(false, false, false, false, true, true, true), this.runKicked(session, player, input));
+        assertEquals(new InputRun(false, false, false, false, false, false, true), this.runKicked(session, player, input));
         this.assertNothingFailed();
     }
 
     @Test
-    void ticksPlacementsAndFlyingButNotThePlayerForAnInputWithANegativeTick() throws Exception {
+    void ticksNeitherThePlayerNorPlacementsNorFlyingForAnInputWithANegativeTick() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         PlayerAuthInputPacket input = authInput();
         input.setTick(-5);
-        assertEquals(new InputRun(false, false, false, false, true, true, true), this.runKicked(session, player, input));
+        assertEquals(new InputRun(false, false, false, false, false, false, true), this.runKicked(session, player, input));
         this.assertNothingFailed();
     }
 
     @Test
-    void ticksThePlayerPlacementsAndFlyingButSkipsTheRestForAnInputTimerRefuses() throws Exception {
+    void countsThePlayersTickButNotPlacementsOrFlyingForAnInputTimerRefuses() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         passTimersLimit(session, player);
@@ -216,9 +216,75 @@ class BoarPacketOrderTest extends BoarSessionBase {
         refused.setTick(4);
         InputRun[] run = new InputRun[1];
         List<String> violations = this.violationsWhile(player, () -> run[0] = this.run(session, player, refused));
-        assertEquals(new InputRun(false, true, false, false, true, true, true), run[0]);
+        assertEquals(new InputRun(false, true, false, false, false, false, true), run[0]);
         assertTimerRefusedOneInput(violations);
         this.assertNothingFailed();
+    }
+
+    // Bad Packet A cancels an input whose position is not a number also with mitigations off.
+    @Test
+    void ticksNeitherThePlayerNorPlacementsNorFlyingForAnInputACheckCancelledWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(Vector3f.from(Float.NaN, 64, 0));
+        assertEquals(new InputRun(false, false, false, false, false, false, true), this.run(session, player, input));
+        this.assertNothingFailed();
+    }
+
+    // The client sends 5 inputs faster than time allows, which Timer refuses, and then inputs Timer lets through. Boar forgets the placement, which has 2 ticks left, at the second input it lets through.
+    @Test
+    void countsThePlacementTimersOnlyForInputsTimerLetsThrough() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i placed = onLoop(session, () -> placementWithTicksLeft(player, 2));
+        passTimersLimit(session, player);
+        List<Long> passed = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> passed.addAll(this.sendInputsAndMarker(1, 5)));
+        assertEquals(List.of(), passed);
+        assertEquals(5, violations.size(), violations.toString());
+        assertTrue(violations.stream().allMatch(violation -> violation.startsWith("Timer balance=")), violations.toString());
+        assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+
+        // Timer lets every input through in the first 200 inputs after a loading screen.
+        onLoop(session, () -> {
+            player.sinceLoadingScreen = 0;
+            return null;
+        });
+        assertEquals(List.of(6L), this.sendInputsAndMarker(6, 6));
+        assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        assertEquals(List.of(7L), this.sendInputsAndMarker(7, 7));
+        assertFalse(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        this.assertNothingFailed();
+    }
+
+    // As above with mitigations off: Timer flags the 2 inputs that come faster than time allows but refuses neither, so each counts the placement timers down.
+    @Test
+    void countsThePlacementTimersForInputsTimerFlagsWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i placed = onLoop(session, () -> placementWithTicksLeft(player, 2));
+        passTimersLimit(session, player);
+        mitigationsOff(session, player);
+        List<Long> passed = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> passed.addAll(this.sendInputsAndMarker(1, 2)));
+        assertEquals(List.of(1L, 2L), passed);
+        assertEquals(2, violations.size(), violations.toString());
+        assertTrue(violations.stream().allMatch(violation -> violation.startsWith("Timer balance=")), violations.toString());
+        assertFalse(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        this.assertNothingFailed();
+    }
+
+    // Sends inputs with these ticks at once, then the marker, and returns the ticks of the inputs the server got before the marker.
+    private List<Long> sendInputsAndMarker(long first, long last) throws Exception {
+        for (long tick = first; tick <= last; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setTick(tick);
+            this.client.session.get().sendPacket(input);
+        }
+        this.client.session.get().sendPacket(MARKER);
+        return this.toServerUntil(MobEquipmentPacket.class).stream().filter(PlayerAuthInputPacket.class::isInstance).map(packet -> ((PlayerAuthInputPacket) packet).getTick()).toList();
     }
 
     @Test
@@ -2906,18 +2972,18 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // What one input ran in Boar: whether the server got it, whether Boar counted the player's tick and the accepted input, whether the post-prediction step ran, which counts the glide boost down, and whether the last step ran, which counts the block placement timers down, moves the flying state on and clears the riptide, spin attack and inventory action flags.
+    // What one input ran in Boar: whether the server got it, whether Boar counted the player's tick and the accepted input, whether the post-prediction step ran, which counts the glide boost down, whether the block placement timers counted down and the flying state moved on, and whether the riptide, spin attack and inventory action flags were cleared.
     private record InputRun(boolean toServer, boolean playerTicked, boolean accepted, boolean postPrediction, boolean placementsTicked, boolean flyingTicked, boolean flagsCleared) {
     }
 
-    // Puts Timer's balance past its limit, which Timer keeps private, so that it refuses the next input however long that input takes to come.
+    // Puts Timer's balance a second past its limit, which Timer keeps private, so that it refuses the next input however long that input takes to come, and the inputs after it that come within about a second.
     private static void passTimersLimit(Session session, BoarPlayer player) throws Exception {
         onLoop(session, () -> {
             // Timer skips the first 200 inputs after a loading screen.
             player.sinceLoadingScreen = 1000;
             Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
             setLong(timer, "lastNS", System.nanoTime());
-            setLong(timer, "balance", TimeUnit.MILLISECONDS.toNanos(200));
+            setLong(timer, "balance", TimeUnit.SECONDS.toNanos(1));
             return null;
         });
     }
@@ -2953,7 +3019,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.dirtyRiptide = true;
             player.thisTickSpinAttack = true;
             player.doingInventoryAction = true;
-            return placementAtItsLastTick(player);
+            return placementWithTicksLeft(player, 1);
         });
         this.client.session.get().sendPacket(input);
         List<BedrockPacket> toServer;
@@ -2978,8 +3044,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 !player.blockPlacements.isUnansweredPlacement(placed), player.getFlagTracker().isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
     }
 
-    // A placement the server never answers, one tick before Boar forgets it. Boar's lifetime of a placement is measured with another placement first.
-    private static Vector3i placementAtItsLastTick(BoarPlayer player) {
+    // A placement the server never answers, this many ticks before Boar forgets it. Boar's lifetime of a placement is measured with another placement first.
+    private static Vector3i placementWithTicksLeft(BoarPlayer player, int ticksLeft) {
         Vector3i measured = Vector3i.from(0, 300, 0);
         Vector3i placed = Vector3i.from(1, 300, 0);
         player.blockPlacements.onClientPlace(measured, measured.down(), Direction.UP, 0);
@@ -2989,7 +3055,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             lifetime++;
         }
         player.blockPlacements.onClientPlace(placed, placed.down(), Direction.UP, 0);
-        for (int tick = 1; tick < lifetime; tick++) {
+        for (int tick = ticksLeft; tick < lifetime; tick++) {
             player.blockPlacements.tick();
         }
         return placed;
