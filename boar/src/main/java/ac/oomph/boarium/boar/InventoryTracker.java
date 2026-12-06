@@ -62,7 +62,7 @@ final class InventoryTracker implements InventoryAccessor {
     // The packet skips Boar, which sees the server's own packet for this item.
     @Override
     public void updateSlot(int slot) {
-        ItemData boarItem = this.player.compensatedInventory.inventoryContainer.get(slot).getData();
+        ItemData boarItem = this.player.compensatedInventory.inventoryContainer.getBacking(slot).getData();
         ItemData serverItem = this.serverItems[slot];
         // Once Boar has the server's stack, its copy also counts what the client has done with it since, such as the blocks placed. A server can change an item's damage or NBT and keep its net ID, so those must match too.
         if (serverItem != null && serverItem.getNetId() == boarItem.getNetId() && serverItem.equals(boarItem, false, true, true)) {

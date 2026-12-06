@@ -92,7 +92,9 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemSt
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ConsumeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftRecipeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftResultsDeprecatedAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.DropAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.MineBlockAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TakeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
@@ -170,6 +172,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -2181,7 +2184,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server opens a trade, whose two slots are 4 and 5, and the client answers. Then the server sets slots 0 to 7 of that container to stone, and the client answers.
+    // The server opens a trade, whose two ingredients the client keeps in slots 4 and 5 of its UI container, and the client answers. Then the server sets slots 0 to 7 of the trade to stone, and the client answers.
     @Test
     void setsOnlyTheSlotsATradeContainerHolds() throws Exception {
         Session session = this.spawn();
@@ -2209,8 +2212,70 @@ class BoarSessionTest extends BoarSessionBase {
         }
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.openContainer.get(5).isEmpty());
-        assertEquals(List.of(5, 6), onLoop(session, () -> Arrays.stream(player.compensatedInventory.openContainer.getContents()).map(item -> item.getData().getNetId()).toList()));
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(5).isEmpty());
+        assertEquals(List.of(0, 1, 2, 0), onLoop(session, () -> IntStream.range(3, 7).mapToObj(slot -> player.compensatedInventory.playerUIContainer.get(slot).getData().getNetId()).toList()));
+        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer.getContents()));
+        this.assertNothingFailed();
+    }
+
+    // The server opens a trade and sets its first ingredient, slot 0 of the trade, to 10 stone and slot 5 of the UI container, the second ingredient, to 3 stone, and the client answers.
+    // With mitigations off, the client takes the 10 stone into inventory slot 2 and the 3 stone into slot 3. Then the server rejects both requests and sends the trade's contents twice, and the client answers:
+    // first its three items, 1 and 2 stone and the result, and then only two items, 5 and 6 stone, which the client does not take.
+    @Test
+    void keepsTheIngredientsOfATradeInTheUIContainer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        UpdateTradePacket trade = new UpdateTradePacket();
+        trade.setContainerId(2);
+        trade.setContainerType(ContainerType.TRADE);
+        trade.setTraderUniqueEntityId(-30);
+        trade.setPlayerUniqueEntityId(FakeSpectrumServer.UNIQUE_ID);
+        trade.setDisplayName("");
+        trade.setOffers(NbtMap.EMPTY);
+        this.server.send(trade);
+        this.server.send(slot(2, 0, stones(10, 300), ItemData.AIR));
+        this.server.send(slot(ContainerId.UI, 5, stones(3, 301), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(5).isEmpty());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-11, new TakeAction(10, tradeSlot(4, 300), slotData(2, 0))));
+            this.client.session.get().sendPacket(request(-13, new TakeAction(3, new ItemStackRequestSlotData(ContainerSlotType.TRADE2_INGREDIENT_2, 5, 301,
+                    new FullContainerName(ContainerSlotType.TRADE2_INGREDIENT_2, null)), slotData(3, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The requests.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(10, 3), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(2).count(), player.compensatedInventory.inventoryContainer.get(3).count())));
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -11, List.of()));
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -13, List.of()));
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(2);
+        content.setContents(List.of(stones(1, 400), stones(2, 401), stones(1, 402)));
+        InventoryContentPacket partial = new InventoryContentPacket();
+        partial.setContainerId(2);
+        partial.setContents(List.of(stones(5, 500), stones(6, 501)));
+        this.server.send(rejected);
+        this.server.send(content);
+        this.server.send(partial);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answers.
+        }
+        assertEquals(List.of(400, 401), onLoop(session, () -> IntStream.range(4, 6).mapToObj(slot -> player.compensatedInventory.playerUIContainer.get(slot).getData().getNetId()).toList()));
         this.assertNothingFailed();
     }
 
@@ -2283,10 +2348,10 @@ class BoarSessionTest extends BoarSessionBase {
         trade.setDisplayName("");
         trade.setOffers(NbtMap.EMPTY);
         this.server.send(trade);
-        this.server.send(slot(2, 4, stones(10, 300), ItemData.AIR));
+        this.server.send(slot(2, 0, stones(10, 300), ItemData.AIR));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && !player.compensatedInventory.openContainer.get(4).isEmpty());
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && !player.compensatedInventory.playerUIContainer.get(4).isEmpty());
         String before = onLoop(session, () -> inventoryState(player));
 
         this.client.session.get().sendPacket(request(-11, new TakeAction(1, bundleSlot(63, 263), tradeSlot(0, 0))));
@@ -2385,6 +2450,94 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has its inventory open, a bundle in slot 1 and 64 stone in slot 2. The client puts 1 stone into bundle slot 0, and the server rejects the request, which the client answers.
+    @Test
+    void takesBackTheItemsARejectedRequestPutInABundle() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.openTheInventoryWithABundle(session, player);
+        this.server.send(slot(ContainerId.INVENTORY, 2, stones(64, 300), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty());
+
+        this.client.session.get().sendPacket(request(-11, new PlaceAction(1, slotData(2, 300), bundleSlot(0, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        assertEquals(List.of(1, 1, 63), onLoop(session, () -> bundleCounts(player)));
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -11, List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(0, 0, 64), onLoop(session, () -> bundleCounts(player)));
+        this.assertNothingFailed();
+    }
+
+    // The player has its inventory open, 64 stone in slot 0 and a bundle in slot 1 with 5 stone in its slot 0. The client takes the 5 stone into inventory slot 2,
+    // and the server accepts the request, naming the bundle by its dynamic container ID and slot 2 with stack network ID 12, and the client answers.
+    @Test
+    void takesTheResponseForABundleSlotToTheBundle() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        this.openTheInventoryWithABundle(session, player);
+        this.server.send(slot(BUNDLE_CONTAINER, 0, stones(5, 200), bundle()));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].isEmpty());
+
+        this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -11, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.DYNAMIC_CONTAINER, List.of(new ItemStackResponseSlot(0, 0, 0, 0, "", 0, "")),
+                        new FullContainerName(ContainerSlotType.DYNAMIC_CONTAINER, BUNDLE_ID)),
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(new ItemStackResponseSlot(2, 2, 5, 12, "", 0, "")),
+                        new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)))));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+
+        assertEquals(List.of(0, 0, 5), onLoop(session, () -> bundleCounts(player)));
+        assertEquals(List.of(64, 12), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.inventoryContainer.get(2).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    // The player has its inventory open, a bundle in slot 1 with 5 stone in its slot 0, and 3 stone in slot 2. The client takes the 5 stone into slot 2.
+    @Test
+    void addsTheItemsOfABundleTakeToTheDestination() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.openTheInventoryWithABundle(session, player);
+        this.server.send(slot(BUNDLE_CONTAINER, 0, stones(5, 200), bundle()));
+        this.server.send(slot(ContainerId.INVENTORY, 2, stones(3, 300), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty() && !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].isEmpty());
+
+        this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 300))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        assertEquals(List.of(0, 0, 8), onLoop(session, () -> bundleCounts(player)));
+        this.assertNothingFailed();
+    }
+
     // Opens the player's inventory with the bundle in slot 1, which the client answers.
     private void openTheInventoryWithABundle(Session session, BoarPlayer player) throws Exception {
         ContainerOpenPacket open = new ContainerOpenPacket();
@@ -2446,9 +2599,9 @@ class BoarSessionTest extends BoarSessionBase {
         return Arrays.stream(player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()).filter(item -> !item.isEmpty()).map(item -> item.getData().getNetId()).toList();
     }
 
-    // The bundle, the trade and inventory slot 2.
+    // The bundle, the trade's slots of the UI container and inventory slot 2.
     private static String inventoryState(BoarPlayer player) {
-        return bundleNetIds(player) + " " + Arrays.stream(player.compensatedInventory.openContainer.getContents()).map(item -> item.getData().getCount()).toList()
+        return bundleNetIds(player) + " " + IntStream.range(4, 6).mapToObj(slot -> player.compensatedInventory.playerUIContainer.get(slot).getData().getCount()).toList()
                 + " " + player.compensatedInventory.inventoryContainer.get(2).getData();
     }
 
@@ -2532,6 +2685,11 @@ class BoarSessionTest extends BoarSessionBase {
     // Gives the player 64 stone in slot 0 and opens its inventory, which the client answers.
     private void giveStoneAndOpenTheInventory(Session session, BoarPlayer player) throws Exception {
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        this.openTheInventory(session, player);
+    }
+
+    // Opens the player's inventory, which the client answers.
+    private void openTheInventory(Session session, BoarPlayer player) throws Exception {
         ContainerOpenPacket open = new ContainerOpenPacket();
         open.setId((byte) ContainerId.INVENTORY);
         open.setType(ContainerType.INVENTORY);
@@ -2598,6 +2756,471 @@ class BoarSessionTest extends BoarSessionBase {
         while (!(this.server.await() instanceof MobEquipmentPacket)) {
             // The requests.
         }
+    }
+
+    // The player has its inventory open and the bucket recipe, and the server puts a stone in slot 28 of the UI container, the first slot of the 2x2 crafting grid, and the client answers.
+    // With mitigations off, the client crafts a bucket of that stone into inventory slot 1.
+    @Test
+    void craftsWithTheItemTheServerPutsInTheCraftingGrid() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2))));
+        this.server.send(slot(ContainerId.UI, 28, stones(1, 5), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(28).isEmpty());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            ItemStackRequestSlotData grid = new ItemStackRequestSlotData(ContainerSlotType.CRAFTING_INPUT, 28, 5, new FullContainerName(ContainerSlotType.CRAFTING_INPUT, null));
+            ItemStackRequestSlotData output = new ItemStackRequestSlotData(ContainerSlotType.CREATED_OUTPUT, 50, -21, new FullContainerName(ContainerSlotType.CREATED_OUTPUT, null));
+            this.client.session.get().sendPacket(request(-21, new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(bucketOfAStone(2).getResults().toArray(ItemData[]::new), 1),
+                    new ConsumeAction(1, grid), new PlaceAction(1, output, slotData(1, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals("minecraft:bucket", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getDefinition().getIdentifier()));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.playerUIContainer.get(28).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // The player has its inventory open, and the server puts 5 stone on its cursor, slot 0 of the UI container, and a stone in slot 51, the smithing table's input, and the client answers.
+    // With mitigations off, the client drops 2 of the cursor's stone and places the other 3 in inventory slot 3.
+    @Test
+    void movesTheItemTheServerPutsOnTheCursor() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.server.send(slot(ContainerId.UI, 0, stones(5, 7), ItemData.AIR));
+        this.server.send(slot(ContainerId.UI, 51, stones(1, 8), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(0).isEmpty());
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answers.
+        }
+        assertEquals(8, onLoop(session, () -> player.compensatedInventory.playerUIContainer.get(51).getData().getNetId()));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            ItemStackRequestSlotData cursor = new ItemStackRequestSlotData(ContainerSlotType.CURSOR, 0, 7, new FullContainerName(ContainerSlotType.CURSOR, null));
+            this.client.session.get().sendPacket(request(-11, new DropAction(2, cursor, false)));
+            this.client.session.get().sendPacket(request(-13, new PlaceAction(3, cursor, slotData(3, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The requests.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(0, 3), onLoop(session, () -> List.of(player.compensatedInventory.playerUIContainer.get(0).count(), player.compensatedInventory.inventoryContainer.get(3).count())));
+        this.assertNothingFailed();
+    }
+
+    // The server sends six armor items and the offhand, a shield, and the client answers: the client keeps five armor slots, and its offhand is slot 1 of its hand container.
+    // With its inventory open and mitigations off, the client moves the shield from its offhand to inventory slot 3.
+    @Test
+    void keepsTheArmorAndTheOffhandInContainersOfTheClientsSizes() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(IntStream.range(0, 6).mapToObj(slot -> stones(1, 100 + slot)).toList());
+        InventoryContentPacket offhand = new InventoryContentPacket();
+        offhand.setContainerId(ContainerId.OFFHAND);
+        offhand.setContents(List.of(ItemData.builder().definition(SHIELD).count(1).usingNetId(true).netId(9).build()));
+        this.server.send(armor);
+        this.server.send(offhand);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.handContainer.get(CompensatedInventory.OFFHAND_SLOT).isEmpty());
+        assertEquals(List.of(100, 101, 102, 103, 104), onLoop(session, () -> Arrays.stream(player.compensatedInventory.armorContainer.getContents()).map(item -> item.getData().getNetId()).toList()));
+        assertEquals(2, onLoop(session, () -> player.compensatedInventory.handContainer.getContents().length));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            ItemStackRequestSlotData offhandSlot = new ItemStackRequestSlotData(ContainerSlotType.OFFHAND, 1, 9, new FullContainerName(ContainerSlotType.OFFHAND, null));
+            this.client.session.get().sendPacket(request(-11, new PlaceAction(1, offhandSlot, slotData(3, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of("minecraft:shield", "minecraft:air"), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(3).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.handContainer.get(CompensatedInventory.OFFHAND_SLOT).getData().getDefinition().getIdentifier())));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and its inventory open. The client moves the stack to slot 1, and the server accepts the request but leaves 10 stone in slot 0, with stack network ID 9,
+    // and puts 54 in slot 1, with stack network ID 8, and the client answers.
+    @Test
+    void takesTheCountsAndStackNetworkIdsOfAnAcceptedRequest() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(64, slotData(0, 1), slotData(1, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+
+        ItemStackResponseContainer changes = new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(
+                new ItemStackResponseSlot(0, 0, 10, 9, "", 0, ""),
+                new ItemStackResponseSlot(1, 1, 54, 8, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null));
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(changes)));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+
+        assertEquals(List.of("minecraft:stone 10 9", "minecraft:stone 54 8"), onLoop(session, () -> IntStream.range(0, 2).mapToObj(slot -> {
+            ItemData item = player.compensatedInventory.inventoryContainer.get(slot).getData();
+            return item.getDefinition().getIdentifier() + " " + item.getCount() + " " + item.getNetId();
+        }).toList()));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 1 and stands on a stone floor with its inventory open. The client moves the stack to slot 0, which it holds, and before the server answers
+    // it places a stone from slot 0. Then the server rejects the request, and the client answers. The client's own inventory, which a placement reads, never had the stack in slot 0.
+    @Test
+    void placesNothingFromAStackARequestOnlyPredicted() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 1, stones(64, 1));
+        Vector3i feet = this.standOnAStoneFloor(session);
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(64, slotData(1, 1), slotData(0, 0))));
+        this.client.session.get().sendPacket(place(feet.add(2, -1, 0), eyes(feet), stones(64, 1)));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request and the placement.
+        }
+        assertEquals(List.of(64, 0), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.inventoryContainer.getBacking(0).count())));
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -3, List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(0, 64), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.inventoryContainer.get(1).count())));
+        this.assertNothingFailed();
+    }
+
+    // With its inventory open and mitigations off, the client names slots it never names in requests: slot 7 of the anvil input, slot 0 of the offhand, slot 4 of the armor,
+    // slot 32 of the crafting input, which is in the 3x3 grid that only a workbench has, and the created output in a request that makes no item, alone and after a block mined.
+    @Test
+    void failsARequestForASlotTheClientNeverNames() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-11, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.ANVIL_INPUT, 7))));
+            this.client.session.get().sendPacket(request(-13, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.OFFHAND, 0))));
+            this.client.session.get().sendPacket(request(-15, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.ARMOR, 4))));
+            this.client.session.get().sendPacket(request(-17, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.CRAFTING_INPUT, 32))));
+            this.client.session.get().sendPacket(request(-19, new PlaceAction(1, containerSlot(ContainerSlotType.CREATED_OUTPUT, 50), slotData(2, 0))));
+            this.client.session.get().sendPacket(request(-21, new MineBlockAction(0, 0, 0), new TakeAction(64, containerSlot(ContainerSlotType.CREATED_OUTPUT, 50), slotData(2, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The requests.
+            }
+            return null;
+        });
+        assertEquals(6, violations.size(), violations.toString());
+        assertTrue(violations.stream().allMatch(violation -> violation.contains("the client never names")), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0, and the server opens a workbench with the UI container's ID, as CubeTap does, and sets slot 33 of the UI container to a stone, and the client answers.
+    // With mitigations off, the client places a stone into slot 32 of the crafting input, the first slot of the 3x3 grid.
+    @Test
+    void keepsTheWorkbenchOfAScreenOpenedWithTheUIContainersId() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) ContainerId.UI);
+        open.setType(ContainerType.WORKBENCH);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(slot(ContainerId.UI, 33, stones(1, 9), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(33).isEmpty());
+        assertEquals(ContainerType.WORKBENCH, onLoop(session, () -> player.compensatedInventory.openContainer.getType()));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-11, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.CRAFTING_INPUT, 32))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(1, 1), onLoop(session, () -> List.of(player.compensatedInventory.playerUIContainer.get(32).count(), player.compensatedInventory.playerUIContainer.get(33).count())));
+        this.assertNothingFailed();
+    }
+
+    // The server opens an anvil in container 1 and then a chest in container 1, and sends the chest's contents, and the client answers.
+    @Test
+    void opensANewContainerForEachOpenOfAnId() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        for (ContainerType type : List.of(ContainerType.ANVIL, ContainerType.CONTAINER)) {
+            ContainerOpenPacket open = new ContainerOpenPacket();
+            open.setId((byte) 1);
+            open.setType(type);
+            open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+            open.setUniqueEntityId(-1);
+            this.server.send(open);
+        }
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(1);
+        content.setContents(List.of(stones(5, 7)));
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answers.
+        }
+
+        assertEquals(List.of("CONTAINER", "7", "true"), onLoop(session, () -> List.of(player.compensatedInventory.openContainer.getType().name(),
+                String.valueOf(player.compensatedInventory.openContainer.get(0).getData().getNetId()), String.valueOf(player.compensatedInventory.playerUIContainer.get(1).isEmpty()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 1 and its inventory open. The client places 10 of them from slot 1 of its hotbar into slot 1 of its inventory, the same slot.
+    @Test
+    void movesNothingInAMoveIntoTheSameSlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 1, stones(64, 1));
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(10, containerSlot(ContainerSlotType.HOTBAR, 1), containerSlot(ContainerSlotType.INVENTORY, 1))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).count()));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slots 0 and 3 and its inventory open. The client moves 1 stone from slot 0 to slot 2, and then 64 times 1 stone from slot 3 to slot 4,
+    // and the server answers none of these requests. Boar keeps the predictions of the last 64 requests.
+    @Test
+    void dropsThePredictionsOfTheOldestOfMoreThan64Requests() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.server.send(slot(ContainerId.INVENTORY, 3, stones(64, 2), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(3).isEmpty());
+
+        this.client.session.get().sendPacket(request(-1, new PlaceAction(1, slotData(0, 1), slotData(2, 0))));
+        for (int i = 0; i < 64; i++) {
+            this.client.session.get().sendPacket(request(-3 - 2 * i, new PlaceAction(1, slotData(3, 2), slotData(4, 0))));
+        }
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The requests.
+        }
+        assertEquals(List.of(64, 64, 0, 0, 64), onLoop(session, () -> List.of(player.compensatedInventory.pendingRequests.size(), player.compensatedInventory.inventoryContainer.get(0).count(),
+                player.compensatedInventory.inventoryContainer.get(2).count(), player.compensatedInventory.inventoryContainer.get(3).count(), player.compensatedInventory.inventoryContainer.get(4).count())));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and its inventory open. The client moves the stack to slot 1, and the server accepts the request naming only slot 1, and the client answers.
+    // The client drops its prediction for slot 0, which the response does not name.
+    @Test
+    void dropsThePredictionOfASlotTheResponseDoesNotName() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(64, slotData(0, 1), slotData(1, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+
+        this.respond(-3, new ItemStackResponseSlot(1, 1, 64, 3, "", 0, ""));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(64, 64, 3), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.inventoryContainer.get(1).count(),
+                player.compensatedInventory.inventoryContainer.get(1).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and its inventory open. The client moves the stack to slot 1 and then to slot 2, and the server accepts both requests in order, and the client answers each.
+    // Once the first is accepted, the server's slot 1 holds the stack, under the second request's prediction.
+    @Test
+    void takesTheFirstOfTwoRequestsOnASlotUnderTheSecondsPrediction() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(64, slotData(0, 1), slotData(1, 0))));
+        this.client.session.get().sendPacket(request(-5, new PlaceAction(64, slotData(1, 0), slotData(2, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The requests.
+        }
+
+        this.respond(-3, new ItemStackResponseSlot(0, 0, 0, 0, "", 0, ""), new ItemStackResponseSlot(1, 1, 64, 5, "", 0, ""));
+        awaitOnLoop(session, () -> !player.compensatedInventory.pendingRequests.containsKey(-3));
+        assertEquals(List.of(0, 64, 5), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(1).count(), player.compensatedInventory.inventoryContainer.getBacking(1).count(),
+                player.compensatedInventory.inventoryContainer.getBacking(1).getData().getNetId())));
+
+        this.respond(-5, new ItemStackResponseSlot(1, 1, 0, 0, "", 0, ""), new ItemStackResponseSlot(2, 2, 64, 6, "", 0, ""));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(0, 0, 64, 6), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.inventoryContainer.get(1).count(),
+                player.compensatedInventory.inventoryContainer.get(2).count(), player.compensatedInventory.inventoryContainer.get(2).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and a workbench open. The client places a stone into slot 32 of the crafting input, the first slot of the 3x3 grid, and closes the workbench,
+    // and then the server accepts the request, and the client answers.
+    @Test
+    void takesTheResponseForTheWorkbenchGridAfterTheClose() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) 2);
+        open.setType(ContainerType.WORKBENCH);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ContainerOpenPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null);
+
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) 2);
+        close.setType(ContainerType.WORKBENCH);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.CRAFTING_INPUT, 32))));
+        this.client.session.get().sendPacket(close);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request and the close.
+        }
+        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
+
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.CRAFTING_INPUT, List.of(new ItemStackResponseSlot(32, 32, 1, 9, "", 0, "")),
+                        new FullContainerName(ContainerSlotType.CRAFTING_INPUT, null)),
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(new ItemStackResponseSlot(0, 0, 63, 1, "", 0, "")),
+                        new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)))));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(1, 9, 63), onLoop(session, () -> List.of(player.compensatedInventory.playerUIContainer.get(32).count(),
+                player.compensatedInventory.playerUIContainer.get(32).getData().getNetId(), player.compensatedInventory.inventoryContainer.get(0).count())));
+        this.assertNothingFailed();
+    }
+
+    // The player has an elytra in slot 6 and its inventory open. The client puts the elytra on, armor slot 1, and takes it off again in a second request. The server rejects the second
+    // request while the first is pending, then accepts the first, and the client answers each. As in the client, the rejection takes the second request's prediction off armor slot 1,
+    // and the accept of the first finds no prediction there to take, so the elytra stays in slot 6.
+    @Test
+    void keepsTheElytraOffWhenALaterRequestOnItsSlotIsRejected() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 6, ItemData.builder().definition(ELYTRA).count(1).usingNetId(true).netId(30).build());
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(6, 30), containerSlot(ContainerSlotType.ARMOR, 1))));
+        this.client.session.get().sendPacket(request(-5, new PlaceAction(1, containerSlot(ContainerSlotType.ARMOR, 1), slotData(6, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The requests.
+        }
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -5, List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.pendingRequests.containsKey(-5));
+
+        ItemStackResponsePacket accepted = new ItemStackResponsePacket();
+        accepted.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR, List.of(new ItemStackResponseSlot(6, 6, 0, 0, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR, null)),
+                new ItemStackResponseContainer(ContainerSlotType.ARMOR, List.of(new ItemStackResponseSlot(1, 1, 1, 31, "", 0, "")), new FullContainerName(ContainerSlotType.ARMOR, null)))));
+        this.server.send(accepted);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of("minecraft:elytra", true, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.armorContainer.get(1).isEmpty(), player.compensatedInventory.armorContainer.getBacking(1).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // The player has an elytra in slot 6 and its inventory open. The client puts the elytra on, armor slot 1, by a request the server has not answered, and then starts to glide.
+    // The client's movement sees only the server's armor, so Boar does not let the player glide, and the server does not get the start.
+    @Test
+    void glidesOnlyWithTheElytraTheServerConfirmed() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 6, ItemData.builder().definition(ELYTRA).count(1).usingNetId(true).netId(30).build());
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(6, 30), containerSlot(ContainerSlotType.ARMOR, 1))));
+        PlayerAuthInputPacket input = authInput();
+        input.getInputData().add(PlayerAuthInputData.START_GLIDING);
+        this.client.session.get().sendPacket(input);
+        BedrockPacket toServer;
+        while (!((toServer = this.server.await()) instanceof PlayerAuthInputPacket)) {
+            // The request.
+        }
+        assertFalse(((PlayerAuthInputPacket) toServer).getInputData().contains(PlayerAuthInputData.START_GLIDING));
+        assertEquals(List.of(false, false), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(1).isEmpty(), player.getFlagTracker().has(EntityFlag.GLIDING))));
+        this.assertNothingFailed();
+    }
+
+    // The server accepts this request with these slots of the player's inventory, and the client answers.
+    private void respond(int requestId, ItemStackResponseSlot... slots) throws Exception {
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, requestId, List.of(new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(slots),
+                new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)))));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+    }
+
+    // A slot of this container type in an item stack request, with no stack network ID.
+    private static ItemStackRequestSlotData containerSlot(ContainerSlotType type, int slot) {
+        return new ItemStackRequestSlotData(type, slot, 0, new FullContainerName(type, null));
     }
 
     @Test

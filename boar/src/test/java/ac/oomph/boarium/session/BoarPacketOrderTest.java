@@ -4,7 +4,6 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.check.impl.timer.Timer;
-import ac.boar.anticheat.compensated.cache.container.ContainerCache;
 import ac.boar.anticheat.compensated.cache.container.impl.TradeContainerCache;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
@@ -56,14 +55,18 @@ import org.cloudburstmc.protocol.bedrock.data.entity.EntityEventType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.CreativeItemData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.PotionMixData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseContainer;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseSlot;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseStatus;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
@@ -2315,11 +2318,18 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.answer(packet);
         }
         awaitOnLoop(session, () -> player.compensatedInventory.openContainer instanceof TradeContainerCache);
-        // A trade's slots are 4 and 5, whatever the container type of the packet.
-        assertEquals(List.of((byte) 2, ContainerType.TRADE, false, true, true, false), onLoop(session, () -> {
-            ContainerCache trade = player.compensatedInventory.openContainer;
-            return List.of(trade.getId(), trade.getType(), trade.holdsSlot(3), trade.holdsSlot(4), trade.holdsSlot(5), trade.holdsSlot(6));
-        }));
+        assertEquals(List.of((byte) 2, ContainerType.TRADE), onLoop(session, () -> List.of(player.compensatedInventory.openContainer.getId(), player.compensatedInventory.openContainer.getType())));
+        // A trade's first slot is slot 4 of the UI container, whatever the container type of the packet.
+        this.readItemsOnTheClient();
+        InventorySlotPacket ingredient = new InventorySlotPacket();
+        ingredient.setContainerId(2);
+        ingredient.setSlot(0);
+        ingredient.setItem(this.stones(5, 7));
+        ingredient.setStorageItem(ItemData.AIR);
+        this.server.send(ingredient);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.playerUIContainer.get(4).getData().getNetId() == 7);
 
         this.server.send(trade(3, PIG_UNIQUE_ID, ContainerType.TRADE));
         this.server.send(new Flush());
@@ -2493,6 +2503,94 @@ class BoarPacketOrderTest extends BoarSessionBase {
         awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
         assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).getData().getCount()));
         assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // The client moves the stack of slot 0 to slot 1 in its open inventory, the server sets slot 1 to 5 stone, which the client answers, and then the server rejects the request.
+    @Test
+    void keepsTheServersItemForASlotOfARequestTheServerRejects() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.openInventory(session, player);
+        ItemStackRequestPacket move = new ItemStackRequestPacket();
+        move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        this.client.session.get().sendPacket(move);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+
+        InventorySlotPacket slot = new InventorySlotPacket();
+        slot.setContainerId(ContainerId.INVENTORY);
+        slot.setSlot(1);
+        slot.setItem(this.stones(5, 7));
+        slot.setStorageItem(ItemData.AIR);
+        this.server.send(slot);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getCount()));
+
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, -3, List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(64, 5, 7), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).getData().getCount(),
+                player.compensatedInventory.inventoryContainer.get(1).getData().getCount(), player.compensatedInventory.inventoryContainer.get(1).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    // The client moves the stack of slot 0 to slot 1 in its open inventory and closes the inventory, and then the server accepts the request, which the client answers.
+    // The client keeps a screen's predictions until the server answers its close, which comes after the answers to the screen's requests.
+    @Test
+    void takesTheResponseToARequestOfAClosedInventory() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.openInventory(session, player);
+        ItemStackRequestPacket move = new ItemStackRequestPacket();
+        move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) ContainerId.INVENTORY);
+        close.setType(ContainerType.INVENTORY);
+        this.client.session.get().sendPacket(move);
+        this.client.session.get().sendPacket(close);
+        this.client.session.get().sendPacket(MARKER);
+        this.toServerUntil(MobEquipmentPacket.class);
+        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
+
+        ItemStackResponseContainer changes = new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(
+                new ItemStackResponseSlot(0, 0, 0, 0, "", 0, ""),
+                new ItemStackResponseSlot(1, 1, 64, 3, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null));
+        ItemStackResponsePacket accepted = new ItemStackResponsePacket();
+        accepted.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(changes)));
+        this.server.send(accepted);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(true, 64, 3), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).isEmpty(),
+                player.compensatedInventory.inventoryContainer.get(1).getData().getCount(), player.compensatedInventory.inventoryContainer.get(1).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    // A check cancels the client's request to move the stack of slot 0 to slot 1 in its open inventory, so the server never answers it.
+    @Test
+    void dropsThePredictionsOfARequestACheckCancelled() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.openInventory(session, player);
+        onLoop(session, () -> player.getCheckHolder().put(CancelsRequests.class, new CancelsRequests(player)));
+        ItemStackRequestPacket move = new ItemStackRequestPacket();
+        move.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(64, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        this.client.session.get().sendPacket(move);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(ItemStackRequestPacket.class::isInstance), toServer.toString());
+        assertEquals(List.of(64, true, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).getData().getCount(),
+                player.compensatedInventory.inventoryContainer.get(1).isEmpty(), player.compensatedInventory.pendingRequests.isEmpty())));
         this.assertNothingFailed();
     }
 
@@ -4188,6 +4286,21 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 case NetworkStackLatencyPacket latency when latency.getTimestamp() == OWN_LATENCY -> this.seen.add("NetworkStackLatencyPacket fromServer=" + latency.isFromServer());
                 default -> {
                 }
+            }
+        }
+    }
+
+    // A check that cancels each ItemStackRequest from the client.
+    @CheckInfo(name = "CancelsRequests")
+    private static final class CancelsRequests extends BaseCheck implements PacketCheck {
+        CancelsRequests(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketReceived(BoarPacketContext context) {
+            if (context.packet() instanceof ItemStackRequestPacket) {
+                this.cancel(context);
             }
         }
     }
