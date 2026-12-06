@@ -2389,6 +2389,34 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(1.0F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
         this.assertNothingFailed();
     }
+
+    // The client turns its sprint back on by itself while it uses an item of factor 1.0: SprintTriggerSystem::doIntentTick blocks it only while the use slows the player.
+    @Test
+    void sprintsAgainWhileUsingAnItemThatDoesNotSlow() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.inputs(session, 1, 1);
+        this.startUsing(session, player, 0, ItemData.builder().definition(wand).count(1).build());
+        PlayerAuthInputPacket sprint = this.forward(2, 1);
+        sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        this.client.session.get().sendPacket(sprint);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
+
+        // "Using", without the sprint
+        this.serverSaysUsing();
+        awaitOnLoop(session, () -> player.serverClearedSprint);
+        this.client.session.get().sendPacket(this.forward(3, 1));
+        Thread.sleep(50);
+        this.client.session.get().sendPacket(this.forward(4, 1));
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 3);
+        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
+        this.assertNothingFailed();
+    }
+
     // The client ends a potion at 0 ticks left and sends nothing. The server's "using" from before that arrives after it: the server ends that use itself, so Boar asks for no release.
     @Test
     void asksForNoReleaseWhenTheServersUseOutlastsATimeOut() throws Exception {
