@@ -11,12 +11,18 @@ import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 public final class PacketContext {
     private final ByteBuf payload;
     private final BedrockPacket packet;
+    private final boolean droppable;
     private boolean cancelled;
     private boolean modified;
 
     PacketContext(ByteBuf payload, BedrockPacket packet) {
+        this(payload, packet, true);
+    }
+
+    PacketContext(ByteBuf payload, BedrockPacket packet, boolean droppable) {
         this.payload = payload;
         this.packet = packet;
+        this.droppable = droppable;
     }
 
     /**
@@ -31,6 +37,13 @@ public final class PacketContext {
      */
     public ByteBuf payload() {
         return this.payload;
+    }
+
+    /**
+     * Whether a cancel drops the packet. The proxy's own packets to the client go out whatever the processor says.
+     */
+    public boolean droppable() {
+        return this.droppable;
     }
 
     public void cancel() {

@@ -122,6 +122,8 @@ abstract class BoarSessionBase {
     // The hooks this test added with insert.
     private final List<BoarPacketHook> inserted = new ArrayList<>();
     StartGamePacket startGame;
+    // The address of the fallback server of the session, or null for none
+    String fallbackServer;
     // The runtime IDs of air and stone in the client's version when StartGame does not ask for hashed IDs
     final int airRuntimeId = this.table().firstIndex("minecraft:air");
     final int stoneRuntimeId = this.table().firstIndex("minecraft:stone");
@@ -399,26 +401,34 @@ abstract class BoarSessionBase {
     }
 
     Session spawn(Function<ClientLogin, Processor> processors, int deviceOs) throws Exception {
-        BedrockPong pong = new BedrockPong().edition("MCPE").motd("boarium").subMotd("test").protocolVersion(this.codec().getProtocolVersion()).version(this.codec().getMinecraftVersion()).gameType("Survival");
-        TcpTransport transport = new TcpTransport(this.group, Duration.ofSeconds(5));
-        String addr = this.server.address();
-        SessionSettings settings = new SessionSettings(null, Duration.ofMinutes(1), SessionSettings.DEFAULT.latencyInterval(), processors);
-        this.listener = ClientListener.bind(this.group, new InetSocketAddress("127.0.0.1", 0), pong, false, Duration.ofMinutes(1), login -> this.session.complete(Session.login(login, transport, addr, settings)));
-        this.client = new TestClient("Tester", this.codec(), this.codec().getProtocolVersion());
-        this.client.deviceOs = deviceOs;
-        this.client.connect(this.group, this.listener.rakNetAddress());
-        this.client.loginDone.get(10, TimeUnit.SECONDS);
+        this.login(processors, deviceOs);
+        this.startGame = this.client.await(StartGamePacket.class);
+        return this.finishSpawn();
+    }
 
-        StartGamePacket startGame = this.client.await(StartGamePacket.class);
-        this.startGame = startGame;
+    // Spawns the client that got its StartGame.
+    Session finishSpawn() throws Exception {
         RequestChunkRadiusPacket request = new RequestChunkRadiusPacket();
         request.setRadius(8);
         this.client.session.get().sendPacket(request);
         assertEquals(PlayStatusPacket.Status.PLAYER_SPAWN, this.client.await(PlayStatusPacket.class).getStatus());
         SetLocalPlayerAsInitializedPacket initialized = new SetLocalPlayerAsInitializedPacket();
-        initialized.setRuntimeEntityId(startGame.getRuntimeEntityId());
+        initialized.setRuntimeEntityId(this.startGame.getRuntimeEntityId());
         this.client.session.get().sendPacket(initialized);
         return this.session.get(10, TimeUnit.SECONDS).get(10, TimeUnit.SECONDS);
+    }
+
+    // Logs the client in through boarium, which then sends it the StartGame.
+    void login(Function<ClientLogin, Processor> processors, int deviceOs) throws Exception {
+        BedrockPong pong = new BedrockPong().edition("MCPE").motd("boarium").subMotd("test").protocolVersion(this.codec().getProtocolVersion()).version(this.codec().getMinecraftVersion()).gameType("Survival");
+        TcpTransport transport = new TcpTransport(this.group, Duration.ofSeconds(5));
+        String addr = this.server.address();
+        SessionSettings settings = new SessionSettings(this.fallbackServer, Duration.ofMinutes(1), SessionSettings.DEFAULT.latencyInterval(), processors);
+        this.listener = ClientListener.bind(this.group, new InetSocketAddress("127.0.0.1", 0), pong, false, Duration.ofMinutes(1), login -> this.session.complete(Session.login(login, transport, addr, settings)));
+        this.client = new TestClient("Tester", this.codec(), this.codec().getProtocolVersion());
+        this.client.deviceOs = deviceOs;
+        this.client.connect(this.group, this.listener.rakNetAddress());
+        this.client.loginDone.get(10, TimeUnit.SECONDS);
     }
 
     static PlayerAuthInputPacket authInput() {

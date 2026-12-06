@@ -74,7 +74,8 @@ class ClientGameStartTest {
         BedrockPong pong = new BedrockPong().edition("MCPE").motd("boarium").subMotd("test").protocolVersion(CODEC.getProtocolVersion()).version(CODEC.getMinecraftVersion()).gameType("Survival");
         this.listener = ClientListener.bind(this.group, new InetSocketAddress("127.0.0.1", 0), pong, false, Duration.ofMinutes(1), login -> {
             this.login.complete(login);
-            this.spawned.complete(ClientGameStart.start(login.session(), this.startGame, this.items.getItems(), chunkRadius));
+            this.spawned.complete(ClientGameStart.start(login.session(), this.startGame, this.items.getItems(), chunkRadius, latency -> {
+            }));
         });
         this.client = new TestClient("Tester", CODEC, CODEC.getProtocolVersion());
         this.client.connect(this.group, this.listener.rakNetAddress());
@@ -205,7 +206,8 @@ class ClientGameStartTest {
         this.listener = ClientListener.bind(this.group, new InetSocketAddress("127.0.0.1", 0), pong, false, Duration.ofMinutes(1), login -> {
             // Cloudburst still counts the session as connected right after this.
             ClientDisconnect.disconnect(login.session(), "disconnectionScreen.internalError.cantConnect");
-            this.spawned.complete(ClientGameStart.start(login.session(), this.startGame, this.items.getItems(), 0));
+            this.spawned.complete(ClientGameStart.start(login.session(), this.startGame, this.items.getItems(), 0, latency -> {
+            }));
         });
         this.client = new TestClient("Tester", CODEC, CODEC.getProtocolVersion());
         this.client.connect(this.group, this.listener.rakNetAddress());

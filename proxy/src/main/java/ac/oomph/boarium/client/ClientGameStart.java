@@ -12,6 +12,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ChunkRadiusUpdatedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemComponentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.JigsawStructureDataPacket;
+import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
@@ -25,10 +26,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Starts the game for a logged-in client, following gophertunnel's Conn.StartGame: empty jigsaw structures and voxel shapes, StartGame and the item registry, then the answer to the client's first RequestChunkRadius.
- * The client's SetLocalPlayerAsInitialized with the runtime ID from StartGame ends it. Other packets from the client are dropped until then.
+ * The client's SetLocalPlayerAsInitialized with the runtime ID from StartGame ends it. Other packets from the client are dropped until then, but for its answers to NetworkStackLatency packets.
  * The server's StartGame is sent as it is; gophertunnel instead builds its own and sets some fields, such as MultiPlayerGame and GameVersion.
  */
 public final class ClientGameStart implements BedrockPacketHandler {
@@ -42,23 +44,26 @@ public final class ClientGameStart implements BedrockPacketHandler {
     private final BedrockServerSession session;
     private final long runtimeId;
     private final int chunkRadius;
+    private final Consumer<NetworkStackLatencyPacket> latency;
     private final CompletableFuture<Void> spawned = new CompletableFuture<>();
     private boolean chunkRadiusSent;
 
-    private ClientGameStart(BedrockServerSession session, long runtimeId, int chunkRadius) {
+    private ClientGameStart(BedrockServerSession session, long runtimeId, int chunkRadius, Consumer<NetworkStackLatencyPacket> latency) {
         this.session = session;
         this.runtimeId = runtimeId;
         this.chunkRadius = chunkRadius;
+        this.latency = latency;
     }
 
     /**
      * Sends {@code startGame} and {@code items} to the client and waits for it to spawn.
      *
      * @param chunkRadius the radius to answer the client's request with, or 0 to give it the radius it asked for
+     * @param latency takes the client's answers to NetworkStackLatency packets until it has spawned, on its event loop
      * @return completes on the client's event loop once it has spawned. Fails if the client asked for a chunk radius below 1, sent another runtime ID or disconnected, and never completes if the client stops answering, so callers set a timeout and disconnect the client when it fails.
      */
-    public static CompletableFuture<Void> start(BedrockServerSession session, StartGamePacket startGame, List<ItemDefinition> items, int chunkRadius) {
-        ClientGameStart handler = new ClientGameStart(session, startGame.getRuntimeEntityId(), chunkRadius);
+    public static CompletableFuture<Void> start(BedrockServerSession session, StartGamePacket startGame, List<ItemDefinition> items, int chunkRadius, Consumer<NetworkStackLatencyPacket> latency) {
+        ClientGameStart handler = new ClientGameStart(session, startGame.getRuntimeEntityId(), chunkRadius, latency);
         session.getPeer().getChannel().eventLoop().execute(() -> {
             if (!session.isConnected() || ClientDisconnect.ended(session).isDone()) {
                 handler.spawned.completeExceptionally(new ClosedChannelException());
@@ -104,6 +109,12 @@ public final class ClientGameStart implements BedrockPacketHandler {
         status.setStatus(PlayStatusPacket.Status.PLAYER_SPAWN);
         this.session.sendPacketImmediately(status);
         this.session.sendPacketImmediately(new CreativeContentPacket());
+        return PacketSignal.HANDLED;
+    }
+
+    @Override
+    public PacketSignal handle(NetworkStackLatencyPacket packet) {
+        this.latency.accept(packet);
         return PacketSignal.HANDLED;
     }
 

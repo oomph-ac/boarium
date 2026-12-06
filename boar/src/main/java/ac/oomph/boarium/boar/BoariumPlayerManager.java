@@ -239,10 +239,11 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
             return this.deviceOs == BuildPlatform.UWP.getId() || this.deviceOs == BuildPlatform.WIN32.getId() || this.deviceOs == BuildPlatform.XBOX.getId();
         }
 
-        // Boar asks this when the client stops answering its NetworkStackLatency packets; the client's answers sent before it spawned never reach Boar, so a slow login would look like that.
+        // The proxy takes Boar's removal of a player as the loss of its server.
         @Override
         public void disconnectFromServer(String reason) {
-            LOG.warn("Boar would have sent {} off its server: {}", this.name(), ConsoleAlerts.plain(reason));
+            LOG.info("Boar takes {} off its server: {}", this.name(), ConsoleAlerts.plain(reason));
+            this.session.leaveServer(reason);
         }
 
         @Override

@@ -10,12 +10,15 @@ import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.StaticSeatTracker;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.prediction.engine.data.Vector;
 import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
 import ac.boar.anticheat.util.Dimension;
 import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Direction;
+import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.validator.blockbreak.ServerBreakBlockValidator;
 import ac.boar.api.anticheat.annotations.CheckInfo;
 import ac.boar.protocol.BoarPacketContext;
@@ -101,6 +104,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
+import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
@@ -117,12 +121,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1162,18 +1168,22 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // A request without actions makes the inventory step throw.
     @Test
-    void reportsAStepThatThrowsWithItsNameAndRunsTheStepsAfterIt() throws Exception {
+    void reportsAStepThatThrowsWithItsNameAndDropsThePacketAndRunsTheAlwaysStepsAfterIt() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = this.seen(session, player);
         ItemStackRequestPacket request = new ItemStackRequestPacket();
         request.getRequests().add(new ItemStackRequest(-7, null, new String[0]));
 
-        assertFalse(fromClient(session, player, request).cancelled());
+        BoarPacketContext context = fromClient(session, player, request);
+        assertTrue(context.cancelled());
+        assertEquals("inventory", context.cancelStep());
         Fault fault = this.expectFault("step inventory on ItemStackRequestPacket from the client");
         assertSame(player, fault.player());
         assertInstanceOf(NullPointerException.class, fault.cause());
-        assertEquals(List.of("ItemStackRequestPacket"), seen.packets);
+        assertEquals(Fault.Action.DROPPED, fault.action());
+        assertFalse(fault.serverPacket());
+        assertEquals(List.of("ItemStackRequestPacket cancelled"), seen.packets);
         this.assertNothingFailed();
     }
 
@@ -1391,9 +1401,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A check throws at the server's teleport of the player, before the teleport step.
+    // A check throws at the server's teleport of the player, before the teleport step, whose teleport Boar takes back with the packet.
     @Test
-    void reportsAStepThatThrowsOnAPacketToTheClientAndRunsTheStepsAfterIt() throws Exception {
+    void reportsAStepThatThrowsOnAPacketToTheClientAndDropsThePacket() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         ThrowsAtSend check = onLoop(session, () -> {
@@ -1403,9 +1413,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
         int before = onLoop(session, () -> player.getTeleportUtil().getPendingTeleports());
 
-        toClient(session, player, this.teleport(0));
-        assertSame(check.thrown, this.expectFault("step checks on MovePlayerPacket to the client").cause());
-        assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
+        assertTrue(toClient(session, player, this.teleport(0)).cancelled());
+        Fault fault = this.expectFault("step checks on MovePlayerPacket to the client");
+        assertSame(check.thrown, fault.cause());
+        assertEquals(Fault.Action.DROPPED, fault.action());
+        assertTrue(fault.serverPacket());
+        assertEquals(before, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
         this.assertNothingFailed();
     }
 
@@ -1541,7 +1554,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // The server spawns a static seat, and then moves it with no rotation, at which the seat step throws.
     @Test
-    void reportsTheFirstStepThatThrowsOnAPacketToTheClientAndRunsTheStepsAfterIt() throws Exception {
+    void reportsTheFirstStepThatThrowsOnAPacketToTheClientAndDropsThePacketAndRunsTheStepsAfterIt() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.server.send(this.addEntity(SEAT_RUNTIME_ID, -SEAT_RUNTIME_ID, TestBoar.STATIC_SEAT));
@@ -1552,7 +1565,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         move.setRuntimeEntityId(SEAT_RUNTIME_ID);
         move.setPosition(this.startGame.getPlayerPosition().add(3, 0, 0));
 
-        toClient(session, player, move);
+        assertTrue(toClient(session, player, move).cancelled());
         assertInstanceOf(NullPointerException.class, this.expectFault("step seat on MoveEntityAbsolutePacket to the client").cause());
         assertEquals(List.of("MoveEntityAbsolutePacket"), seen.seen);
         this.assertNothingFailed();
@@ -2751,7 +2764,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             return added;
         });
 
-        assertFalse(fromClient(session, player, new TextPacket()).cancelled());
+        assertTrue(fromClient(session, player, new TextPacket()).cancelled());
         assertSame(check.thrown, this.expectFault("step checks on TextPacket from the client").cause());
         this.assertNothingFailed();
     }
@@ -2938,6 +2951,416 @@ class BoarPacketOrderTest extends BoarSessionBase {
         };
     }
 
+    // A check throws at the input of tick 3, in the first step of the input's route.
+    @Test
+    void dropsAnInputWhoseStepThrowsAndRunsOnlyTheAlwaysStepsAfterItWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        probeAt(session, player, true, packet -> packet instanceof PlayerAuthInputPacket input && input.getTick() == 3, () -> {
+        }, thrown);
+        PlayerAuthInputPacket input = authInput();
+        input.setTick(3);
+
+        assertEquals(new InputRun(false, false, false, false, false, false, true), this.run(session, player, input));
+        Fault fault = this.expectFault("step checks on PlayerAuthInputPacket from the client");
+        assertSame(thrown, fault.cause());
+        assertEquals(Fault.Action.DROPPED, fault.action());
+        assertFalse(fault.serverPacket());
+        this.assertNothingFailed();
+    }
+
+    // The input of tick 3 runs as the one of tick 2, though a check throws at it.
+    @Test
+    void passesAnInputWhoseStepThrowsAndRunsEachStepAfterItWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        this.run(session, player, authInput());
+        PlayerAuthInputPacket second = authInput();
+        second.setTick(2);
+        InputRun expected = this.run(session, player, second);
+        assertTrue(expected.toServer());
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        probeAt(session, player, true, packet -> packet instanceof PlayerAuthInputPacket input && input.getTick() == 3, () -> {
+        }, thrown);
+        PlayerAuthInputPacket third = authInput();
+        third.setTick(3);
+
+        assertEquals(expected, this.run(session, player, third));
+        Fault fault = this.expectFault("step checks on PlayerAuthInputPacket from the client");
+        assertSame(thrown, fault.cause());
+        assertEquals(Fault.Action.NONE, fault.action());
+        this.assertNothingFailed();
+    }
+
+    // The velocity step queues the record of the knockback before the checks step throws.
+    @Test
+    void dropsAKnockbackWhoseStepThrowsAndNeverAppliesItsRecordWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        probeAt(session, player, false, SetEntityMotionPacket.class::isInstance, () -> {
+        }, thrown);
+        Vector before = onLoop(session, () -> player.certainVelocity);
+        this.server.send(knockback());
+        this.server.send(adventure());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
+        assertTrue(toClient.stream().noneMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
+        this.answerEach(toClient);
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertSame(before, onLoop(session, () -> player.certainVelocity));
+        Fault fault = this.expectFault("step checks on SetEntityMotionPacket to the client");
+        assertSame(thrown, fault.cause());
+        assertEquals(Fault.Action.DROPPED, fault.action());
+        assertTrue(fault.serverPacket());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void passesAKnockbackWhoseStepThrowsAndAppliesItsRecordWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        mitigationsOff(session, player);
+        probeAt(session, player, false, SetEntityMotionPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        this.server.send(knockback());
+        this.server.send(adventure());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
+        assertTrue(toClient.stream().anyMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
+        this.answerEach(toClient);
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertEquals(0.42F, onLoop(session, () -> player.certainVelocity.getVelocity().y), 1e-6F);
+        assertEquals(Fault.Action.NONE, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws before the teleport step, which still queues the teleport's record. The client never gets the teleport, so Boar must not move the player there.
+    @Test
+    void dropsATeleportWhoseStepThrowsAndNeverMovesThePlayerThereWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, MovePlayerPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        Vec3 before = onLoop(session, () -> player.position.clone());
+        this.server.send(this.teleport(0));
+        this.server.send(adventure());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
+        assertTrue(toClient.stream().noneMatch(MovePlayerPacket.class::isInstance), toClient.toString());
+        this.answerEach(toClient);
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertEquals(before.y, onLoop(session, () -> player.position.y));
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on MovePlayerPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // A check flushes the client's channel in the middle of the knockback's route, after the velocity step queued its record, so the latency packet of that flush carries the record, before the knockback itself.
+    @Test
+    void sendsARecordWithTheLatencyPacketOfAFlushInTheMiddleOfItsRoute() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, SetEntityMotionPacket.class::isInstance, () -> player.getConnection().getChannel().flush(), null);
+        this.server.send(knockback());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> beforeKnockback = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.client.received.poll(10, TimeUnit.SECONDS)) instanceof SetEntityMotionPacket); ) {
+            assertNotNull(packet, beforeKnockback.toString());
+            beforeKnockback.add(packet);
+        }
+        assertInstanceOf(NetworkStackLatencyPacket.class, beforeKnockback.getLast());
+        this.answerEach(beforeKnockback);
+        awaitOnLoop(session, () -> player.certainVelocity != null && player.certainVelocity.getVelocity().y == 0.42F);
+        this.assertNothingFailed();
+    }
+
+    // A check sends Boar's own game type during the knockback's route and then throws. Boar's game type reaches the client, so its record applies.
+    @Test
+    void appliesTheRecordOfBoarsOwnPacketThatWentOutDuringTheRouteOfADroppedPacket() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, SetEntityMotionPacket.class::isInstance, () -> player.getConnection().sendPacket(adventure()), new IllegalStateException("thrown by the test"));
+        Vector before = onLoop(session, () -> player.certainVelocity);
+        this.server.send(knockback());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
+        assertTrue(toClient.stream().noneMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
+        this.answerEach(toClient);
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertSame(before, onLoop(session, () -> player.certainVelocity));
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // The client cannot do without its StartGame, so a step that throws at it lets it go on and the player joins.
+    @Test
+    void passesTheStartGameWhenAStepThrowsAtIt() throws Exception {
+        Boar.getInstance().getCheckRegistry().register(ThrowsAtStartGame.class, ThrowsAtStartGame::new);
+        Session session;
+        try {
+            session = this.spawn();
+        } finally {
+            Boar.getInstance().getCheckRegistry().unregister(ThrowsAtStartGame.class);
+        }
+        assertFalse(onLoop(session, () -> Boar.getInstance().getPlayerManager().get(session).isClosed()));
+        Fault fault = this.expectFault("step checks on StartGamePacket to the client");
+        assertInstanceOf(IllegalStateException.class, fault.cause());
+        assertEquals(Fault.Action.STATE_LOST, fault.action());
+        assertTrue(fault.serverPacket());
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's teleport of the player, and the teleport step after it still queues the teleport, which the client never gets.
+    // So Boar is not teleporting: it sends the server the player's own position, and its prediction sets back a move of 5 blocks.
+    @Test
+    void forgetsTheTeleportOfADroppedMovePlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.onAStoneFloorPastTheExemptInputs(session);
+        Vector3f start = this.startGame.getPlayerPosition();
+        probeAt(session, player, false, MovePlayerPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+
+        assertTrue(toClient(session, player, this.teleport(0)).cancelled());
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on MovePlayerPacket to the client").action());
+        assertFalse(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
+        Vector3f own = onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f());
+        assertClose(own, this.sendAndForward(own, 10).getPosition());
+        onLoop(session, () -> {
+            // Boar does not report a flag within its cooldown after the last one.
+            player.tick += 1000;
+            return null;
+        });
+        List<String> flags = this.violationsWhile(player, () -> this.sendAndForward(start.add(5, 0, 0), 11));
+        assertTrue(flags.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), flags.toString());
+        assertTrue(this.toClientUntilAFence().stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The client cannot do without the server's change of dimension, which ends in a loading screen, so the checks step that throws at it lets it go on, and the dimension step after it counts the change.
+    @Test
+    void passesAChangeDimensionWhenAStepThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, ChangeDimensionPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+
+        assertFalse(toClient(session, player, this.nether()).cancelled());
+        assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on ChangeDimensionPacket to the client").action());
+        assertEquals(1, onLoop(session, () -> player.pendingDimensionSwitches));
+        this.assertNothingFailed();
+    }
+
+    // A packet to the client with no route keeps no state of Boar's, so dropping it for a check that throws would protect nothing.
+    @Test
+    void passesAPacketWithNoRouteToTheClientWhenACheckThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, TextPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+
+        assertFalse(toClient(session, player, new TextPacket()).cancelled());
+        assertEquals(Fault.Action.NONE, this.expectFault("step checks on TextPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's spawn of a pig, which the entities step added hidden before.
+    @Test
+    void forgetsTheEntityOfADroppedAddEntity() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, AddEntityPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+
+        // From the server, since boarium's tracker gives Boar the entity's definition.
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        assertTrue(this.toClientUntilAFence().stream().noneMatch(AddEntityPacket.class::isInstance));
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on AddEntityPacket to the client").action());
+        assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(PIG_RUNTIME_ID)));
+        assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntityByUniqueId(PIG_UNIQUE_ID)));
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's block update, after the world step counted the update as on its way to the client, which keeps Boar from resending the block.
+    @Test
+    void forgetsTheBlockUpdateOfADroppedUpdateBlock() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, UpdateBlockPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        Vector3i position = this.startGame.getPlayerPosition().toInt().add(0, 3, 0);
+        UpdateBlockPacket block = new UpdateBlockPacket();
+        block.setBlockPosition(position);
+        block.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+        block.setDataLayer(0);
+
+        assertTrue(toClient(session, player, block).cancelled());
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on UpdateBlockPacket to the client").action());
+        assertFalse(onLoop(session, () -> player.blockPlacements.hasPendingServerUpdate(position)));
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's move of a pig, after the entities step took its new position, from which a later delta move fills the fields it leaves out.
+    @Test
+    void forgetsThePositionOfADroppedMoveEntity() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
+        Vec3 before = onLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().clone());
+        List<Float> wireBefore = onLoop(session, () -> wire(player.compensatedWorld.getEntity(PIG_RUNTIME_ID)));
+        probeAt(session, player, false, MoveEntityAbsolutePacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(PIG_RUNTIME_ID);
+        move.setPosition(this.startGame.getPlayerPosition().add(5, 1, 5));
+        move.setRotation(Vector3f.ZERO);
+
+        assertTrue(toClient(session, player, move).cancelled());
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on MoveEntityAbsolutePacket to the client").action());
+        Vec3 after = onLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().clone());
+        assertEquals(List.of(before.x, before.y, before.z), List.of(after.x, after.y, after.z));
+        assertEquals(wireBefore, onLoop(session, () -> wire(player.compensatedWorld.getEntity(PIG_RUNTIME_ID))));
+
+        // A move that sends only Y takes X and Z from before the dropped move.
+        MoveEntityDeltaPacket up = new MoveEntityDeltaPacket();
+        up.setRuntimeEntityId(PIG_RUNTIME_ID);
+        up.getFlags().add(MoveEntityDeltaPacket.Flag.HAS_Y);
+        up.setY(before.y + 10);
+        assertFalse(toClient(session, player, up).cancelled());
+        Vec3 moved = onLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().clone());
+        assertEquals(List.of(before.x, before.z), List.of(moved.x, moved.z));
+        this.assertNothingFailed();
+    }
+
+    // A check flushes the client's channel in the middle of the knockback's route, so the knockback's record goes out, and then throws. The client never gets the knockback, so the record must not apply.
+    @Test
+    void neverAppliesTheRecordAFlushSentOfAPacketDroppedAfterIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, SetEntityMotionPacket.class::isInstance, () -> player.getConnection().getChannel().flush(), new IllegalStateException("thrown by the test"));
+        Vector before = onLoop(session, () -> player.certainVelocity);
+        this.server.send(knockback());
+        this.server.send(adventure());
+        this.server.send(new Flush());
+
+        List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
+        assertTrue(toClient.stream().noneMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
+        this.answerEach(toClient);
+        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        assertSame(before, onLoop(session, () -> player.certainVelocity));
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // On a stone floor, the server sends the chunk again all air and the checks step throws at it: Boar keeps the floor the client has.
+    @Test
+    void keepsTheChunkTheClientHasWhenItDropsANewOne() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        Vector3i floor = Vector3i.from(chunkX << 4, 0, chunkZ << 4);
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(floor, 0).isAir());
+        probeAt(session, player, false, LevelChunkPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        this.toClientUntilAFence();
+
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.airRuntimeId));
+        assertTrue(this.toClientUntilAFence().stream().noneMatch(LevelChunkPacket.class::isInstance));
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on LevelChunkPacket to the client").action());
+        assertFalse(onLoop(session, () -> player.compensatedWorld.getBlockState(floor, 0).isAir()));
+        this.assertNothingFailed();
+    }
+
+    // Two pigs with one runtime ID, the second of which the checks step throws at: the first, which the client has not answered yet, stays Boar's entity of the ID.
+    @Test
+    void keepsTheEntityThatADroppedAddEntityReplaced() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, packet -> packet instanceof AddEntityPacket add && add.getUniqueEntityId() == PIG_UNIQUE_ID - 1, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID, "minecraft:pig"));
+        this.server.send(this.addEntity(PIG_RUNTIME_ID, PIG_UNIQUE_ID - 1, "minecraft:pig"));
+        this.toClientUntilAFence();
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on AddEntityPacket to the client").action());
+
+        assertEquals(PIG_UNIQUE_ID, onLoop(session, () -> player.compensatedWorld.getTrackedEntity(PIG_RUNTIME_ID).getUniqueId()));
+        assertSame(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(PIG_RUNTIME_ID)), onLoop(session, () -> player.compensatedWorld.getTrackedEntityByUniqueId(PIG_UNIQUE_ID)));
+        assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntityByUniqueId(PIG_UNIQUE_ID - 1)));
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's spawn of a static seat, which the client then never gets, so Boar keeps no seat as sent.
+    @Test
+    void forgetsTheStaticSeatOfADroppedSpawn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, AddEntityPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        AddEntityPacket seat = this.addEntity(SEAT_RUNTIME_ID, -SEAT_RUNTIME_ID, TestBoar.STATIC_SEAT);
+        seat.setPosition(this.startGame.getPlayerPosition());
+
+        assertTrue(toClient(session, player, seat).cancelled());
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on AddEntityPacket to the client").action());
+        Field sent = StaticSeatTracker.class.getDeclaredField("sentUnique");
+        sent.setAccessible(true);
+        assertEquals(Map.of(), onLoop(session, () -> sent.get(player.staticSeatTracker)));
+        this.assertNothingFailed();
+    }
+
+    // The server removes a static seat and the checks step throws at it, so the client keeps the seat, and Boar takes the player's link to it later.
+    @Test
+    void keepsTheStaticSeatOfADroppedRemoval() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        AddEntityPacket seat = this.addEntity(SEAT_RUNTIME_ID, -SEAT_RUNTIME_ID, TestBoar.STATIC_SEAT);
+        seat.setPosition(this.startGame.getPlayerPosition());
+        this.server.send(seat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        probeAt(session, player, false, RemoveEntityPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(-SEAT_RUNTIME_ID);
+        this.server.send(remove);
+        this.server.send(link(-SEAT_RUNTIME_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.staticSeat != null);
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on RemoveEntityPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // boarium sends its own teleport of a transfer whatever Boar decides, so the checks step that throws at it does not drop it.
+    @Test
+    void passesTheProxysOwnTeleportOfATransferWhenAStepThrowsAtIt() throws Exception {
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        next.items = ITEMS;
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            probeAt(session, player, false, MovePlayerPacket.class::isInstance, () -> {
+            }, new IllegalStateException("thrown by the test"));
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+
+            assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on MovePlayerPacket to the client").action());
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
     // Puts a Seen check in the player's checks.
     private Seen seen(Session session, BoarPlayer player) throws Exception {
         return onLoop(session, () -> {
@@ -2945,6 +3368,54 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.getCheckHolder().put(Seen.class, check);
             return check;
         });
+    }
+
+    // The packets the client gets up to the first latency packet after a packet of this type, with that latency packet.
+    private List<BedrockPacket> toClientUntilLatencyAfter(Class<? extends BedrockPacket> type) throws Exception {
+        List<BedrockPacket> toClient = new ArrayList<>();
+        boolean after = false;
+        while (true) {
+            BedrockPacket packet = this.client.received.poll(10, TimeUnit.SECONDS);
+            assertNotNull(packet, toClient.toString());
+            toClient.add(packet);
+            if (after && packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                return toClient;
+            }
+            after |= type.isInstance(packet);
+        }
+    }
+
+    // Answers the latency packets among these.
+    private void answerEach(List<BedrockPacket> packets) throws Exception {
+        for (BedrockPacket packet : packets) {
+            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                this.answer(latency);
+            }
+        }
+    }
+
+    // The position and rotation the server last sent for this entity.
+    private static List<Float> wire(EntityCache entity) {
+        return List.of(entity.getWireX(), entity.getWireY(), entity.getWireZ(), entity.getWirePitch(), entity.getWireYaw(), entity.getWireHeadYaw());
+    }
+
+    // Puts a ProbeAt check in the player's checks.
+    private static void probeAt(Session session, BoarPlayer player, boolean fromClient, Predicate<BedrockPacket> at, Runnable first, RuntimeException thrown) throws Exception {
+        onLoop(session, () -> player.getCheckHolder().put(ProbeAt.class, new ProbeAt(player, fromClient, at, first, thrown)));
+    }
+
+    // The server's knockback of the player, straight up.
+    private static SetEntityMotionPacket knockback() {
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        return motion;
+    }
+
+    private static SetPlayerGameTypePacket adventure() {
+        SetPlayerGameTypePacket adventure = new SetPlayerGameTypePacket();
+        adventure.setGamemode(GameType.ADVENTURE.ordinal());
+        return adventure;
     }
 
     // Gives this packet to Boar's pipeline as one from the client, on the player's event loop, and does not send it on.
@@ -3838,6 +4309,62 @@ class BoarPacketOrderTest extends BoarSessionBase {
             if (fromClient && context.packet() instanceof MobEquipmentPacket equipment && equipment.getHotbarSlot() == 2) {
                 context.cancel("cancelled by the test");
                 throw this.thrown;
+            }
+        }
+    }
+
+    // A check that runs first and then throws, unless thrown is null, at each packet from the client, or to it, that at takes.
+    // Each test makes its own exception, so that its faults are of a kind of their own.
+    @CheckInfo(name = "ProbeAt")
+    private static final class ProbeAt extends BaseCheck implements PacketCheck {
+        private final boolean fromClient;
+        private final Predicate<BedrockPacket> at;
+        private final Runnable first;
+        private final RuntimeException thrown;
+
+        ProbeAt(BoarPlayer player, boolean fromClient, Predicate<BedrockPacket> at, Runnable first, RuntimeException thrown) {
+            super(player);
+            this.fromClient = fromClient;
+            this.at = at;
+            this.first = first;
+            this.thrown = thrown;
+        }
+
+        @Override
+        public void onPacketReceived(BoarPacketContext context) {
+            if (this.fromClient) {
+                this.probe(context.packet());
+            }
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (!this.fromClient) {
+                this.probe(context.packet());
+            }
+        }
+
+        private void probe(BedrockPacket packet) {
+            if (this.at.test(packet)) {
+                this.first.run();
+                if (this.thrown != null) {
+                    throw this.thrown;
+                }
+            }
+        }
+    }
+
+    // A check that throws at the StartGame, which each player Boar adds while it is registered has from the start.
+    @CheckInfo(name = "ThrowsAtStartGame")
+    private static final class ThrowsAtStartGame extends BaseCheck implements PacketCheck {
+        ThrowsAtStartGame(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof StartGamePacket) {
+                throw new IllegalStateException("thrown by the test");
             }
         }
     }

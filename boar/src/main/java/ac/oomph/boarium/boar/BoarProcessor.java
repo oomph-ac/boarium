@@ -74,8 +74,9 @@ final class BoarProcessor implements Processor {
             Boar.getInstance().getFaultRegistry().dispatch(Fault.of(added, "player add", added == null ? "player " + session.client().identity().displayName() : null, e));
             return;
         }
+        // The session sends the client its StartGame whatever Boar decides.
         if (player != null) {
-            passes(player, startGame, false);
+            run(player, startGame, false, false);
         }
     }
 
@@ -114,7 +115,7 @@ final class BoarProcessor implements Processor {
         }
     }
 
-    // A server can be left mid-batch, with no Flush to come. Its entities, the player's ride, its items and its listed players end with it.
+    // A server can be left mid-batch, with no Flush to come. Its entities, the player's ride, its items, its listed players, and Boar's timeout and fault counts for the player end with it.
     @Override
     public void preTransfer(Session session, String origin, String target) {
         this.flush(session);
@@ -123,6 +124,16 @@ final class BoarProcessor implements Processor {
             ((EntityTracker) player.getEntityAccessor()).clear();
             ((InventoryTracker) player.getInventoryAccessor()).clear();
             player.listedPlayers.clear();
+            player.serverChanged();
+        }
+    }
+
+    // A removal during the move was ignored, so Boar's timeout, its removal and the fault counts start again from the arrival.
+    @Override
+    public void postTransfer(Session session, String origin, String target) {
+        BoarPlayer player = this.players.get(session);
+        if (player != null) {
+            player.serverChanged();
         }
     }
 
@@ -138,7 +149,7 @@ final class BoarProcessor implements Processor {
         if (context.packet() == null) {
             return;
         }
-        BoarPacketContext boar = run(player, context.packet(), received);
+        BoarPacketContext boar = run(player, context.packet(), received, context.droppable());
         if (boar.cancelled()) {
             context.cancel();
         } else if (boar.modified()) {
@@ -162,15 +173,20 @@ final class BoarProcessor implements Processor {
      * @return false when Boar cancelled the packet
      */
     static boolean passes(BoarPlayer player, BedrockPacket packet, boolean received) {
-        return !run(player, packet, received).cancelled();
+        return !run(player, packet, received, true).cancelled();
     }
 
     /**
      * Shows a packet to Boar, as one the client sent when {@code received} is set, or one sent to the client otherwise, and runs the tasks Boar left for after it.
-     * A task that throws is reported as a fault and skipped, so Boar's errors never cost a player its connection.
+     * A task that throws is reported as a fault and skipped.
+     *
+     * @param droppable false when the packet goes on whatever Boar decides
      */
-    private static BoarPacketContext run(BoarPlayer player, BedrockPacket packet, boolean received) {
+    private static BoarPacketContext run(BoarPlayer player, BedrockPacket packet, boolean received, boolean droppable) {
         BoarPacketContext context = new BoarPacketContext(player, packet);
+        if (!droppable) {
+            context.setUndroppable();
+        }
         if (received) {
             BoarPipeline.fromClient(context);
         } else {
@@ -183,7 +199,7 @@ final class BoarProcessor implements Processor {
             try {
                 task.run();
             } catch (Throwable e) {
-                player.fault("task after " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), e);
+                player.fault("task after " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), null, e, Fault.Action.NONE, !received);
             }
         }
         return context;

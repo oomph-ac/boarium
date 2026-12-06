@@ -10,12 +10,16 @@ import ac.boar.anticheat.data.ItemUseTracker;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.data.enchantment.Enchantment;
+import ac.boar.anticheat.data.vanilla.Attribute;
+import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.data.vanilla.StatusEffect;
 import ac.boar.anticheat.fault.BoarFaultRegistry;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.fault.LogFaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.PlayerData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.block.BlockUtil;
 import ac.boar.anticheat.util.math.Box;
@@ -131,6 +135,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
@@ -146,15 +151,18 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -449,6 +457,7 @@ class BoarSessionTest extends BoarSessionBase {
         Fault fault = this.expectFault("task after SetEntityMotionPacket to the client");
         assertSame(player, fault.player());
         assertSame(thrown, fault.cause());
+        assertTrue(fault.serverPacket());
         this.assertNothingFailed();
     }
 
@@ -639,7 +648,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         listener.onFault(Fault.of(player, "the log test", "the first detail", cause));
         String log = this.logged.toString(StandardCharsets.UTF_8);
-        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test for Tester, tick " + tick + ": the first detail" + n + "java.lang.IllegalStateException: thrown by the test" + n + "\tat "), log);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test for Tester, tick " + tick + ": the first detail (Boar went on)" + n + "java.lang.IllegalStateException: thrown by the test" + n + "\tat "), log);
 
         this.logged.reset();
         now.set(TimeUnit.SECONDS.toNanos(59));
@@ -664,7 +673,7 @@ class BoarSessionTest extends BoarSessionBase {
             Boar.getConfig().setDebugMode(false);
         }
         log = this.logged.toString(StandardCharsets.UTF_8);
-        assertEquals(1, occurrences(log, " WARN Boar - Tester: error in the log test, the fourth detail: java.lang.IllegalStateException: thrown by the test" + n), log);
+        assertEquals(1, occurrences(log, " WARN Boar - Tester: error in the log test, the fourth detail: java.lang.IllegalStateException: thrown by the test (Boar went on)" + n), log);
         assertFalse(log.contains(" ERROR "), log);
 
         // The count of a burst that ended
@@ -680,8 +689,8 @@ class BoarSessionTest extends BoarSessionBase {
         listener.onFault(Fault.of(null, "the log test without a player", null, cause));
         listener.onFault(Fault.of(null, "the log test with nothing thrown", "its detail", null));
         log = this.logged.toString(StandardCharsets.UTF_8);
-        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test without a player" + n + "java.lang.IllegalStateException: thrown by the test" + n), log);
-        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test with nothing thrown: its detail" + n), log);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test without a player (Boar went on)" + n + "java.lang.IllegalStateException: thrown by the test" + n), log);
+        assertEquals(1, occurrences(log, " ERROR Boar - Error in the log test with nothing thrown: its detail (Boar went on)" + n), log);
     }
 
     @Test
@@ -723,8 +732,373 @@ class BoarSessionTest extends BoarSessionBase {
         } finally {
             Boar.getInstance().getAlertManager().removeAlert(staff);
         }
-        assertEquals(List.of("Boar > Error in the staff test for Tester: IllegalStateException"), staff.messages().stream().map(message -> message.replaceAll("§.", "")).toList());
+        assertEquals(List.of("Boar > Error in the staff test for Tester: IllegalStateException (Boar went on)"), staff.messages().stream().map(message -> message.replaceAll("§.", "")).toList());
         assertSame(cause, this.expectFault("the staff test").cause());
+        this.assertNothingFailed();
+    }
+
+    // Each fault has a place of its own, so that each is logged in full and expectFault takes it from the log.
+    @Test
+    void keepsThePlayerAtNineteenFaultsWithinASecondAndRemovesItAtTwenty() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> {
+            for (int i = 0; i < 19; i++) {
+                player.fault("the removal test " + i, "a detail");
+            }
+            return null;
+        });
+        // A removal would run on the event loop before this.
+        assertFalse(onLoop(session, player::isClosed));
+        onLoop(session, () -> {
+            player.fault("the removal test 19", "a detail");
+            return null;
+        });
+
+        String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+        assertTrue(kick.endsWith(" Something went wrong. Please join again."), kick);
+        this.awaitLog(" WARN Boar - Boar removed Tester for faults, the last one: the removal test 19" + System.lineSeparator());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Boar.getInstance().getPlayerManager().containsKey(session) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertFalse(Boar.getInstance().getPlayerManager().containsKey(session));
+        for (int i = 0; i < 20; i++) {
+            this.expectFault("the removal test " + i);
+        }
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void disconnectsTheClientWhenBoarSendsThePlayerOffTheServer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        player.getSession().disconnectFromServer("the test's reason");
+
+        assertEquals("the test's reason", this.client.await(DisconnectPacket.class).getKickMessage());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Boar.getInstance().getPlayerManager().containsKey(session) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertFalse(Boar.getInstance().getPlayerManager().containsKey(session));
+        this.assertNothingFailed();
+    }
+
+    // Every platform gives the player a movement attribute, so a sprint or a speed sync without one is Boar's error.
+    @Test
+    void reportsAFaultForAPlayerWithoutAMovementAttribute() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Method syncMovementSpeed = TeleportUtil.class.getDeclaredMethod("syncMovementSpeed");
+        syncMovementSpeed.setAccessible(true);
+        onLoop(session, () -> {
+            AttributeInstance movement = player.attributes.remove(Attribute.MOVEMENT.getIdentifier());
+            try {
+                player.setSprinting(true);
+                syncMovementSpeed.invoke(player.getTeleportUtil());
+            } finally {
+                player.attributes.put(Attribute.MOVEMENT.getIdentifier(), movement);
+                player.setSprinting(false);
+            }
+            return null;
+        });
+
+        Fault sprint = this.expectFault("sprint");
+        assertNull(sprint.cause());
+        assertTrue(sprint.detail().startsWith("no movement attribute at " + PlayerData.class.getName() + ".setSprinting(PlayerData.java:"), sprint.detail());
+        assertEquals(Fault.Action.NONE, sprint.action());
+        Fault speed = this.expectFault("movement speed sync");
+        assertTrue(speed.detail().startsWith("no movement attribute at " + TeleportUtil.class.getName() + ".syncMovementSpeed(TeleportUtil.java:"), speed.detail());
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's own latency packet. Boar waits for its answer, so the packet must still reach the client, or nothing would end the wait.
+    @Test
+    void passesTheServersLatencyPacketWhenAStepThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        onLoop(session, () -> player.getCheckHolder().put(ThrowsAtLatency.class, new ThrowsAtLatency(player, thrown)));
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(1000);
+        try {
+            NetworkStackLatencyPacket ping = new NetworkStackLatencyPacket();
+            ping.setTimestamp(777_777_777L);
+            ping.setFromServer(true);
+            this.server.send(ping);
+            this.server.send(new Flush());
+            long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+            boolean got = false;
+            while (System.nanoTime() < end) {
+                for (BedrockPacket packet; (packet = this.client.received.poll(10, TimeUnit.MILLISECONDS)) != null; ) {
+                    assertFalse(packet instanceof DisconnectPacket, packet.toString());
+                    if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                        got |= latency.getTimestamp() == 777_777_777L;
+                        this.answer(latency);
+                    }
+                }
+            }
+            assertTrue(got);
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+        }
+        assertFalse(onLoop(session, player::isClosed));
+        assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on NetworkStackLatencyPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at one of Boar's own keepalives on a quiet server. Boar sends no other keepalive while it waits for that one's answer, so the keepalive must still reach the client.
+    @Test
+    void passesBoarsOwnKeepaliveWhenAStepThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        // Answers what the spawn left waiting, before the short wait.
+        this.answerLatencyFor(300);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        onLoop(session, () -> player.getCheckHolder().put(ThrowsAtKeepalive.class, new ThrowsAtKeepalive(player, thrown)));
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(500);
+        int answered;
+        try {
+            answered = this.answerLatencyFor(1500);
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+        }
+        assertTrue(answered >= 3, String.valueOf(answered));
+        assertFalse(onLoop(session, player::isClosed));
+        Fault fault = this.expectFault("step checks on NetworkStackLatencyPacket to the client");
+        assertSame(thrown, fault.cause());
+        assertEquals(Fault.Action.STATE_LOST, fault.action());
+        this.assertNothingFailed();
+    }
+
+    // Answers each latency packet the client gets for this long, fails at a disconnect, and returns how many it answered.
+    private int answerLatencyFor(long millis) throws Exception {
+        int answered = 0;
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        while (System.nanoTime() < end) {
+            for (BedrockPacket packet; (packet = this.client.received.poll(10, TimeUnit.MILLISECONDS)) != null; ) {
+                assertFalse(packet instanceof DisconnectPacket, packet.toString());
+                if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                    this.answer(latency);
+                    answered++;
+                }
+            }
+        }
+        return answered;
+    }
+
+    // The client answers each latency packet 600 milliseconds late, within max-latency-wait of a second. A timeout from its last answer would remove it.
+    @Test
+    void keepsAPlayerWhoseClientAnswersLateButWithinTheWait() throws Exception {
+        Session session = this.spawn();
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(1000);
+        try {
+            Map<NetworkStackLatencyPacket, Long> due = new HashMap<>();
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (System.nanoTime() < end) {
+                for (BedrockPacket packet; (packet = this.client.received.poll(10, TimeUnit.MILLISECONDS)) != null; ) {
+                    assertFalse(packet instanceof DisconnectPacket, packet.toString());
+                    if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                        due.put(latency, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(600));
+                    }
+                }
+                for (Iterator<Map.Entry<NetworkStackLatencyPacket, Long>> answers = due.entrySet().iterator(); answers.hasNext(); ) {
+                    Map.Entry<NetworkStackLatencyPacket, Long> answer = answers.next();
+                    if (System.nanoTime() >= answer.getValue()) {
+                        this.answer(answer.getKey());
+                        answers.remove();
+                    }
+                }
+            }
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+        }
+        assertFalse(onLoop(session, () -> Boar.getInstance().getPlayerManager().get(session).isClosed()));
+        this.assertNothingFailed();
+    }
+
+    // The client answers nothing. It times out, goes to the fallback server, is not timed out there at once, and is timed out there again after the wait.
+    @Test
+    void timesOutAPlayerAgainOnTheFallbackServerAfterAFullWait() throws Exception {
+        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        fallback.items = ITEMS;
+        this.fallbackServer = fallback.address();
+        long wait = Boar.getConfig().maxLatencyWait();
+        try {
+            Session session = this.spawn();
+            Boar.getConfig().setMaxLatencyWait(1000);
+            fallback.request.get(10, TimeUnit.SECONDS);
+            while (!(fallback.await() instanceof SetLocalPlayerAsInitializedPacket)) {
+                // The client's packets before its spawn on the fallback server.
+            }
+            // Half the wait, which the move to the fallback server began again.
+            Thread.sleep(500);
+            assertFalse(onLoop(session, () -> Boar.getInstance().getPlayerManager().get(session).isClosed()));
+            assertTrue(this.client.received.stream().noneMatch(DisconnectPacket.class::isInstance));
+
+            String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+            assertTrue(kick.endsWith(" Timed out!"), kick);
+            this.assertNothingFailed();
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+            fallback.close();
+        }
+    }
+
+    // 20 faults within a second remove the player, which boarium sends to the fallback server with the same Boar player.
+    // 20 more there remove it again, and since it is on the fallback server already, boarium disconnects it.
+    @Test
+    void sendsThePlayerToTheFallbackServerWhenBoarRemovesIt() throws Exception {
+        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        fallback.items = ITEMS;
+        this.fallbackServer = fallback.address();
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            this.faults(session, player, 0);
+
+            fallback.request.get(10, TimeUnit.SECONDS);
+            while (!(fallback.await() instanceof SetLocalPlayerAsInitializedPacket)) {
+                // The client's packets before its spawn on the fallback server.
+            }
+            assertSame(player, Boar.getInstance().getPlayerManager().get(session));
+            assertTrue(this.client.received.stream().noneMatch(DisconnectPacket.class::isInstance));
+            this.faults(session, player, 20);
+
+            String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+            assertTrue(kick.endsWith(" Something went wrong. Please join again."), kick);
+            for (int i = 0; i < 40; i++) {
+                this.expectFault("the fallback test " + i);
+            }
+            this.assertNothingFailed();
+        } finally {
+            fallback.close();
+        }
+    }
+
+    // 20 faults of places of their own, numbered from first.
+    private void faults(Session session, BoarPlayer player, int first) throws Exception {
+        onLoop(session, () -> {
+            for (int i = first; i < first + 20; i++) {
+                player.fault("the fallback test " + i, "a detail");
+            }
+            return null;
+        });
+    }
+
+    // A player whose login has not ended is disconnected with Boar's reason, not sent to the fallback server.
+    @Test
+    void disconnectsAPlayerThatTimesOutBeforeItsLoginEnds() throws Exception {
+        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        this.fallbackServer = fallback.address();
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(300);
+        try {
+            this.login(processors, 7);
+            String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+            assertTrue(kick.endsWith(" Timed out!"), kick);
+            assertFalse(fallback.request.isDone());
+            this.assertNothingFailed();
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+            fallback.close();
+        }
+    }
+
+    // 20 faults during a transfer, which then succeeds, remove the player: the removal was about the server the player left, so it stays on the new one.
+    // 20 faults there remove it again, which sends it to the fallback server.
+    @Test
+    void keepsThePlayerOnTheServerItMovesToWhenBoarRemovesItDuringTheMove() throws Exception {
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        next.items = ITEMS;
+        fallback.items = ITEMS;
+        this.fallbackServer = fallback.address();
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            CompletableFuture<Void> moved = onLoop(session, () -> session.transfer(next.address()));
+            // On the event loop after the transfer began.
+            this.faults(session, player, 100);
+            moved.get(10, TimeUnit.SECONDS);
+            this.awaitLog("Tester is moving to another server, so its removal from the last one is ignored");
+            assertEquals(next.address(), session.serverAddress());
+            assertFalse(fallback.request.isDone());
+
+            this.faults(session, player, 120);
+            fallback.request.get(10, TimeUnit.SECONDS);
+            for (int i = 100; i < 140; i++) {
+                this.expectFault("the fallback test " + i);
+            }
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+            fallback.close();
+        }
+    }
+
+    // Boar removes the player during a transfer to a server that is gone. The removal is ignored, and the failed transfer sends the player to the fallback server.
+    @Test
+    void sendsThePlayerToTheFallbackServerWhenATransferFailsAfterARemovalDuringIt() throws Exception {
+        FakeSpectrumServer gone = new FakeSpectrumServer(this.group, this.codec());
+        gone.close();
+        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        fallback.items = ITEMS;
+        this.fallbackServer = fallback.address();
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            onLoop(session, () -> {
+                session.transfer(gone.address());
+                player.getSession().disconnectFromServer("the removal");
+                return null;
+            });
+            fallback.request.get(10, TimeUnit.SECONDS);
+            this.assertNothingFailed();
+        } finally {
+            fallback.close();
+        }
+    }
+
+    // The client answers each latency packet but takes three times max-latency-wait to spawn.
+    @Test
+    void keepsAPlayerWhoseClientAnswersDuringASlowSpawn() throws Exception {
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(300);
+        try {
+            this.login(processors, 7);
+            this.startGame = this.client.await(StartGamePacket.class);
+            long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(900);
+            while (System.nanoTime() < end) {
+                for (BedrockPacket packet; (packet = this.client.received.poll(20, TimeUnit.MILLISECONDS)) != null; ) {
+                    assertFalse(packet instanceof DisconnectPacket, packet.toString());
+                    if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                        this.answer(latency);
+                    }
+                }
+            }
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+        }
+        Session session = this.finishSpawn();
+        assertFalse(onLoop(session, () -> Boar.getInstance().getPlayerManager().get(session).isClosed()));
+        this.assertNothingFailed();
+    }
+
+    // The test client answers no latency packet.
+    @Test
+    void takesAPlayerWhoseClientStopsAnsweringOffItsServer() throws Exception {
+        this.spawn();
+        long wait = Boar.getConfig().maxLatencyWait();
+        Boar.getConfig().setMaxLatencyWait(300);
+        try {
+            String kick = this.client.await(DisconnectPacket.class).getKickMessage();
+            assertTrue(kick.endsWith(" Timed out!"), kick);
+        } finally {
+            Boar.getConfig().setMaxLatencyWait(wait);
+        }
         this.assertNothingFailed();
     }
 
@@ -3636,6 +4010,44 @@ class BoarSessionTest extends BoarSessionBase {
         @Override
         public void after(BoarPacketContext context, boolean fromClient) {
             if (this.type.isInstance(context.packet())) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // A check that throws at the server's latency packet of timestamp 777777777.
+    @CheckInfo(name = "ThrowsAtLatency")
+    private static final class ThrowsAtLatency extends BaseCheck implements PacketCheck {
+        private final RuntimeException thrown;
+
+        ThrowsAtLatency(BoarPlayer player, RuntimeException thrown) {
+            super(player);
+            this.thrown = thrown;
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof NetworkStackLatencyPacket latency && latency.getTimestamp() == 777_777_777L) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // A check that throws at the first latency packet to the client it sees, once. The server of the test sends none, so it is one of Boar's own keepalives.
+    @CheckInfo(name = "ThrowsAtKeepalive")
+    private static final class ThrowsAtKeepalive extends BaseCheck implements PacketCheck {
+        private final RuntimeException thrown;
+        private boolean done;
+
+        ThrowsAtKeepalive(BoarPlayer player, RuntimeException thrown) {
+            super(player);
+            this.thrown = thrown;
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (!this.done && context.packet() instanceof NetworkStackLatencyPacket) {
+                this.done = true;
                 throw this.thrown;
             }
         }

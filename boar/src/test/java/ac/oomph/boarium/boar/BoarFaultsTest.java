@@ -83,7 +83,7 @@ class BoarFaultsTest {
             System.setErr(stderr);
         }
         String log = logged.toString(StandardCharsets.UTF_8);
-        assertEquals(1, log.split(" ERROR Boar - Error in the default listener test: its detail" + n + "java.lang.IllegalStateException: thrown by the test" + n + "\tat ", -1).length - 1, log);
+        assertEquals(1, log.split(" ERROR Boar - Error in the default listener test: its detail \\(Boar went on\\)" + n + "java.lang.IllegalStateException: thrown by the test" + n + "\tat ", -1).length - 1, log);
         assertSame(cause, TestBoar.expectFault("the default listener test").cause());
     }
 

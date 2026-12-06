@@ -90,6 +90,8 @@ public final class Session {
     private long runtimeId;
     private int dimension;
     private boolean inFallback;
+    // Set once the login is done. A fallback before then would start a transfer during the login.
+    private boolean started;
     private CompletableFuture<Void> transfer;
     private String queuedAddr;
     private CompletableFuture<Void> queued;
@@ -145,7 +147,8 @@ public final class Session {
             if (!joined.hook(() -> joined.processor.startGame(joined, startGame))) {
                 return CompletableFuture.failedFuture(new IllegalStateException("the processor failed at StartGame"));
             }
-            return ClientGameStart.start(session, startGame, next.data().items(), 0)
+            // The processor gets the client's answers to latency packets before the spawn too, since the processor sees what the client is sent from StartGame on.
+            return ClientGameStart.start(session, startGame, next.data().items(), 0, latency -> joined.hook(() -> joined.processor.client(joined, List.of(new PacketContext(null, latency)))))
                     .applyToEither(next.closed(), spawned -> spawned)
                     .thenCompose(spawned -> joined.hook(() -> joined.processor.spawned(joined))
                             ? next.handshake().spawn()
@@ -201,6 +204,7 @@ public final class Session {
 
     private void start() {
         this.loop.execute(() -> {
+            this.started = true;
             // A transfer the server asked for during the login can have started already, and taken the server away.
             ServerConn server = this.server;
             if (ClientDisconnect.ended(this.session).isDone()) {
@@ -251,21 +255,34 @@ public final class Session {
         server.channel().closeFuture().addListener(closed -> this.execute(() -> {
             if (server == this.server && this.transfer == null) {
                 this.server = null;
-                this.fallback();
+                this.fallback(CANT_CONNECT);
             }
         }));
     }
 
+    /**
+     * Takes the player off its server, as when the server is lost: to the fallback server, or off the proxy with {@code reason} when there is none, the player went there already, or its login is not done.
+     * During a transfer it does nothing, since the player is leaving that server already.
+     */
+    public void leaveServer(String reason) {
+        this.execute(() -> {
+            if (this.transfer != null) {
+                LOG.info("{} is moving to another server, so its removal from the last one is ignored: {}", this.client.identity().displayName(), reason);
+                return;
+            }
+            this.fallback(reason);
+        });
+    }
+
     // One fallback try, as spectrum-internal's fallback.
-    private void fallback() {
+    private void fallback(String reason) {
         if (ClientDisconnect.ended(this.session).isDone()) {
             return;
         }
-        if (this.settings.fallbackServer() == null || this.inFallback) {
-            ClientDisconnect.disconnect(this.session, CANT_CONNECT);
+        if (this.settings.fallbackServer() == null || this.inFallback || !this.started) {
+            ClientDisconnect.disconnect(this.session, reason);
             return;
         }
-        this.inFallback = true;
         this.startTransfer(this.settings.fallbackServer(), new CompletableFuture<>(), true);
     }
 
@@ -305,9 +322,7 @@ public final class Session {
         }
         this.transfer = done;
         // A transfer away from the fallback allows another fallback; a fallback that only succeeds does not, so a fallback server that keeps dropping the player cannot hold it in a loop.
-        if (!toFallback) {
-            this.inFallback = false;
-        }
+        this.inFallback = toFallback;
         TransferScreen.freeze(this::sendFromProxy, this.runtimeId);
         this.flushToClient();
         ServerConn old = this.server;
@@ -347,7 +362,7 @@ public final class Session {
                     this.queued.completeExceptionally(new IllegalStateException("the transfer before it failed"));
                     this.queued = null;
                 }
-                this.fallback();
+                this.fallback(CANT_CONNECT);
                 return;
             }
             TransferScreen.clear(this::sendFromProxy, next.data());
@@ -482,7 +497,7 @@ public final class Session {
     // A packet of the proxy's own to the client, which the processor sees as one from the server, so that it knows what the client was shown; it goes out with the next flushToClient.
     // The processor cannot drop it, since the client needs each of these to move from the old server's world to the next one.
     private void sendFromProxy(BedrockPacket packet) {
-        if (this.processor != Processor.NONE && !this.hook(() -> this.processor.server(this, new PacketContext(null, packet)))) {
+        if (this.processor != Processor.NONE && !this.hook(() -> this.processor.server(this, new PacketContext(null, packet, false)))) {
             ReferenceCountUtil.release(packet);
             return;
         }
