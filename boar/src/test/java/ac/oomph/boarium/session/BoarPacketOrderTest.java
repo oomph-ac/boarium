@@ -1192,7 +1192,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // Whether the player is in creative, has jump boost, a velocity from the server and the fire flag, whether the block above the floor is air, and whether Boar has the pig.
     private static String model(BoarPlayer player, Vector3i floor) {
-        return (player.gameType == GameType.CREATIVE ? "CREATIVE" : "other") + " " + player.hasEffect(Effect.JUMP_BOOST) + " " + (player.certainVelocity != null) + " " + player.getFlagTracker().has(EntityFlag.ON_FIRE)
+        return (player.actorGameType.gameType == GameType.CREATIVE ? "CREATIVE" : "other") + " " + player.hasEffect(Effect.JUMP_BOOST) + " " + (player.certainVelocity != null) + " " + player.getFlagTracker().has(EntityFlag.ON_FIRE)
                 + " " + player.compensatedWorld.getBlockState(floor.add(0, 1, 0), 0).isAir() + " " + (player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
     }
 
@@ -1238,7 +1238,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             @Override
             public void before(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof PlayerAuthInputPacket) {
-                    atInput.add(context.player().gameType);
+                    atInput.add(context.player().actorGameType.gameType);
                 }
             }
         };
@@ -1692,12 +1692,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
             int answers = seen.seen.size();
             this.answer(latency);
             awaitOnLoop(session, () -> seen.seen.size() > answers);
-            if (onLoop(session, () -> player.gameType) == GameType.CREATIVE) {
+            if (onLoop(session, () -> player.actorGameType.gameType) == GameType.CREATIVE) {
                 break;
             }
         }
 
-        assertEquals(GameType.CREATIVE, onLoop(session, () -> player.gameType));
+        assertEquals(GameType.CREATIVE, onLoop(session, () -> player.actorGameType.gameType));
         assertEquals("NetworkStackLatencyPacket gameType=CREATIVE", seen.seen.getLast(), seen.seen.toString());
         this.assertNothingFailed();
     }
@@ -2136,12 +2136,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(gameType(FakeSpectrumServer.RUNTIME_ID, GameType.SURVIVAL));
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(UpdatePlayerGameTypePacket.class);
-        assertNotEquals(GameType.ADVENTURE, onLoop(session, () -> player.gameType));
+        assertNotEquals(GameType.ADVENTURE, onLoop(session, () -> player.actorGameType.gameType));
 
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         this.assertNothingFailed();
     }
 
@@ -2155,13 +2155,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(abilities(FakeSpectrumServer.RUNTIME_ID, Ability.INSTABUILD));
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(UpdateAbilitiesPacket.class);
-        assertFalse(onLoop(session, () -> player.abilities.contains(Ability.MAY_FLY)));
+        assertFalse(onLoop(session, () -> player.abilities.abilities.contains(Ability.MAY_FLY)));
 
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.abilities.contains(Ability.MAY_FLY));
-        assertFalse(onLoop(session, () -> player.abilities.contains(Ability.FLYING) || player.abilities.contains(Ability.INSTABUILD)));
+        awaitOnLoop(session, () -> player.abilities.abilities.contains(Ability.MAY_FLY));
+        assertFalse(onLoop(session, () -> player.abilities.abilities.contains(Ability.FLYING) || player.abilities.abilities.contains(Ability.INSTABUILD)));
         this.assertNothingFailed();
     }
 
@@ -2186,10 +2186,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 List.of(layer(AbilityLayer.Type.BASE, Set.of(), Set.of(Ability.MAY_FLY))),
                 List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY), Set.of(Ability.MAY_FLY)), layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))))) {
             this.sendAbilities(layers);
-            mayFly.add(onLoop(session, () -> player.abilities.contains(Ability.MAY_FLY)));
+            mayFly.add(onLoop(session, () -> player.abilities.abilities.contains(Ability.MAY_FLY)));
         }
         assertEquals(List.of(false, true, true, false, false, false), mayFly);
-        assertTrue(onLoop(session, () -> player.abilities.contains(Ability.BUILD)));
+        assertTrue(onLoop(session, () -> player.abilities.abilities.contains(Ability.BUILD)));
         this.assertNothingFailed();
     }
 
@@ -2210,7 +2210,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertFalse(onLoop(session, () -> player.getFlagTracker().isFlying()));
 
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))));
-        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.getFlagTracker().isFlying())));
         this.assertNothingFailed();
     }
 
@@ -2221,10 +2221,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.answerTheBatchesSoFar();
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.BUILD), Set.of(Ability.FLYING, Ability.BUILD))));
-        assertEquals(List.of(false, true, true, true), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(false, true, true, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
 
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of())));
-        assertEquals(List.of(false, true, false, true), onLoop(session, () -> List.of(player.abilities.contains(Ability.MAY_FLY), player.abilities.contains(Ability.FLYING), player.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(false, true, false, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
         this.assertNothingFailed();
     }
 
@@ -3498,7 +3498,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
         assertTrue(toClient.stream().anyMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
         this.answerEach(toClient);
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         assertEquals(0.42F, onLoop(session, () -> player.certainVelocity.getVelocity().y), 1e-6F);
         Fault fault = this.expectFault("step checks on SetEntityMotionPacket to the client");
         assertSame(thrown, fault.cause());
@@ -3521,7 +3521,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
         assertTrue(toClient.stream().anyMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
         this.answerEach(toClient);
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         assertEquals(0.42F, onLoop(session, () -> player.certainVelocity.getVelocity().y), 1e-6F);
         assertEquals(Fault.Action.NONE, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
         this.assertNothingFailed();
@@ -3543,7 +3543,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertTrue(toClient.stream().anyMatch(MovePlayerPacket.class::isInstance), toClient.toString());
         assertTrue(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
         this.answerEach(toClient);
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on MovePlayerPacket to the client").action());
         this.assertNothingFailed();
     }
@@ -3582,7 +3582,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
         assertTrue(toClient.stream().noneMatch(SetEntityMotionPacket.class::isInstance), toClient.toString());
         this.answerEach(toClient);
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
         this.assertNothingFailed();
     }
@@ -3757,7 +3757,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<BedrockPacket> toClient = this.toClientUntilLatencyAfter(SetPlayerGameTypePacket.class);
         assertTrue(toClient.stream().noneMatch(MoveEntityAbsolutePacket.class::isInstance), toClient.toString());
         this.answerEach(toClient);
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         Vec3 after = onLoop(session, () -> player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getAcknowledgedPositionTarget().clone());
         assertEquals(List.of(before.x, before.y, before.z), List.of(after.x, after.y, after.z));
         assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on MoveEntityAbsolutePacket to the client").action());
@@ -4230,12 +4230,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         List<BedrockPacket> toClient = new ArrayList<>();
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetTimePacket.class, toClient::add);
         assertTrue(this.toClientUntilAFence().stream().noneMatch(SetPlayerGameTypePacket.class::isInstance));
-        assertNotEquals(GameType.ADVENTURE, onLoop(session, () -> player.gameType));
+        assertNotEquals(GameType.ADVENTURE, onLoop(session, () -> player.actorGameType.gameType));
 
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.gameType == GameType.ADVENTURE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.ADVENTURE);
         this.assertNothingFailed();
     }
 
@@ -4625,7 +4625,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 case InteractPacket ignored -> this.seen.add(name + " pendingLeave=" + this.player.vehicleData.pendingLeave);
                 case ContainerClosePacket ignored -> this.seen.add(name + " open=" + (this.player.compensatedInventory.openContainer != null));
                 case ServerboundLoadingScreenPacket ignored -> this.seen.add(name + " inLoadingScreen=" + this.player.inLoadingScreen);
-                case NetworkStackLatencyPacket ignored -> this.seen.add(name + " gameType=" + this.player.gameType);
+                case NetworkStackLatencyPacket ignored -> this.seen.add(name + " gameType=" + this.player.actorGameType.gameType);
                 case PlayerAuthInputPacket ignored -> this.seen.add(name + " tick=" + this.player.tick + " dirtyRiptide=" + this.player.dirtyRiptide);
                 default -> {
                 }

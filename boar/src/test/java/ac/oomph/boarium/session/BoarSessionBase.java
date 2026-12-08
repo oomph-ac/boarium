@@ -256,8 +256,8 @@ abstract class BoarSessionBase {
         this.server.send(survival);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetPlayerGameTypePacket.class);
-        awaitOnLoop(session, () -> player.gameType == GameType.SURVIVAL);
-        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.gameType));
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.SURVIVAL);
+        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.actorGameType.gameType));
         return player;
     }
 

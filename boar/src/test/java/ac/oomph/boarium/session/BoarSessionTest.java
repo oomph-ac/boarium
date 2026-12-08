@@ -969,7 +969,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(unknown);
         this.server.send(new Flush());
         assertEquals(99, this.answerLatencyAfter(SetPlayerGameTypePacket.class).getGamemode());
-        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.gameType));
+        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.actorGameType.gameType));
         this.assertNothingFailed();
     }
 
@@ -2913,7 +2913,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(creative);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetPlayerGameTypePacket.class);
-        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.CREATIVE);
         this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(jadeBoots).count(1).build(), 3);
         assertEquals(List.of(1, 1), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getCount(),
                 player.compensatedInventory.inventoryContainer.get(0).getData().getCount())));
@@ -3390,7 +3390,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(abilities);
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateAbilitiesPacket.class);
-        awaitOnLoop(session, () -> player.abilities.contains(Ability.MAY_FLY));
+        awaitOnLoop(session, () -> player.abilities.abilities.contains(Ability.MAY_FLY));
         this.inputs(session, 1, 1);
         assertTrue(this.startsASprint(session, player, 6, 2));
         this.assertNothingFailed();
@@ -4653,7 +4653,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(gameType);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetPlayerGameTypePacket.class);
-        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE && player.compensatedInventory.getCreativeData().containsKey(7));
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.CREATIVE && player.compensatedInventory.getCreativeData().containsKey(7));
         this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
 
         assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftCreativeAction(7, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(SHIELD, 1, 0)}, 1),
@@ -6296,7 +6296,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(creative);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetPlayerGameTypePacket.class);
-        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.CREATIVE);
         ItemData water = ItemData.builder().definition(WATER_BUCKET).count(1).build();
         this.giveAndAcknowledge(session, player, 0, water);
         Vector3i feet = this.standOnAStoneFloor(session);
