@@ -6704,6 +6704,81 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player holds stone. The server sent a stone floor 3 chunks east, and the client clicks the top of a block of it whose coordinates add up to 0. The click is out of reach,
+    // so Boar places nothing there, and the server does not get it. A click on the air at 0, 0, 0 is not out of reach.
+    @Test
+    void placesNoBlockOutOfReachWhoseCoordinatesAddUpToZero() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3f start = this.startGame.getPlayerPosition();
+        int x = ((start.getFloorX() >> 4) + 3) * 16 + 5;
+        Vector3i clicked = Vector3i.from(x, 0, -x);
+        this.sendChunk(x >> 4, -x >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(x >> 4, -x >> 4) != null);
+        assertFalse(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked, 0).isAir()));
+
+        this.client.session.get().sendPacket(this.place(clicked, start, stones()));
+        this.client.session.get().sendPacket(this.clickAir(0, stones()));
+        this.client.session.get().sendPacket(hold(0));
+        List<BedrockPacket> toServer = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            toServer.add(packet);
+        }
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.up(), 0).isAir()));
+        assertEquals(List.of(1), toServer.stream().filter(InventoryTransactionPacket.class::isInstance).map(packet -> ((InventoryTransactionPacket) packet).getActionType()).toList());
+        this.assertNothingFailed();
+    }
+
+    // A spear jab is an ITEM_USE of action 3 at 0, 0, 0 (GameMode::baseUseItemAsAttack), whose reach the server does not check (ItemUseInventoryTransaction::handle). The player stands more than 12
+    // blocks from 0, 0, 0, and the jab reaches the server with no violation, with mitigations on and off.
+    @Test
+    void passesASpearJabFarFromTheOriginWithMitigationsOn() throws Exception {
+        assertEquals(List.of(List.of(3), List.of()), this.jab(false));
+    }
+
+    @Test
+    void passesASpearJabFarFromTheOriginWithMitigationsOff() throws Exception {
+        assertEquals(List.of(List.of(3), List.of()), this.jab(true));
+    }
+
+    // An action 3 that names a block 100 blocks away is no jab, so Boar checks its reach, and the server does not get it.
+    @Test
+    void checksTheReachOfAnAction3ThatNamesABlock() throws Exception {
+        assertEquals(List.of(), this.jab(false, true).getFirst());
+    }
+
+    // The action types of the transactions the server gets for a jab with stone in hand, and the violations of the jab.
+    private List<List<?>> jab(boolean mitigationsOff) throws Exception {
+        return this.jab(mitigationsOff, false);
+    }
+
+    // As above, with the jab naming 0, 0, 0 or else a block 100 blocks east of the player
+    private List<List<?>> jab(boolean mitigationsOff, boolean namesABlock) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        assertTrue(this.startGame.getPlayerPosition().length() > 12);
+        onLoop(session, () -> {
+            player.setDisableMitigations(mitigationsOff);
+            return null;
+        });
+        InventoryTransactionPacket jab = this.clickAir(0, stones());
+        jab.setActionType(3);
+        jab.setBlockPosition(namesABlock ? this.startGame.getPlayerPosition().toInt().add(100, 0, 0) : Vector3i.ZERO);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(jab);
+            this.client.session.get().sendPacket(hold(0));
+            for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+                toServer.add(packet);
+            }
+            return null;
+        });
+        this.assertNothingFailed();
+        return List.of(toServer.stream().filter(InventoryTransactionPacket.class::isInstance).map(packet -> ((InventoryTransactionPacket) packet).getActionType()).toList(), violations);
+    }
+
     // A hashed runtime ID that is no state of the palette, such as a block of a newer Bedrock version, is a full cube that Boar can send back.
     @Test
     void standsOnABlockItDoesNotKnow() throws Exception {
