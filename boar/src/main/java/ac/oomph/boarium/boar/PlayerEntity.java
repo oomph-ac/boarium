@@ -67,7 +67,7 @@ final class PlayerEntity implements Entity {
         release.setHotbarSlot(inventory.heldItemSlot);
         release.setItemInHand(inventory.inventoryContainer.getHeldItemData());
         // The head position from the client's input before the one Boar is handling
-        release.setHeadPosition(Vector3f.from(this.player.unvalidatedPosition.x, this.player.unvalidatedNativeOriginY, this.player.unvalidatedPosition.z));
+        release.setHeadPosition(Vector3f.from(this.player.claim.position().x, this.player.claim.nativeOriginY(), this.player.claim.position().z));
         this.player.injectClientPacket(release);
     }
 
