@@ -1,14 +1,10 @@
 package ac.oomph.boarium.protocol;
 
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
-import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168_hotfix4;
 import org.cloudburstmc.protocol.bedrock.codec.v2169.Bedrock_v2169;
 import org.cloudburstmc.protocol.bedrock.codec.v2193.Bedrock_v2193;
 import org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225;
-import org.cloudburstmc.protocol.bedrock.codec.v924.Bedrock_v924;
-import org.cloudburstmc.protocol.bedrock.codec.v944.Bedrock_v944;
-import org.cloudburstmc.protocol.bedrock.codec.v975.Bedrock_v975;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class BedrockVersionsTest {
     private static final List<BedrockCodec> CODECS = List.of(
-            Bedrock_v924.CODEC, Bedrock_v944.CODEC, Bedrock_v975.CODEC, Bedrock_v1001.CODEC,
+            AutoCraftCodecs.V924, AutoCraftCodecs.V944, AutoCraftCodecs.V975, AutoCraftCodecs.V1001,
             Bedrock_v2168_hotfix4.CODEC, Bedrock_v2169.CODEC, Bedrock_v2193.CODEC, Bedrock_v2225.CODEC);
 
     @Test

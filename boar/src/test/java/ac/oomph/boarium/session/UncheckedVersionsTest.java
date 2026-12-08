@@ -6,6 +6,7 @@ import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.client.ClientListener;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.client.TestClient;
+import ac.oomph.boarium.protocol.BedrockVersions;
 import ac.oomph.boarium.server.packet.Flush;
 import ac.oomph.boarium.transport.TcpTransport;
 import io.netty.buffer.ByteBuf;
@@ -69,7 +70,7 @@ class UncheckedVersionsTest {
     private final ByteArrayOutputStream logged = new ByteArrayOutputStream();
 
     static List<Named<BedrockCodec>> codecs() {
-        return List.of(Named.of("26.0", Bedrock_v924.CODEC), Named.of("26.10", Bedrock_v944.CODEC));
+        return List.of(Named.of("26.0", BedrockVersions.codec(Bedrock_v924.CODEC.getProtocolVersion())), Named.of("26.10", BedrockVersions.codec(Bedrock_v944.CODEC.getProtocolVersion())));
     }
 
     @BeforeEach
