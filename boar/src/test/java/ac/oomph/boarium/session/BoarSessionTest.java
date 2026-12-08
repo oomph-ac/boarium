@@ -4901,7 +4901,7 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertEquals(List.of(), violations);
-        assertEquals(List.of(64, false), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.pendingRequests.containsKey(-3))));
+        assertEquals(List.of(64, List.of()), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.pendingRequests.get(-3))));
         this.assertNothingFailed();
     }
 
@@ -5444,6 +5444,113 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of("minecraft:elytra", true, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier(),
                 player.compensatedInventory.armorContainer.get(1).isEmpty(), player.compensatedInventory.armorContainer.getBacking(1).isEmpty())));
         this.assertNothingFailed();
+    }
+
+    // The player has leather boots in slot 5, an elytra in slot 6 and its inventory open. One packet has two requests with the same ID: the first puts the boots on, armor slot 3,
+    // and the second swaps the elytra into that slot. The client never sends the ID of a request that waits for its answer, so Boar refuses the second: it predicts nothing for it,
+    // and the server does not get it. The server accepts the first, and Boar's armor slot 3 holds the boots.
+    @Test
+    void refusesARequestWithTheIdOfAnotherInItsPacket() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveBootsAndAnElytraAndOpenTheInventory(session, player);
+        ItemStackRequestPacket requests = request(-3, new PlaceAction(1, slotData(5, 40), containerSlot(ContainerSlotType.ARMOR, 3)));
+        requests.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new SwapAction(containerSlot(ContainerSlotType.ARMOR, 3), slotData(6, 30))}, new String[0]));
+        this.client.session.get().sendPacket(requests);
+        BedrockPacket toServer;
+        while (!((toServer = this.server.await()) instanceof ItemStackRequestPacket)) {
+            // The client's other packets.
+        }
+        int requestsToServer = ((ItemStackRequestPacket) toServer).getRequests().size();
+
+        this.acceptTheBootsOn(-3);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of("minecraft:leather_boots", "minecraft:elytra", 1), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier(), requestsToServer)));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the second request comes in a packet of its own while the first waits for its answer. The server gets only the first packet.
+    @Test
+    void refusesARequestWithTheIdOfOneThatWaitsForItsAnswer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveBootsAndAnElytraAndOpenTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(5, 40), containerSlot(ContainerSlotType.ARMOR, 3))));
+        this.client.session.get().sendPacket(request(-3, new SwapAction(containerSlot(ContainerSlotType.ARMOR, 3), slotData(6, 30))));
+        this.client.session.get().sendPacket(hold(0));
+        List<BedrockPacket> toServer = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            toServer.add(packet);
+        }
+        assertEquals(1, toServer.stream().filter(ItemStackRequestPacket.class::isInstance).count());
+
+        this.acceptTheBootsOn(-3);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of("minecraft:leather_boots", "minecraft:elytra"), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier())));
+        this.assertNothingFailed();
+    }
+
+    // As above, but 64 requests with other IDs come between the two, after which Boar holds no more the answer of the first. The server gets only the first two packets.
+    @Test
+    void refusesARequestWithTheIdOfOneThatOtherRequestsPushedOut() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveBootsAndAnElytraAndOpenTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(5, 40), containerSlot(ContainerSlotType.ARMOR, 3))));
+        ItemStackRequestPacket others = new ItemStackRequestPacket();
+        for (int id = -5; id > -5 - 2 * 64; id -= 2) {
+            others.getRequests().add(new ItemStackRequest(id, new ItemStackRequestAction[]{new PlaceAction(1, slotData(7, 0), containerSlot(ContainerSlotType.ARMOR, 0))}, new String[0]));
+        }
+        this.client.session.get().sendPacket(others);
+        this.client.session.get().sendPacket(request(-3, new SwapAction(containerSlot(ContainerSlotType.ARMOR, 3), slotData(6, 30))));
+        this.client.session.get().sendPacket(hold(0));
+        List<BedrockPacket> toServer = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            toServer.add(packet);
+        }
+        assertEquals(List.of(1, 64), toServer.stream().filter(ItemStackRequestPacket.class::isInstance).map(packet -> ((ItemStackRequestPacket) packet).getRequests().size()).toList());
+        this.assertNothingFailed();
+    }
+
+    // As above, with the ID the client gives the next request. Boar takes both, and the server gets both.
+    @Test
+    void takesTwoRequestsOfAPacketWithTheirOwnIds() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveBootsAndAnElytraAndOpenTheInventory(session, player);
+        ItemStackRequestPacket requests = request(-3, new PlaceAction(1, slotData(5, 40), containerSlot(ContainerSlotType.ARMOR, 3)));
+        requests.getRequests().add(new ItemStackRequest(-5, new ItemStackRequestAction[]{new SwapAction(containerSlot(ContainerSlotType.ARMOR, 3), slotData(6, 30))}, new String[0]));
+        this.client.session.get().sendPacket(requests);
+        BedrockPacket toServer;
+        while (!((toServer = this.server.await()) instanceof ItemStackRequestPacket)) {
+            // The client's other packets.
+        }
+        assertEquals(2, ((ItemStackRequestPacket) toServer).getRequests().size());
+        assertEquals(List.of("minecraft:elytra", "minecraft:leather_boots"), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier())));
+        this.assertNothingFailed();
+    }
+
+    private void giveBootsAndAnElytraAndOpenTheInventory(Session session, BoarPlayer player) throws Exception {
+        this.giveAndAcknowledge(session, player, 5, ItemData.builder().definition(LEATHER_BOOTS).count(1).usingNetId(true).netId(40).build());
+        this.server.send(slot(ContainerId.INVENTORY, 6, ItemData.builder().definition(ELYTRA).count(1).usingNetId(true).netId(30).build(), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(6).isEmpty());
+        this.openTheInventory(session, player);
+    }
+
+    // The server accepts the request that puts the boots of slot 5 on, and the client answers.
+    private void acceptTheBootsOn(int requestId) throws Exception {
+        ItemStackResponsePacket accepted = new ItemStackResponsePacket();
+        accepted.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, requestId, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR, List.of(new ItemStackResponseSlot(5, 5, 0, 0, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR, null)),
+                new ItemStackResponseContainer(ContainerSlotType.ARMOR, List.of(new ItemStackResponseSlot(3, 3, 1, 42, "", 0, "")), new FullContainerName(ContainerSlotType.ARMOR, null)))));
+        this.server.send(accepted);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
     }
 
     // The player has an elytra in slot 6 and its inventory open. The client puts the elytra on, armor slot 1, by a request the server has not answered, and then starts to glide.
