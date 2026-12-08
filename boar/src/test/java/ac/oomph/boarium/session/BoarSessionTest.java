@@ -2960,6 +2960,41 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player wears leather boots and holds boots with Depth Strider, and clicks the air claiming leather boots without the enchantment. The server refuses a click whose
+    // item differs in its tags, so Boar keeps the leather boots on the feet and the Depth Strider boots in the hand.
+    @Test
+    void wearsNothingForAClickOnTheAirWhoseItemHasOtherTags() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = ItemData.builder().definition(LEATHER_BOOTS).count(1).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, boots, depthStriderBoots(), boots);
+        assertEquals(List.of(false, true), after.stream().map(item -> item.getTag() != null).toList());
+        this.assertNothingFailed();
+    }
+
+    // As above, with the claimed boots having Depth Strider but a count of 2.
+    @Test
+    void wearsNothingForAClickOnTheAirWhoseItemHasAnotherCount() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = ItemData.builder().definition(LEATHER_BOOTS).count(1).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, boots, depthStriderBoots(), depthStriderBoots().toBuilder().count(2).build());
+        assertEquals(List.of(false, true), after.stream().map(item -> item.getTag() != null).toList());
+        this.assertNothingFailed();
+    }
+
+    // As above, with the held Depth Strider boots damaged and the claimed ones not. The server does not compare the damage, so Boar puts the Depth Strider boots on.
+    @Test
+    void wearsBootsForAClickOnTheAirWhoseItemHasAnotherDamage() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = ItemData.builder().definition(LEATHER_BOOTS).count(1).build();
+        ItemData damaged = depthStriderBoots().toBuilder().tag(depthStriderBoots().getTag().toBuilder().putInt("Damage", 3).build()).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, boots, damaged, depthStriderBoots());
+        assertEquals(List.of(true, false), after.stream().map(item -> item.getTag() != null).toList());
+        this.assertNothingFailed();
+    }
+
     private static ItemData depthStriderBoots() {
         NbtMap depthStrider = NbtMap.builder().putShort("id", (short) DEPTH_STRIDER).putShort("lvl", (short) 3).build();
         return ItemData.builder().definition(LEATHER_BOOTS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, depthStrider).build()).build();
@@ -5119,6 +5154,112 @@ class BoarSessionTest extends BoarSessionBase {
 
     private static ItemData withRepairCost(ItemData item, int repairCost) {
         return item.toBuilder().tag(item.getTag().toBuilder().putInt("RepairCost", repairCost).build()).build();
+    }
+
+    // The player has an anvil open with two pairs of Depth Strider boots, combines them and the server accepts. Then the client clicks the air with the result, claiming it
+    // with the RepairCost of 1 the anvil writes, and Boar wears it.
+    @Test
+    void wearsBootsCombinedInTheAnvil() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap combined = depthStriderBoots().getTag().toBuilder().putInt("RepairCost", 1).build();
+        assertEquals(combined, this.clickTheAirWithTheAnvilsResult(session, player, Map.of(1, depthStriderBoots(), 2, depthStriderBoots()), anvilCraft(-21, true, 2),
+                depthStriderBoots().toBuilder().tag(combined).build()));
+        this.assertNothingFailed();
+    }
+
+    // The player has an anvil open with Depth Strider boots, renames them Fast and the server accepts. Then the client clicks the air with the result, claiming it with the
+    // name and the RepairCost of 0 the anvil writes, and Boar wears it.
+    @Test
+    void wearsBootsRenamedInTheAnvil() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap renamed = depthStriderBoots().getTag().toBuilder().putCompound("display", NbtMap.builder().putString("Name", "Fast").build()).putInt("RepairCost", 0).build();
+        assertEquals(renamed, this.clickTheAirWithTheAnvilsResult(session, player, Map.of(1, depthStriderBoots()), anvilCraft(-21, false, 2, "Fast"),
+                depthStriderBoots().toBuilder().tag(renamed).build()));
+        this.assertNothingFailed();
+    }
+
+    // As in the combine above, with the client claiming the boots without the RepairCost the anvil writes. Boar does not wear them.
+    @Test
+    void wearsNothingForCombinedBootsClaimedWithoutTheirRepairCost() throws Exception {
+        this.assertNothingWornAfterTheAnvil(Map.of(1, depthStriderBoots(), 2, depthStriderBoots()), anvilCraft(-21, true, 2), depthStriderBoots().getTag());
+    }
+
+    // As above, with the client claiming a RepairCost of 3.
+    @Test
+    void wearsNothingForCombinedBootsClaimedWithAnotherRepairCost() throws Exception {
+        this.assertNothingWornAfterTheAnvil(Map.of(1, depthStriderBoots(), 2, depthStriderBoots()), anvilCraft(-21, true, 2),
+                depthStriderBoots().getTag().toBuilder().putInt("RepairCost", 3).build());
+    }
+
+    // As in the rename above, with the client claiming the boots without the name and the RepairCost the anvil writes. Boar does not wear them.
+    @Test
+    void wearsNothingForRenamedBootsClaimedWithoutTheirName() throws Exception {
+        this.assertNothingWornAfterTheAnvil(Map.of(1, depthStriderBoots()), anvilCraft(-21, false, 2, "Fast"), depthStriderBoots().getTag());
+    }
+
+    // As above, with the client claiming the boots named Slow.
+    @Test
+    void wearsNothingForRenamedBootsClaimedWithAnotherName() throws Exception {
+        this.assertNothingWornAfterTheAnvil(Map.of(1, depthStriderBoots()), anvilCraft(-21, false, 2, "Fast"),
+                depthStriderBoots().getTag().toBuilder().putCompound("display", NbtMap.builder().putString("Name", "Slow").build()).putInt("RepairCost", 0).build());
+    }
+
+    // As in the rename above, but the server answers with the name Fast! and the filtered name F***, which the client puts on the boots. The client claims them so, and Boar
+    // wears them.
+    @Test
+    void wearsBootsRenamedInTheAnvilWithTheServersName() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap renamed = depthStriderBoots().getTag().toBuilder().putCompound("display", NbtMap.builder().putString("Name", "Fast!").putString("FilteredName", "F***").build())
+                .putInt("RepairCost", 0).build();
+        assertEquals(renamed, this.clickTheAirWithTheAnvilsResult(session, player, Map.of(1, depthStriderBoots()), anvilCraft(-21, false, 2, "Fast"), "Fast!", "F***",
+                depthStriderBoots().toBuilder().tag(renamed).build()));
+        this.assertNothingFailed();
+    }
+
+    // As above, with the client claiming the boots with the name it asked for, not the server's. Boar does not wear them.
+    @Test
+    void wearsNothingForBootsRenamedInTheAnvilClaimedWithoutTheServersName() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap asked = depthStriderBoots().getTag().toBuilder().putCompound("display", NbtMap.builder().putString("Name", "Fast").build()).putInt("RepairCost", 0).build();
+        assertNull(this.clickTheAirWithTheAnvilsResult(session, player, Map.of(1, depthStriderBoots()), anvilCraft(-21, false, 2, "Fast"), "Fast!", "F***",
+                depthStriderBoots().toBuilder().tag(asked).build()));
+        this.assertNothingFailed();
+    }
+
+    private void assertNothingWornAfterTheAnvil(Map<Integer, ItemData> uiItems, ItemStackRequestPacket request, NbtMap claimed) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        assertNull(this.clickTheAirWithTheAnvilsResult(session, player, uiItems, request, depthStriderBoots().toBuilder().tag(claimed).build()));
+        this.assertNothingFailed();
+    }
+
+    // The player has an anvil open with these items in its input and material slots, slots 1 and 2 of the UI container, and the client makes this request, which the server
+    // accepts. Then the client clicks the air with the result in hotbar slot 2, claiming this item. Returns the tag of the item Boar wears on the feet, or null for none.
+    private NbtMap clickTheAirWithTheAnvilsResult(Session session, BoarPlayer player, Map<Integer, ItemData> uiItems, ItemStackRequestPacket request, ItemData claimed) throws Exception {
+        return this.clickTheAirWithTheAnvilsResult(session, player, uiItems, request, "", "", claimed);
+    }
+
+    // As above, with the server answering with this name and filtered name, or none when empty.
+    private NbtMap clickTheAirWithTheAnvilsResult(Session session, BoarPlayer player, Map<Integer, ItemData> uiItems, ItemStackRequestPacket request, String name, String filteredName,
+            ItemData claimed) throws Exception {
+        this.openWith(session, player, ContainerType.ANVIL, uiItems);
+        assertEquals(List.of(), this.violationsOf(player, request));
+        this.respond(request.getRequests().get(0).getRequestId(), new ItemStackResponseSlot(2, 2, 1, 9, name, 0, filteredName));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        this.client.session.get().sendPacket(hold(2));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        this.client.session.get().sendPacket(this.clickAir(2, claimed.toBuilder().usingNetId(false).netId(0).build()));
+        this.client.session.get().sendPacket(hold(2));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The click.
+        }
+        return onLoop(session, () -> player.compensatedInventory.armorContainer.get(3).isEmpty() ? null : player.compensatedInventory.armorContainer.get(3).getData().getTag());
     }
 
     // The request of the client's AnvilContainerManagerController::_createCraftItem, with a material or none, which takes the result into this inventory slot, with this name
