@@ -7950,7 +7950,7 @@ class BoarSessionTest extends BoarSessionBase {
         });
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
         List<String> violations = this.violationsWhile(player, () -> {
-            onLoop(session, () -> player.velocity = new Vec3(0.5F, -0.0784F, 0));
+            onLoop(session, () -> player.stateVector.velocity = new Vec3(0.5F, -0.0784F, 0));
             this.claimEast(session, feet, 0.05F, 0.0273F, 13);
             this.claimEast(session, feet, 0.05F + 0.0273F, 0.0149F, 14);
             return null;
@@ -7976,7 +7976,7 @@ class BoarSessionTest extends BoarSessionBase {
             });
             Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
             this.claimEast(session, feet, 0.5F, 0.1F, 13);
-            assertEquals(eyes(feet).add(0.5F, 0, 0).getX(), onLoop(session, () -> player.position.x));
+            assertEquals(eyes(feet).add(0.5F, 0, 0).getX(), onLoop(session, () -> player.stateVector.position.x));
             this.assertNothingFailed();
         } finally {
             Boar.getConfig().disabledChecks().remove("Prediction");
@@ -8052,7 +8052,7 @@ class BoarSessionTest extends BoarSessionBase {
                 this.sendChunk(chunkX + 1, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
                 this.awaitTheFloorAt(session, player, Vector3i.from((chunkX + 1) << 4, 0, chunkZ << 4));
                 atArrival.add(List.of(velocity.x, -0.0784F, 0F));
-                atArrival.add(onLoop(session, () -> List.of(player.velocity.x, player.velocity.y, player.velocity.z)));
+                atArrival.add(onLoop(session, () -> List.of(player.stateVector.velocity.x, player.stateVector.velocity.y, player.stateVector.velocity.z)));
                 sent = true;
             }
         }
@@ -8084,7 +8084,7 @@ class BoarSessionTest extends BoarSessionBase {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         assertEquals(List.of(false, true), onLoop(session, () -> {
-            float x = player.position.x, z = player.position.z;
+            float x = player.stateVector.position.x, z = player.stateVector.position.z;
             player.compensatedWorld.setViewDistance(9);
             int chunkX = (int) Math.floor(x) >> 4, chunkZ = (int) Math.floor(z) >> 4;
             player.compensatedWorld.markSent(player.compensatedWorld.getDimension(), chunkX + 19, chunkZ);
@@ -8216,10 +8216,10 @@ class BoarSessionTest extends BoarSessionBase {
             for (SpawnSource source : List.of(SpawnSource.START_GAME_POSITION, SpawnSource.START_GAME_WORLD_SPAWN)) {
                 player.compensatedWorld.markSpawn(source, player.compensatedWorld.getDimension(), (chunkX + 100) << 4, chunkZ << 4);
             }
-            Vec3 here = player.position;
-            player.position = here.add(30 * 16, 0, 0);
+            Vec3 here = player.stateVector.position;
+            player.stateVector.position = here.add(30 * 16, 0, 0);
             player.compensatedWorld.yeetOutOfRangeChunks();
-            player.position = here;
+            player.stateVector.position = here;
             return null;
         });
         this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
@@ -8253,10 +8253,10 @@ class BoarSessionTest extends BoarSessionBase {
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
         assertEquals(List.of(false, true), onLoop(session, () -> {
             player.compensatedWorld.setViewDistance(15);
-            Vec3 here = player.position;
-            player.position = here.add(30 * 16, 0, 0);
+            Vec3 here = player.stateVector.position;
+            player.stateVector.position = here.add(30 * 16, 0, 0);
             player.compensatedWorld.yeetOutOfRangeChunks();
-            player.position = here;
+            player.stateVector.position = here;
             return List.of(player.compensatedWorld.getChunk(chunkX, chunkZ) != null, player.compensatedWorld.wasSentAt(here.x, here.z));
         }));
         List<String> violations = this.violationsWhile(player, () -> {

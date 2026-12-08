@@ -855,7 +855,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.driveABoat(session, player);
         VehicleData ride = onLoop(session, () -> player.vehicleData);
-        String before = onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.position);
+        String before = onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.stateVector.position);
         UpdateAttributesPacket attributes = speed(0.3F);
         attributes.getAttributes().add(new AttributeData("minecraft:player.hunger", 0, 20, 5, 0, 20, 20, List.of()));
         this.server.send(attributes);
@@ -864,7 +864,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.answerTheBatchesSoFar();
         assertEquals(List.of(0.3F, 5.0F), onLoop(session, () -> List.of(player.attributes.attributes.get("minecraft:movement").getValue(), player.hunger)));
         assertSame(ride, onLoop(session, () -> player.vehicleData));
-        assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.position));
+        assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.stateVector.position));
 
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
@@ -925,7 +925,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             // The client's other packets.
         }
         assertEquals(List.of(claimed), seen.positions);
-        assertEquals(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), ((PlayerAuthInputPacket) sent).getPosition());
+        assertEquals(onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()), ((PlayerAuthInputPacket) sent).getPosition());
         assertNotEquals(claimed, ((PlayerAuthInputPacket) sent).getPosition());
         this.assertNothingFailed();
     }
@@ -1151,7 +1151,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 PlayerAuthInputData.STOP_SPIN_ATTACK, PlayerAuthInputData.START_USING_ITEM);
 
         PlayerAuthInputPacket on = this.sendAndForward(claimed, delta, flags, 1);
-        assertEquals(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), on.getPosition());
+        assertEquals(onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()), on.getPosition());
         assertEquals(Vector3f.ZERO, on.getDelta());
         assertTrue(on.getInputData().stream().noneMatch(flags::contains), on.getInputData().toString());
 
@@ -1309,7 +1309,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
     void dropsATeleportThatEndsARideTheClientHadNotAnsweredYet() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        Vector3f position = onLoop(session, () -> player.position.toVector3f());
+        Vector3f position = onLoop(session, () -> player.stateVector.position.toVector3f());
         this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
@@ -1325,7 +1325,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
         awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
         assertNull(onLoop(session, () -> player.vehicleData));
-        assertEquals(position, onLoop(session, () -> player.position.toVector3f()));
+        assertEquals(position, onLoop(session, () -> player.stateVector.position.toVector3f()));
         assertFalse(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
         this.assertNothingFailed();
     }
@@ -2527,7 +2527,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.answerLatencyAfter(RemoveEntityPacket.class);
 
         awaitOnLoop(session, () -> player.vehicleData == null);
-        assertEquals(this.startGame.getPlayerPosition().add(0, 5, 0), onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        assertEquals(this.startGame.getPlayerPosition().add(0, 5, 0), onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()));
         this.assertNothingFailed();
     }
 
@@ -4057,11 +4057,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
             // Boar does not report a flag within its cooldown after the last one.
             player.tick += 1000;
             // The test's inputs claim no velocity, which Boar takes at each input that passes. After the flagged one it kept its own fall, as the claim of none is above it.
-            player.velocity = Vec3.ZERO.clone();
+            player.stateVector.velocity = Vec3.ZERO.clone();
             return null;
         });
         // Boar took the client's position, where the player now stands.
-        this.sendAndForward(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), 11);
+        this.sendAndForward(onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()), 11);
         List<String> on = this.violationsWhile(player, () -> sent[0] = this.sendAndForward(start.add(10, 0, 0), 12));
         assertTrue(on.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), on.toString());
         assertNotEquals(start.add(10, 0, 0), sent[0].getPosition());
@@ -4080,7 +4080,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
     void holdsThePlayerOnItsStaticSeatOnlyWithMitigationsOn() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.onAStoneFloorPastTheExemptInputs(session);
-        Vector3f seat = onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f());
+        Vector3f seat = onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f());
         AddEntityPacket seatActor = this.addEntity(50, -50, TestBoar.STATIC_SEAT);
         seatActor.setPosition(seat);
         seatActor.getEntityLinks().add(new EntityLinkData(-50, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
@@ -4091,10 +4091,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Vector3f beside = seat.add(0.5F, 0, 0);
 
         assertClose(seat, this.sendAndForward(beside, 10).getPosition());
-        assertClose(seat, onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        assertClose(seat, onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()));
         mitigationsOff(session, player);
         assertClose(beside, this.sendAndForward(beside, 11).getPosition());
-        assertClose(beside, onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()));
+        assertClose(beside, onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()));
         this.assertNothingFailed();
     }
 
@@ -4120,7 +4120,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
         creditTimer(session, player);
         for (int tick = 1; tick <= 3; tick++) {
-            this.sendAndForward(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), tick);
+            this.sendAndForward(onLoop(session, () -> player.stateVector.position.add(0, player.getYOffset(), 0).toVector3f()), tick);
         }
         onLoop(session, () -> {
             player.setDisableMitigations(false);
