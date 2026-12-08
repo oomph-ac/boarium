@@ -192,6 +192,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -2549,6 +2550,59 @@ class BoarSessionTest extends BoarSessionBase {
         awaitOnLoop(session, () -> player.dimensions.height() == 3.6F);
         this.weather(LevelEvent.START_RAINING, 65535);
         assertTrue(this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
+        this.assertNothingFailed();
+    }
+
+    // The client's box is the synched width and height times SCALE, which it keeps apart (UpdateBoundingBox::baseSetSize). The width 1.2, the height 3.6 and SCALE 2 in one packet give
+    // 2.4 by 7.2, SCALE 0.5 alone then gives 0.6 by 1.8, and the width 0.6 alone then gives 0.3 by 1.8, from the height 3.6.
+    @Test
+    void sizesThePlayersBoxFromTheSynchedSizeAndScaleApart() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        SetEntityDataPacket big = new SetEntityDataPacket();
+        big.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        big.getMetadata().put(EntityDataTypes.WIDTH, 1.2F);
+        big.getMetadata().put(EntityDataTypes.HEIGHT, 3.6F);
+        big.getMetadata().put(EntityDataTypes.SCALE, 2.0F);
+        SetEntityDataPacket half = new SetEntityDataPacket();
+        half.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        half.getMetadata().put(EntityDataTypes.SCALE, 0.5F);
+        SetEntityDataPacket narrow = new SetEntityDataPacket();
+        narrow.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        narrow.getMetadata().put(EntityDataTypes.WIDTH, 0.6F);
+        List<String> sizes = new ArrayList<>();
+        for (SetEntityDataPacket packet : List.of(big, half, narrow)) {
+            this.server.send(packet);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+            this.inputs(session, sizes.size() + 1, 1);
+            sizes.add(onLoop(session, () -> String.format(Locale.ROOT, "%.2f x %.2f", player.dimensions.width(), player.dimensions.height())));
+        }
+        assertEquals(List.of("2.40 x 7.20", "0.60 x 1.80", "0.30 x 1.80"), sizes);
+        this.assertNothingFailed();
+    }
+
+    // The player rides a boat, and the server sends SCALE 0.5. The client sizes its box also in a vehicle, so Boar's box is 0.3 by 0.9 in the boat.
+    @Test
+    void sizesThePlayersBoxAtAChangeOfScaleInAVehicle() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        SetEntityLinkPacket ride = new SetEntityLinkPacket();
+        ride.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(ride);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData != null);
+        SetEntityDataPacket half = new SetEntityDataPacket();
+        half.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        half.getMetadata().put(EntityDataTypes.SCALE, 0.5F);
+        this.server.send(half);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        this.inputs(session, 1, 1);
+        awaitOnLoop(session, () -> player.dimensions.height() < 1);
+        assertEquals("0.30 x 0.90", onLoop(session, () -> String.format(Locale.ROOT, "%.2f x %.2f", player.dimensions.width(), player.dimensions.height())));
         this.assertNothingFailed();
     }
 
