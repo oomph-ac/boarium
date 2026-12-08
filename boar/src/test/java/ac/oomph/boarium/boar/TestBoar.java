@@ -26,7 +26,7 @@ public final class TestBoar {
     private static Throwable startFailure;
     // The faults Boar reported that no test has taken with expectFault. Boar reports them on each player's event loop.
     private static final List<Fault> FAULTS = new ArrayList<>();
-    // A fault that a test causes on purpose needs a place that no other test uses: Boar's own thread logs a count for a kind that comes again a minute or more later, during whichever test runs then.
+    // A fault that a test causes on purpose needs a place that no other test uses: Boar logs a count line, which expectFault does not take, for a kind that comes again a minute or more after its last line.
     private static final FaultListener COLLECTOR = fault -> {
         synchronized (FAULTS) {
             FAULTS.add(fault);
@@ -53,6 +53,11 @@ public final class TestBoar {
     // Lets Boar warn again about players on a protocol it does not check.
     public static void forgetWarnings() {
         BoariumBoar.WARNED_PROTOCOLS.clear();
+    }
+
+    // Writes the counts of the faults that got no line yet.
+    public static void flushFaultCounts() {
+        Boar.getInstance().getFaultRegistry().flush(true);
     }
 
     // Drops the faults of the tests before this one.
