@@ -148,6 +148,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -4136,23 +4138,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
             // The player's box ends 0.35 blocks before the wall at X 12, and 0.1 blocks before the water at Z 9.
             Vec3 feet = new Vec3((chunkX << 4) + 11.35F, 1, (chunkZ << 4) + 8.6F);
-            onLoop(session, () -> {
-                player.sinceLoadingScreen = 10;
-                player.tick = 100;
-                player.setDisableMitigations(true);
-                player.setPos(feet.clone());
-                player.stateVector.velocity = Vec3.ZERO.clone();
-                return null;
-            });
-            creditTimer(session, player);
-            float yOffset = onLoop(session, player::getYOffset);
-            for (long tick = 1; tick <= 3; tick++) {
-                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick));
-            }
-            onLoop(session, () -> {
-                player.setDisableMitigations(false);
-                return null;
-            });
+            float yOffset = this.settleAt(session, player, feet);
             // Below the alert threshold and with no drift, Boar keeps its own position and sends no correction. The box of a client 0.34 blocks further on X ends 0.01 blocks from the wall, less than the first step from standing, and 0.45 blocks further on Z its eyes are in the water.
             Boar.getConfig().setAlertThreshold(1);
             Boar.getConfig().setPositionDriftAmount(0);
@@ -4179,6 +4165,28 @@ class BoarPacketOrderTest extends BoarSessionBase {
             Boar.getConfig().setAlertThreshold(alertThreshold);
             Boar.getConfig().setPositionDriftAmount(driftAmount);
         }
+    }
+
+    // Puts the player at these feet past the inputs Boar exempts, at tick 100, and settles it there with inputs 1 to 3 with mitigations off. Returns its eye height.
+    private float settleAt(Session session, BoarPlayer player, Vec3 feet) throws Exception {
+        onLoop(session, () -> {
+            player.sinceLoadingScreen = 10;
+            player.tick = 100;
+            player.setDisableMitigations(true);
+            player.setPos(feet.clone());
+            player.stateVector.velocity = Vec3.ZERO.clone();
+            return null;
+        });
+        creditTimer(session, player);
+        float yOffset = onLoop(session, player::getYOffset);
+        for (long tick = 1; tick <= 3; tick++) {
+            this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick));
+        }
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        return yOffset;
     }
 
     // An input at yaw -90 that claims these eyes on the ground, with no horizontal collision, and this move vector.
@@ -4278,24 +4286,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
             awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
             Vec3 feet = new Vec3((chunkX << 4) + 8.5F, 1, (chunkZ << 4) + 8.5F);
-            onLoop(session, () -> {
-                player.sinceLoadingScreen = 10;
-                player.tick = 100;
-                player.setDisableMitigations(true);
-                player.setPos(feet.clone());
-                player.stateVector.velocity = Vec3.ZERO.clone();
-                return null;
-            });
-            creditTimer(session, player);
-            float yOffset = onLoop(session, player::getYOffset);
-            long tick = 1;
-            for (; tick <= 3; tick++) {
-                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick));
-            }
-            onLoop(session, () -> {
-                player.setDisableMitigations(false);
-                return null;
-            });
+            float yOffset = this.settleAt(session, player, feet);
+            long tick = 4;
 
             Vector3f boatAt = Vector3f.from(feet.x + 1.5F, 3, feet.z);
             AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
@@ -4341,6 +4333,139 @@ class BoarPacketOrderTest extends BoarSessionBase {
             return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.stateVector.position.clone(), player.stateVector.velocity.clone(), player.vehicleData.yaw));
         } finally {
             Boar.getConfig().setDebugMode(debug);
+        }
+    }
+
+    // The player slides over the top of a boat it drove, and the server lowers the boat by 0.05 blocks. The client still shows the boat at its old height and stays on the old top. Boar runs the tick again with the boat's top there (BoatTopRetry) and keeps that run.
+    @Test
+    void keepsABoatTopRetryOnTheTopTheClientStillShows() throws Exception {
+        BoatTopEnd end = this.standOnALoweredBoat(true);
+        assertTrue(end.retries().stream().anyMatch(line -> line.contains("kept=true") && shift(line) > 0.001F), end.retries().toString());
+        assertTrue(end.retries().stream().noneMatch(line -> line.contains("kept=false") && shift(line) > 0.001F), end.retries().toString());
+        assertEquals(Collections.nCopies(end.ys().size(), end.claimedY()), end.ys());
+    }
+
+    // The same, with a claim that has no speed. No run with the boat moved ends at the claim, so Boar puts back its own run and lowers the player with its own top.
+    @Test
+    void putsBackItsOwnRunWhenNoBoatTopRetryReachesTheClaim() throws Exception {
+        BoatTopEnd end = this.standOnALoweredBoat(false);
+        assertTrue(end.retries().stream().anyMatch(line -> shift(line) > 0.001F), end.retries().toString());
+        assertTrue(end.retries().stream().noneMatch(line -> line.contains("kept=true")), end.retries().toString());
+        assertTrue(end.ys().getLast() < end.claimedY() - 0.04F, end.ys().toString());
+    }
+
+    private record BoatTopEnd(List<String> retries, List<Float> ys, float claimedY) {
+    }
+
+    private static float shift(String retry) {
+        Matcher shift = Pattern.compile("shift=(\\S+)").matcher(retry);
+        return shift.find() ? Float.parseFloat(shift.group(1)) : 0;
+    }
+
+    // The player drives a boat that rests on a stone floor and leaves it. The server teleports the player onto the boat's top, pushes it along X, and then lowers the boat by 0.05 blocks. The client sends inputs 50 ms apart without answering latency, so the old height stays in the set of heights the client may show. Each input claims that the player slid on over the old top, with the speed left after the ground's friction, or with no speed. Returns Boar's boat top retries and the player's height after each of those inputs.
+    private BoatTopEnd standOnALoweredBoat(boolean withSpeed) throws Exception {
+        boolean debug = Boar.getConfig().debugMode();
+        float alertThreshold = Boar.getConfig().alertThreshold();
+        Boar.getConfig().setDebugMode(true);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            this.readItemsOnTheClient();
+            int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+            int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+            this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+            awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+            Vec3 feet = new Vec3((chunkX << 4) + 8.5F, 1, (chunkZ << 4) + 8.5F);
+            float yOffset = this.settleAt(session, player, feet);
+            long tick = 4;
+
+            // The boat's box is 0.375 blocks below its position, so it rests on the floor, and its top is at 1.575.
+            Vector3f boatAt = Vector3f.from(feet.x + 1.5F, 1.375F, feet.z);
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(boatAt);
+            boat.getMetadata().setFlag(EntityFlag.COLLIDABLE, true);
+            this.server.send(boat);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(AddEntityPacket.class);
+            awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(session, () -> player.vehicleData != null);
+            for (int i = 0; i < 3; i++) {
+                PlayerAuthInputPacket drive = authInput();
+                drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+                drive.setPredictedVehicle(BOAT_UNIQUE_ID);
+                drive.setVehicleRotation(Vector2f.ZERO);
+                drive.setPosition(boatAt);
+                drive.setTick(tick++);
+                this.forward(drive);
+            }
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            Vec3 top = new Vec3(boatAt.getX(), 1.575F + yOffset, boatAt.getZ());
+            this.forward(claimAt(top, Vector2f.ZERO, tick++));
+            MovePlayerPacket onTop = new MovePlayerPacket();
+            onTop.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            onTop.setPosition(top.toVector3f());
+            onTop.setRotation(Vector3f.ZERO);
+            onTop.setMode(MovePlayerPacket.Mode.TELEPORT);
+            onTop.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+            this.server.send(onTop);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovePlayerPacket.class);
+            PlayerAuthInputPacket handle = claimAt(top, Vector2f.ZERO, tick++);
+            handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+            this.forward(handle);
+            // Below the alert threshold Boar sends no correction, so it keeps its own run when it puts it back.
+            Boar.getConfig().setAlertThreshold(1);
+            for (int i = 0; i < 3; i++) {
+                creditTimer(session, player);
+                this.forward(claimAt(top, Vector2f.ZERO, tick++));
+            }
+            SetEntityMotionPacket push = new SetEntityMotionPacket();
+            push.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            push.setMotion(Vector3f.from(0.25F, 0, 0));
+            this.server.send(push);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+            creditTimer(session, player);
+            this.forward(claimAt(top, Vector2f.ZERO, tick++));
+
+            MoveEntityAbsolutePacket down = new MoveEntityAbsolutePacket();
+            down.setRuntimeEntityId(BOAT_RUNTIME_ID);
+            down.setPosition(boatAt.sub(0, 0.05F, 0));
+            down.setRotation(Vector3f.ZERO);
+            this.server.send(down);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+            List<String> retries = new ArrayList<>();
+            List<Float> ys = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                Thread.sleep(50);
+                creditTimer(session, player);
+                int logStart = this.logged.size();
+                // With no input, the tick moves the player by its speed, and the ground's friction (0.6 times 0.91) then slows it.
+                Vec3[] state = onLoop(session, () -> new Vec3[]{player.stateVector.position.clone(), player.stateVector.velocity.clone()});
+                PlayerAuthInputPacket slide = claimAt(new Vec3(state[0].x + state[1].x, top.y, state[0].z + state[1].z), Vector2f.ZERO, tick++);
+                slide.setDelta(withSpeed ? Vector3f.from(state[1].x * 0.546F, -0.0784F, state[1].z * 0.546F) : Vector3f.ZERO);
+                this.forward(slide);
+                String log;
+                synchronized (this.logged) {
+                    log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
+                }
+                for (String line : log.split("\\R")) {
+                    if (line.contains("boat top retry")) {
+                        retries.add(line.substring(line.indexOf("boat top retry")));
+                    }
+                }
+                ys.add(onLoop(session, () -> player.stateVector.position.y));
+            }
+            return new BoatTopEnd(retries, ys, onLoop(session, () -> player.claim.position().y));
+        } finally {
+            Boar.getConfig().setDebugMode(debug);
+            Boar.getConfig().setAlertThreshold(alertThreshold);
         }
     }
 
