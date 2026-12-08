@@ -251,6 +251,8 @@ class BoarSessionTest extends BoarSessionBase {
     private static final int SWIFT_SNEAK = 37;
     // The items of the item use tests. The bow is the fake server's.
     private static final SimpleItemDefinition BOW = new SimpleItemDefinition("minecraft:bow", 331, false);
+    private static final SimpleItemDefinition ARROW = new SimpleItemDefinition("minecraft:arrow", 302, false);
+    private static final SimpleItemDefinition CHORUS_FRUIT = new SimpleItemDefinition("minecraft:chorus_fruit", 563, false);
     private static final SimpleItemDefinition GOLDEN_APPLE = new SimpleItemDefinition("minecraft:golden_apple", 258, false);
     private static final SimpleItemDefinition POTION = new SimpleItemDefinition("minecraft:potion", 427, false);
     private static final int FENCE_Z = 8;
@@ -710,6 +712,7 @@ class BoarSessionTest extends BoarSessionBase {
         }));
         assertSame(noComponents, this.expectFault("use modifiers read").cause());
         assertSame(noComponents, this.expectFault("use duration read").cause());
+        assertSame(noComponents, this.expectFault("cooldown read").cause());
         for (int read = 0; read < 3; read++) {
             assertSame(noIdentifierInUse, this.expectFault("item identifier read").cause());
         }
@@ -3169,7 +3172,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, 5, 1);
         assertEquals(List.of(), releases(this.toServerUntilInput(5)));
         assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
-        assertTrue(onLoop(session, () -> player.getItemInUse().isSlowdownConfirmed()));
+        assertTrue(onLoop(session, () -> player.getItemInUse().isServerConfirmed()));
         this.assertNothingFailed();
     }
 
@@ -3397,6 +3400,115 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has arrows, and the server's metadata says the player uses its bow, but the client answers neither it nor the latency packets after it, and walks with its move
+    // vector not slowed. Boar slows the walk, so it fails.
+    @Test
+    void slowsTheWalkOfAUseWhoseMetadataTheClientDoesNotAnswer() throws Exception {
+        assertFalse(this.walkWithoutAnswers(bow(), true, 1, null, null).isEmpty());
+    }
+
+    // As above, with the client's move vector slowed by 0.35 squared, which passes.
+    @Test
+    void walksSlowedWhileUsingABowWhoseMetadataTheClientDoesNotAnswer() throws Exception {
+        assertEquals(List.of(), this.walkWithoutAnswers(bow(), true, 0.35F * 0.35F, null, null));
+    }
+
+    // As the first, but Boar knows of no arrow, without which the client does not start to draw the bow, so Boar waits for the client's answer and the walk passes.
+    @Test
+    void passesTheWalkOfABowUseWithNoArrow() throws Exception {
+        assertEquals(List.of(), this.walkWithoutAnswers(bow(), false, 1, null, null));
+    }
+
+    // As the first, but the server sends flags without "using" after the click, which may stop the use on the client, so the walk passes.
+    @Test
+    void passesTheWalkOfAUseAfterFlagsWithoutUsing() throws Exception {
+        assertEquals(List.of(), this.walkWithoutAnswers(bow(), true, 1, null, flagsWithoutUsing()));
+    }
+
+    // As the first, but the server sent flags without "using" before the click, which the client has not answered, so they may reach it after its start and the walk passes.
+    @Test
+    void passesTheWalkOfAUseAfterUnansweredFlagsWithoutUsing() throws Exception {
+        assertEquals(List.of(), this.walkWithoutAnswers(bow(), true, 1, flagsWithoutUsing(), null));
+    }
+
+    // As the first, with chorus fruit, which has a cooldown Boar does not know, so the client may not have started and the walk passes.
+    @Test
+    void passesTheWalkOfAUseOfAnItemWithACooldown() throws Exception {
+        assertEquals(List.of(), this.walkWithoutAnswers(ItemData.builder().definition(CHORUS_FRUIT).count(1).build(), true, 1, null, null));
+    }
+
+    // The player rides a boat and the server sends flags without "using", which Boar does not apply in a vehicle and the client does not answer. The player is out of the boat,
+    // clicks the air with a bow, and the server says it uses the bow. The flags may still reach the client after its start, so Boar waits for the client's answer.
+    @Test
+    void waitsForTheAnswerToAUseAfterFlagsSentInAVehicle() throws Exception {
+        this.server.items = itemsWith(ARROW);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.inputs(session, 1, 3);
+        this.giveWithArrows(session, player, bow(), true);
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        SetEntityLinkPacket ride = new SetEntityLinkPacket();
+        ride.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(ride);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData != null);
+        this.sendUnanswered(flagsWithoutUsing());
+        onLoop(session, () -> {
+            player.vehicleData = null;
+            return null;
+        });
+        this.client.session.get().sendPacket(hold(0));
+        awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0);
+        this.client.session.get().sendPacket(this.clickAir(0, bow()));
+        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        this.sendUnanswered(using());
+        assertEquals(List.of(true, false), onLoop(session, () -> List.of(player.getItemInUse().isServerSentUsing(), player.getItemInUse().isSlowdownCertain())));
+        this.assertNothingFailed();
+    }
+
+    // Gives the player this item in hotbar slot 0, and arrows in slot 1 or none.
+    private void giveWithArrows(Session session, BoarPlayer player, ItemData item, boolean arrows) throws Exception {
+        this.readItemsOnTheClient();
+        List<ItemData> inventory = new ArrayList<>(Collections.nCopies(36, ItemData.AIR));
+        inventory.set(0, item);
+        if (arrows) {
+            inventory.set(1, ItemData.builder().definition(ARROW).count(64).build());
+        }
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(ContainerId.INVENTORY);
+        content.setContents(inventory);
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(0).isEmpty());
+    }
+
+    private static ItemData bow() {
+        return ItemData.builder().definition(BOW).count(1).build();
+    }
+
+    private static SetEntityDataPacket flagsWithoutUsing() {
+        SetEntityDataPacket flags = new SetEntityDataPacket();
+        flags.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        flags.getMetadata().setFlag(EntityFlag.HAS_GRAVITY, true);
+        return flags;
+    }
+
+    private static SetEntityDataPacket using() {
+        SetEntityDataPacket using = new SetEntityDataPacket();
+        using.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        using.getMetadata().setFlag(EntityFlag.USING_ITEM, true);
+        return using;
+    }
+
+    // The server sends this packet, which the client gets and does not answer.
+    private void sendUnanswered(SetEntityDataPacket packet) throws Exception {
+        this.server.send(packet);
+        this.server.send(new Flush());
+        this.client.await(SetEntityDataPacket.class);
+    }
+
     // A component-based item's minecraft:use_modifiers sets the factor with its movement_modifier.
     @Test
     void walksSlowedByTheMovementModifierOfTheItem() throws Exception {
@@ -3472,7 +3584,7 @@ class BoarSessionTest extends BoarSessionBase {
     // Has the server say that the player uses an item, which the client acknowledges. Boar forces the slowdown only after that.
     private void confirmUse(Session session, BoarPlayer player) throws Exception {
         this.serverSaysUsing();
-        awaitOnLoop(session, () -> player.getItemInUse().isSlowdownConfirmed());
+        awaitOnLoop(session, () -> player.getItemInUse().isServerConfirmed());
     }
 
     // Has the server's metadata say that the player uses an item, which the client acknowledges.
@@ -3544,6 +3656,36 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
         this.startUsing(session, player, 0, item);
         this.confirmUse(session, player);
+        return this.walk(session, player, feet, slowdown, true);
+    }
+
+    // A player in survival, with arrows in slot 1 or none, stands on a stone floor and clicks the air with this item. The server says it uses the item, and the player walks east
+    // for 30 ticks with the client's move vector slowed by this much. The server sends flags without "using" before the click, after it, or neither. The client answers none of
+    // the server's packets after the click. Returns the violations of the walk.
+    private List<String> walkWithoutAnswers(ItemData item, boolean arrows, float slowdown, SetEntityDataPacket beforeClick, SetEntityDataPacket afterClick) throws Exception {
+        this.server.items = itemsWith(ARROW, CHORUS_FRUIT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.giveWithArrows(session, player, item, arrows);
+        if (beforeClick != null) {
+            this.sendUnanswered(beforeClick);
+        }
+        this.client.session.get().sendPacket(hold(0));
+        awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0);
+        this.client.session.get().sendPacket(this.clickAir(0, item));
+        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        if (afterClick != null) {
+            this.sendUnanswered(afterClick);
+        }
+        this.sendUnanswered(using());
+        List<String> violations = this.walk(session, player, feet, slowdown, false);
+        this.assertNothingFailed();
+        return violations;
+    }
+
+    // The player walks east from these feet for 30 ticks with the client's move vector slowed by this much, answering the latency packets or not. Returns the violations.
+    private List<String> walk(Session session, BoarPlayer player, Vector3i feet, float slowdown, boolean answers) throws Exception {
         return this.violationsWhile(player, () -> {
             float x = feet.getX() + 0.5F;
             Vec3 velocity = Vec3.ZERO.clone();
@@ -3552,7 +3694,9 @@ class BoarSessionTest extends BoarSessionBase {
                 velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F * slowdown), 0.1F, -90));
                 x += velocity.x;
                 velocity = velocity.multiply(0.546F, 1, 0.546F);
-                this.answerLatency();
+                if (answers) {
+                    this.answerLatency();
+                }
                 PlayerAuthInputPacket input = authInput();
                 input.setRotation(Vector3f.from(0, -90, -90));
                 input.setPosition(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F));

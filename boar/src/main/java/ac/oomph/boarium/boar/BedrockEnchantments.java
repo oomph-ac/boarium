@@ -16,6 +16,7 @@ final class BedrockEnchantments implements EnchantmentProvider {
     public Enchantment byId(int id) {
         return switch (id) {
             case 7 -> Enchantment.DEPTH_STRIDER;
+            case 22 -> Enchantment.INFINITY;
             case 27 -> Enchantment.BINDING_CURSE;
             case 30 -> Enchantment.RIPTIDE;
             case 36 -> Enchantment.SOUL_SPEED;
