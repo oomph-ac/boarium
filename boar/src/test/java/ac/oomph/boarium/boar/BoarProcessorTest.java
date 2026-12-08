@@ -10,6 +10,7 @@ import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
@@ -58,6 +59,15 @@ class BoarProcessorTest {
                     InventorySlotPacket.class, ItemStackResponsePacket.class)) {
                 assertTrue(decoded.contains(codec.getPacketDefinition(type).getId()), type.getSimpleName() + " in " + version.names());
             }
+        }
+    }
+
+    // Boar follows the hotbar slot that the server's MobEquipment selects for the player.
+    @Test
+    void decodesTheServersMobEquipment() {
+        for (BedrockVersions.Version version : BedrockVersions.SUPPORTED) {
+            BedrockCodec codec = version.codec();
+            assertTrue(new BoarProcessor(null, codec).serverDecode().contains(codec.getPacketDefinition(MobEquipmentPacket.class).getId()), version.names().toString());
         }
     }
 

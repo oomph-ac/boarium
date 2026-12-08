@@ -96,6 +96,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.MineBlockAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TakeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseContainer;
@@ -170,6 +171,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -193,6 +195,7 @@ class BoarSessionTest extends BoarSessionBase {
     // The results of the recipes of the craft test, which are items of the fake server
     private static final SimpleItemDefinition SHIELD = new SimpleItemDefinition("minecraft:shield", 387, false);
     private static final SimpleItemDefinition BUCKET = new SimpleItemDefinition("minecraft:bucket", 392, false);
+    private static final SimpleItemDefinition WATER_BUCKET = new SimpleItemDefinition("minecraft:water_bucket", 394, false);
     // The items of the item use tests. The bow is the fake server's.
     private static final SimpleItemDefinition BOW = new SimpleItemDefinition("minecraft:bow", 331, false);
     private static final SimpleItemDefinition GOLDEN_APPLE = new SimpleItemDefinition("minecraft:golden_apple", 258, false);
@@ -3346,6 +3349,37 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has its inventory open, and the server puts 10 stone on its cursor and the client answers. With mitigations off, the client drops 20 from the cursor: Boar flags it, and keeps the 10.
+    @Test
+    void failsADropOfMoreThanTheCursorHolds() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveStoneAndOpenTheInventory(session, player);
+        this.server.send(slot(ContainerId.UI, 0, stones(10, 7), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(0).isEmpty());
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            ItemStackRequestSlotData cursor = new ItemStackRequestSlotData(ContainerSlotType.CURSOR, 0, 7, new FullContainerName(ContainerSlotType.CURSOR, null));
+            this.client.session.get().sendPacket(request(-11, new DropAction(20, cursor, false)));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().contains("DROP: invalid cursor drop"), violations.toString());
+        assertEquals(10, onLoop(session, () -> player.compensatedInventory.playerUIContainer.get(0).count()));
+        this.assertNothingFailed();
+    }
+
     // The server sends six armor items and the offhand, a shield, and the client answers: the client keeps five armor slots, and its offhand is slot 1 of its hand container.
     // With its inventory open and mitigations off, the client moves the shield from its offhand to inventory slot 3.
     @Test
@@ -3470,6 +3504,614 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(6, violations.size(), violations.toString());
         assertTrue(violations.stream().allMatch(violation -> violation.contains("the client never names")), violations.toString());
         this.assertNothingFailed();
+    }
+
+    // The server selects hotbar slot 4 with a MobEquipment for the player and the inventory, sent as bytes with 3 more after its end, then slot 6 with one for another entity and slot 7 with one for the offhand.
+    // boarium decodes them for Boar, which does not change them, so the client gets the server's bytes. Boar holds slot 4 once the client answers, since the client selects only with the first.
+    @Test
+    void selectsTheHotbarSlotOfTheServersMobEquipmentOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<byte[]> equipment = this.takeFromTheClient(MobEquipmentPacket.class);
+        byte[] select = withTrailingBytes(this.withHeader(serverEquipment(FakeSpectrumServer.RUNTIME_ID, ContainerId.INVENTORY, 4)));
+        this.server.sendUndecoded(select);
+        this.server.send(serverEquipment(FakeSpectrumServer.RUNTIME_ID + 1, ContainerId.INVENTORY, 6));
+        this.server.send(serverEquipment(FakeSpectrumServer.RUNTIME_ID, ContainerId.OFFHAND, 7));
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetTimePacket.class);
+        assertEquals(3, equipment.size());
+        assertArrayEquals(select, equipment.getFirst());
+        assertTrue(RECORDER.sent.contains(MobEquipmentPacket.class), RECORDER.sent.toString());
+        assertEquals(0, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+
+        for (NetworkStackLatencyPacket answer : latency) {
+            this.answer(answer);
+        }
+        this.answerUntil(session, () -> player.compensatedInventory.heldItemSlot == 4);
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. With mitigations off, the client's MobEquipments of slot 2 name the stone, an empty hand and a bow, and only the bow is flagged.
+    // With mitigations on, the MobEquipment with the bow reaches the server, and is not flagged.
+    @Test
+    void flagsAMobEquipmentWithAnotherItemThanTheSlotHolds() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (ItemData item : List.of(stones(), ItemData.AIR, bow)) {
+                this.holdAndAwait(2, item);
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid equipment") && violations.getFirst().contains("minecraft:bow"), violations.toString());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, bow);
+            return null;
+        }));
+        assertEquals(2, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2, and the server puts a bow there, which the client has and has not answered. With mitigations off, the client's MobEquipment of slot 2 with the bow is not flagged.
+    // Once the client answers, the client puts a bucket in slot 2 with an action of a click in the air, and its MobEquipment with the bucket is not flagged either. Then the server puts the bow there again,
+    // and once the client answers, a MobEquipment with the bucket is flagged.
+    @Test
+    void takesTheItemOfAServerWriteOrOfTheClientsOwnChangeForAMobEquipment() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        ItemData bucket = ItemData.builder().definition(BUCKET).count(1).build();
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+
+        this.server.send(slot(ContainerId.INVENTORY, 2, bow, ItemData.AIR));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(InventorySlotPacket.class);
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, bow);
+            return null;
+        }));
+        for (NetworkStackLatencyPacket answer : latency) {
+            this.answer(answer);
+        }
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+
+        InventoryTransactionPacket click = this.clickAir(2, bow);
+        click.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, bow, bucket));
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(click);
+            this.holdAndAwait(2, bucket);
+            return null;
+        }));
+
+        this.server.send(slot(ContainerId.INVENTORY, 2, bow, ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, bucket);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid equipment"), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2 and has a chest open, and the server puts a stone in the chest's slot 0, which the client has and has not answered.
+    // With mitigations off, the client's MobEquipment of slot 2 with a bow is flagged, since the chest's slot is not one of the hotbar.
+    @Test
+    void flagsAMobEquipmentWhileOnlyAWriteToAChestIsUnanswered() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) 5);
+        open.setType(ContainerType.CONTAINER);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ContainerOpenPacket.class);
+        this.answerUntil(session, () -> player.compensatedInventory.openContainer != null && !player.compensatedInventory.hasUnansweredWrites());
+
+        this.server.send(slot(5, 0, stones(1, 7), ItemData.AIR));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(InventorySlotPacket.class);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, ItemData.builder().definition(BOW).count(1).build());
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid equipment"), violations.toString());
+        for (NetworkStackLatencyPacket answer : latency) {
+            this.answer(answer);
+        }
+        this.answerUntil(session, () -> !player.compensatedInventory.openContainer.get(0).isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. Each input carries an item use transaction that breaks the block under the player from slot 2, as a client without server-side block breaking sends it, first with the stone and then with a bow.
+    // With mitigations off, only the one with the bow is flagged, and both reach the server. With mitigations on, the input with the bow reaches the server without its transaction, and Boar sends the client back the block it broke,
+    // and the one with the stone reaches the server with its transaction.
+    @Test
+    void checksTheItemUseTransactionOfAnInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<PlayerAuthInputPacket> received = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            received.add(this.sendInput(this.breakingInput(1, stones())));
+            received.add(this.sendInput(this.breakingInput(2, bow)));
+            return null;
+        });
+        assertEquals(1, inventoryViolations(violations).size(), violations.toString());
+        assertTrue(inventoryViolations(violations).getFirst().contains("ITEM_USE: held item mismatch"), violations.toString());
+        assertTrue(received.stream().allMatch(input -> input.getItemUseTransaction() != null && input.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION)), received.toString());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        PlayerAuthInputPacket withBow = this.sendInput(this.breakingInput(3, bow));
+        this.resentLayerZero(this.startGame.getPlayerPosition().toInt().sub(0, 2, 0));
+        PlayerAuthInputPacket withStone = this.sendInput(this.breakingInput(4, stones()));
+        assertEquals(3, withBow.getTick());
+        assertNull(withBow.getItemUseTransaction());
+        assertFalse(withBow.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
+        assertEquals(2, withStone.getItemUseTransaction().getHotbarSlot());
+        assertTrue(withStone.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2 and has no screen open. With mitigations off, inputs carry item stack requests: the client's own for a mined block, one that moves 10 stone from slot 2 to slot 3, and one that then moves 60.
+    // Boar predicts the 10 stone in slot 3 and 54 in slot 2, and flags only the move of 60.
+    @Test
+    void checksTheItemStackRequestOfAnInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.sendInput(requestInput(1, new ItemStackRequest(-3, new ItemStackRequestAction[]{new MineBlockAction(2, 1, 0)}, new String[0])));
+            this.sendInput(requestInput(2, new ItemStackRequest(-5, new ItemStackRequestAction[]{new PlaceAction(10, slotData(2, 0), slotData(3, 0))}, new String[0])));
+            this.sendInput(requestInput(3, new ItemStackRequest(-7, new ItemStackRequestAction[]{new PlaceAction(60, slotData(2, 0), slotData(4, 0))}, new String[0])));
+            return null;
+        });
+        assertEquals(1, inventoryViolations(violations).size(), violations.toString());
+        assertTrue(inventoryViolations(violations).getFirst().contains("request -7"), violations.toString());
+        assertEquals(List.of(54, 10, 0), onLoop(session, () -> IntStream.range(2, 5).mapToObj(slot -> player.compensatedInventory.inventoryContainer.get(slot).count()).toList()));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0, and Boar knows no screen of the client, as before the server's ContainerOpen of the client's inventory. With mitigations off, the client moves 10 stone to slot 1, and then 60 more:
+    // Boar predicts the move of 10 and flags the other. With mitigations on, a request for 60 more reaches the server.
+    @Test
+    void checksARequestWithNoScreenOpenAgainstThePlayersOwnContainers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        assertNull(onLoop(session, () -> player.compensatedInventory.openContainer));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-3, new PlaceAction(10, slotData(0, 1), slotData(1, 0))));
+            this.client.session.get().sendPacket(request(-5, new PlaceAction(60, slotData(0, 1), slotData(2, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The requests.
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid item stack request") && violations.getFirst().contains("request -5"), violations.toString());
+        assertEquals(List.of(54, 10, 0), onLoop(session, () -> IntStream.range(0, 3).mapToObj(slot -> player.compensatedInventory.inventoryContainer.get(slot).count()).toList()));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        List<BedrockPacket> toServer = new ArrayList<>();
+        this.client.session.get().sendPacket(request(-7, new PlaceAction(60, slotData(0, 1), slotData(2, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            toServer.add(packet);
+        }
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof ItemStackRequestPacket sent && sent.getRequests().getFirst().getRequestId() == -7), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player holds a bow in slot 2. Inputs carry the break of the block under the player with the bow, as a client without server-side block breaking sends it, with the action of the client's own change of slot 2:
+    // first the bow takes damage, then it breaks. With mitigations off, Boar flags neither, and both reach the server with their transaction.
+    @Test
+    void takesTheToolChangeOfABreakInAnInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        ItemData damaged = bow.toBuilder().tag(NbtMap.builder().putInt("Damage", 5).build()).build();
+        this.giveAndAcknowledge(session, player, 2, bow);
+        this.holdAndAwait(2, bow);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<PlayerAuthInputPacket> received = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (ItemData[] change : List.of(new ItemData[]{bow, damaged}, new ItemData[]{damaged, ItemData.AIR})) {
+                PlayerAuthInputPacket input = this.breakingInput(received.size() + 1, change[0]);
+                input.getItemUseTransaction().getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, change[0], change[1]));
+                received.add(this.sendInput(input));
+            }
+            return null;
+        });
+        assertEquals(List.of(), inventoryViolations(violations));
+        assertTrue(received.stream().allMatch(input -> input.getItemUseTransaction() != null && input.getItemUseTransaction().getActions().size() == 1), received.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0, and Boar knows no screen of the client. With mitigations off, the client moves a stone into slot 0 of a furnace's ingredient, a slot of another screen:
+    // Boar skips the request, so it neither flags it nor predicts the move.
+    @Test
+    void skipsARequestWithNoScreenOpenThatNamesAnotherScreensSlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(0, 1), containerSlot(ContainerSlotType.FURNACE_INGREDIENT, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(64, false), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(0).count(), player.compensatedInventory.pendingRequests.containsKey(-3))));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and a workbench open, and the server puts a stone in slot 32 of the UI container, the first slot of the 3x3 grid, which the client answers.
+    // With mitigations off, the client closes the workbench as LocalPlayer::deleteContainerManager does after the screen's close: the request that returns the grid's stone to slot 1 first, then the ContainerClose.
+    // Boar flags nothing.
+    @Test
+    void takesTheRequestThatReturnsTheGridOfAWorkbenchBeforeItsClose() throws Exception {
+        this.returnTheGridOfAWorkbench(false);
+    }
+
+    // As above, but the client returns the grid's stone after the ContainerClose, as when it frees the workbench's model with no close of its screen before (ContainerManagerModel::~ContainerManagerModel).
+    @Test
+    void takesTheRequestThatReturnsTheGridOfAWorkbenchAfterItsClose() throws Exception {
+        this.returnTheGridOfAWorkbench(true);
+    }
+
+    private void returnTheGridOfAWorkbench(boolean closeFirst) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        ContainerOpenPacket open = new ContainerOpenPacket();
+        open.setId((byte) 3);
+        open.setType(ContainerType.WORKBENCH);
+        open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+        open.setUniqueEntityId(-1);
+        this.server.send(open);
+        this.server.send(slot(ContainerId.UI, 32, stones(1, 9), ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.playerUIContainer.get(32).isEmpty() && player.compensatedInventory.openContainer != null);
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) 3);
+        close.setType(ContainerType.WORKBENCH);
+        ItemStackRequestPacket returned = request(-11, new PlaceAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 32), slotData(1, 0)));
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (BedrockPacket packet : closeFirst ? List.of(close, returned) : List.of(returned, close)) {
+                this.client.session.get().sendPacket(packet);
+            }
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request and the close.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(1).count(), player.compensatedInventory.openContainer == null)));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. An input carries the client's request for a block mined with slot 2, and the server accepts it and names slot 2 with stack network ID 50, which the client answers.
+    // With mitigations off, a MobEquipment of slot 2 with a bow is still flagged: Boar checked the whole request, so the answer does not take the slot out of the check.
+    @Test
+    void keepsTheSlotOfAMinedBlocksAnswerInTheCheck() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.sendInput(requestInput(1, new ItemStackRequest(-3, new ItemStackRequestAction[]{new MineBlockAction(2, 1, 0)}, new String[0])));
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY,
+                List.of(new ItemStackResponseSlot(2, 2, 64, 50, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)))));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        this.answerUntil(session, () -> player.compensatedInventory.inventoryContainer.getBacking(2).getData().getNetId() == 50 && !player.compensatedInventory.hasUnansweredWrites());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, ItemData.builder().definition(BOW).count(1).build());
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid equipment"), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player is in creative with a water bucket in slot 0, stands on a stone floor and pours the water on it, and the client keeps the full bucket (BucketItem::_useOn).
+    // With mitigations off, its MobEquipment and its attack with the water bucket are not flagged.
+    @Test
+    void keepsTheFullBucketOfACreativePour() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(creative);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE);
+        ItemData water = ItemData.builder().definition(WATER_BUCKET).count(1).build();
+        this.giveAndAcknowledge(session, player, 0, water);
+        Vector3i feet = this.standOnAStoneFloor(session);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        this.client.session.get().sendPacket(place(feet.add(2, -1, 0), eyes(feet), water));
+        this.holdAndAwait(0, ItemData.AIR);
+        assertEquals("minecraft:water_bucket", onLoop(session, () -> player.compensatedInventory.inventoryContainer.getBacking(0).getData().getDefinition().getIdentifier()));
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.attackFrom(0, water));
+            this.holdAndAwait(0, water);
+            return null;
+        });
+        assertEquals(List.of(), inventoryViolations(violations));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. With mitigations off, the client clicks the air with an action that says the stone in slot 2 became a bow, which Boar cannot check.
+    // Its MobEquipment of slot 2 with a shield is then flagged, and the one with the bow is not.
+    @Test
+    void takesOnlyTheItemThatATransactionChangedASlotTo() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        InventoryTransactionPacket click = this.clickAir(2, stones());
+        click.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, stones(), bow));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(click);
+            this.holdAndAwait(2, ItemData.builder().definition(SHIELD).count(1).build());
+            this.holdAndAwait(2, bow);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().startsWith("Inventory invalid equipment") && violations.getFirst().contains("claimed=minecraft:shield"), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2, and the server puts a bow in slot 3, which the client has and has not answered. With mitigations off, the client's MobEquipment of slot 2 with a bow is flagged,
+    // and its MobEquipment of slot 3 with the bow is not.
+    @Test
+    void checksTheOtherSlotsWhileAWriteToOneIsUnanswered() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.server.send(slot(ContainerId.INVENTORY, 3, bow, ItemData.AIR));
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(InventorySlotPacket.class);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.holdAndAwait(2, bow);
+            this.holdAndAwait(3, bow);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().contains("hotbarSlot=2"), violations.toString());
+        for (NetworkStackLatencyPacket answer : latency) {
+            this.answer(answer);
+        }
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2 and has a bow in slot 5, and with no screen open the client swaps them, a request the server has not answered. With mitigations off, its MobEquipment and its attack
+    // from slot 2 with the bow are not flagged, and neither are a MobEquipment and an attack from slot 4, which Boar holds empty, with the bow.
+    @Test
+    void takesAPendingRequestOrAnEmptySlotAsUnknownForAMobEquipmentAndAnAttack() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.server.send(slot(ContainerId.INVENTORY, 5, bow, ItemData.AIR));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        this.answerUntil(session, () -> !player.compensatedInventory.inventoryContainer.get(5).isEmpty() && !player.compensatedInventory.hasUnansweredWrites());
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-3, new SwapAction(slotData(5, 0), slotData(2, 0))));
+            this.client.session.get().sendPacket(this.attackFrom(2, bow));
+            this.holdAndAwait(2, bow);
+            this.client.session.get().sendPacket(this.attackFrom(4, bow));
+            this.holdAndAwait(4, bow);
+            return null;
+        });
+        assertEquals(List.of(), inventoryViolations(violations));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.inventoryContainer.hasPrediction(2)));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and no screen open. With mitigations off, the client drops 100 of them, and then 10: Boar flags the first, which predicts nothing, and predicts 54 left for the second.
+    @Test
+    void failsADropOfMoreThanTheStackHolds() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-3, new DropAction(100, slotData(0, 1), false)));
+            this.holdAndAwait(0, ItemData.AIR);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertTrue(violations.getFirst().contains("DROP: count too high"), violations.toString());
+        assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).count()));
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-5, new DropAction(10, slotData(0, 1), false)));
+            this.holdAndAwait(0, ItemData.AIR);
+            return null;
+        }));
+        assertEquals(54, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).count()));
+        this.assertNothingFailed();
+    }
+
+    // The client's attack from this hotbar slot with this item, on an entity Boar does not know.
+    private InventoryTransactionPacket attackFrom(int slot, ItemData inHand) {
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(999);
+        attack.setHotbarSlot(slot);
+        attack.setItemInHand(inHand);
+        attack.setPlayerPosition(this.startGame.getPlayerPosition());
+        attack.setClickPosition(Vector3f.ZERO);
+        return attack;
+    }
+
+    // The server's MobEquipment of this entity that selects this slot of this container, with nothing in the hand.
+    private static MobEquipmentPacket serverEquipment(long runtimeId, int containerId, int slot) {
+        MobEquipmentPacket equipment = hold(slot);
+        equipment.setRuntimeEntityId(runtimeId);
+        equipment.setContainerId(containerId);
+        return equipment;
+    }
+
+    // Has the client say it holds this item in this hotbar slot, and waits until the server has the MobEquipment.
+    private void holdAndAwait(int slot, ItemData item) throws Exception {
+        MobEquipmentPacket equipment = hold(slot);
+        equipment.setItem(item);
+        this.client.session.get().sendPacket(equipment);
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+    }
+
+    // Sends this input, and returns it as the server gets it.
+    private PlayerAuthInputPacket sendInput(PlayerAuthInputPacket input) throws Exception {
+        this.answerLatency();
+        this.client.session.get().sendPacket(input);
+        for (BedrockPacket packet; ; ) {
+            if ((packet = this.server.await()) instanceof PlayerAuthInputPacket received) {
+                Thread.sleep(50);
+                return received;
+            }
+        }
+    }
+
+    // An input at the StartGame position with this tick.
+    private PlayerAuthInputPacket input(long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(this.startGame.getPlayerPosition());
+        input.setTick(tick);
+        return input;
+    }
+
+    // An input with this tick that carries a transaction which breaks the block under the player from hotbar slot 2 with this item.
+    private PlayerAuthInputPacket breakingInput(long tick, ItemData inHand) {
+        ItemUseTransaction use = new ItemUseTransaction();
+        use.setActionType(2);
+        use.setTriggerType(ItemUseTransaction.TriggerType.PLAYER_INPUT);
+        use.setBlockPosition(this.startGame.getPlayerPosition().toInt().sub(0, 2, 0));
+        use.setBlockFace(1);
+        use.setHotbarSlot(2);
+        use.setItemInHand(inHand);
+        use.setPlayerPosition(this.startGame.getPlayerPosition());
+        use.setClickPosition(Vector3f.ZERO);
+        use.setBlockDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+        use.setClientInteractPrediction(ItemUseTransaction.PredictedResult.SUCCESS);
+        PlayerAuthInputPacket input = this.input(tick);
+        input.setItemUseTransaction(use);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_INTERACTION);
+        return input;
+    }
+
+    // An input with this tick that carries this item stack request.
+    private PlayerAuthInputPacket requestInput(long tick, ItemStackRequest request) {
+        PlayerAuthInputPacket input = this.input(tick);
+        input.setItemStackRequest(request);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_STACK_REQUEST);
+        return input;
+    }
+
+    // The violations of the inventory check, without those of the movement checks that inputs at a standing position can have.
+    private static List<String> inventoryViolations(List<String> violations) {
+        return violations.stream().filter(violation -> violation.startsWith("Inventory ")).toList();
     }
 
     // The player has 64 stone in slot 0, and the server opens a workbench with the UI container's ID, as CubeTap does, and sets slot 33 of the UI container to a stone, and the client answers.
@@ -4843,26 +5485,6 @@ class BoarSessionTest extends BoarSessionBase {
     // Where the client says its eyes are when it stands in this block
     private static Vector3f eyes(Vector3i feet) {
         return Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62F, feet.getZ() + 0.5F);
-    }
-
-    // Gives the player stone in this hotbar slot and has the client hold it, once the server has all the client's earlier packets.
-    private void holdStones(Session session, BoarPlayer player, int slot) throws Exception {
-        this.readItemsOnTheClient();
-        List<ItemData> inventory = new ArrayList<>(Collections.nCopies(36, ItemData.AIR));
-        inventory.set(slot, stones());
-        InventoryContentPacket content = new InventoryContentPacket();
-        content.setContainerId(ContainerId.INVENTORY);
-        content.setContents(inventory);
-        this.server.send(content);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(InventoryContentPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(slot).isEmpty());
-
-        this.client.session.get().sendPacket(hold(slot));
-        while (!(this.server.await() instanceof MobEquipmentPacket)) {
-            // The client's other packets.
-        }
-        assertEquals(slot, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
     }
 
     // Has the server say the player uses an item the client never started to use, which Boar answers by releasing the item at the client's next input.

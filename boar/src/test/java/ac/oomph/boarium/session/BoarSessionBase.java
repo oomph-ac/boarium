@@ -275,6 +275,36 @@ abstract class BoarSessionBase {
         awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(slot).isEmpty());
     }
 
+    // Gives the player stone in this hotbar slot and has the client hold it, once the server has all the client's earlier packets.
+    void holdStones(Session session, BoarPlayer player, int slot) throws Exception {
+        this.readItemsOnTheClient();
+        List<ItemData> inventory = new ArrayList<>(Collections.nCopies(36, ItemData.AIR));
+        inventory.set(slot, stones());
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(ContainerId.INVENTORY);
+        content.setContents(inventory);
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(slot).isEmpty());
+
+        this.client.session.get().sendPacket(hold(slot));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        assertEquals(slot, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
+    }
+
+    // Answers the latency packets the client gets until this holds, for up to 10 seconds.
+    void answerUntil(Session session, BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!onLoop(session, condition::getAsBoolean)) {
+            assertTrue(System.nanoTime() < deadline, "not within 10 seconds");
+            this.answerLatency();
+            Thread.sleep(20);
+        }
+    }
+
     // A stack of stone as the server and a real client send it, with the block it places.
     ItemData stones() {
         return ItemData.builder().definition(STONE).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId)).build();

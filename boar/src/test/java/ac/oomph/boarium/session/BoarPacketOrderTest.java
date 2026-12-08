@@ -9,6 +9,7 @@ import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.validator.inventory.ItemTransactionValidator;
 import ac.boar.anticheat.player.data.StaticSeatTracker;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
@@ -57,18 +58,24 @@ import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
+import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.inventory.CreativeItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.PotionMixData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequestSlotData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponse;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseContainer;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseSlot;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.response.ItemStackResponseStatus;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryActionData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventorySource;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BlockEntityDataPacket;
@@ -122,6 +129,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -147,6 +155,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BoarPacketOrderTest extends BoarSessionBase {
     private static final long PIG_RUNTIME_ID = 30;
     private static final long PIG_UNIQUE_ID = -30;
+    private static final ItemData BOW = ItemData.builder().definition(new SimpleItemDefinition("minecraft:bow", 331, false)).count(1).build();
     private static final long SEAT_RUNTIME_ID = 50;
     // A packet Boar passes at once, after the packets a test checks.
     private static final MobEquipmentPacket MARKER = hold(0);
@@ -361,6 +370,383 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(1, toServer.size(), toServer.toString());
         assertEquals(InventoryTransactionType.ITEM_USE_ON_ENTITY, ((InventoryTransactionPacket) toServer.getFirst()).getTransactionType());
         this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2 and has a bow in slot 5. With mitigations off, the client attacks the pig from slot 2 with the stone, from slot 2 with an empty hand, from slot 2 with a bow, and from slot 5 with the stone:
+    // the last two are flagged. With mitigations on, an attack from slot 9 reaches the server at none of the next two inputs, and then the attacks from slot 5 with the stone and with the bow reach it.
+    @Test
+    void flagsAnAttackWithAnotherItemThanItsSlotHolds() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.holdStones(session, player, 2);
+        this.giveBow(session, player, 5);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.attack(1, 2, this.stones(64, 1)));
+            this.client.session.get().sendPacket(this.attack(2, 2, ItemData.AIR));
+            this.client.session.get().sendPacket(this.attack(3, 2, BOW));
+            this.client.session.get().sendPacket(this.attack(4, 5, this.stones(64, 1)));
+            this.client.session.get().sendPacket(hold(5));
+            this.toServerUntil(MobEquipmentPacket.class);
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(2, violations.size(), violations.toString());
+        assertTrue(violations.stream().allMatch(violation -> violation.contains("held item mismatch")), violations.toString());
+        assertTrue(violations.get(0).contains("claimed=minecraft:bow") && violations.get(1).contains("predicted=minecraft:bow"), violations.toString());
+        this.client.session.get().sendPacket(authInput());
+        this.toServerUntil(PlayerAuthInputPacket.class);
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        this.client.session.get().sendPacket(this.attack(5, 9, BOW));
+        for (int tick = 2; tick <= 3; tick++) {
+            Thread.sleep(50);
+            PlayerAuthInputPacket input = authInput();
+            input.setTick(tick);
+            this.client.session.get().sendPacket(input);
+            assertEquals(List.of(), attacks(this.toServerUntil(PlayerAuthInputPacket.class)));
+        }
+        this.client.session.get().sendPacket(this.attack(6, 5, this.stones(64, 1)));
+        this.client.session.get().sendPacket(this.attack(7, 5, BOW));
+        Thread.sleep(50);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(4);
+        this.client.session.get().sendPacket(next);
+        assertEquals(List.of(6, 7), attacks(this.toServerUntil(PlayerAuthInputPacket.class)));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2 and has a bow in slot 5. The client switches to slot 5 and attacks the pig with the bow before its MobEquipment of slot 5, as when both come between two ticks.
+    // With mitigations off, Boar flags nothing and holds slot 5, and with mitigations on the attack reaches the server.
+    @Test
+    void takesTheSlotOfAnAttackSentBeforeTheMobEquipmentOfThatSlot() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.holdStones(session, player, 2);
+        this.giveBow(session, player, 5);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.attack(1, 5, BOW));
+            this.client.session.get().sendPacket(hold(5));
+            this.toServerUntil(MobEquipmentPacket.class);
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(List.of(), violations);
+        assertEquals(5, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        this.client.session.get().sendPacket(authInput());
+        this.toServerUntil(PlayerAuthInputPacket.class);
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        this.client.session.get().sendPacket(hold(2));
+        this.toServerUntil(MobEquipmentPacket.class);
+        this.client.session.get().sendPacket(this.attack(2, 5, BOW));
+        Thread.sleep(50);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        assertEquals(List.of(2), attacks(this.toServerUntil(PlayerAuthInputPacket.class)));
+        assertEquals(5, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. The client swaps a bow from a chest that Boar does not know into slot 2, a request Boar skips, and the server accepts it and names only slot 2, with a count of 1 and stack network ID 41,
+    // which the client answers. With mitigations off, the client's attack from slot 2 with the bow is not flagged, and with mitigations on it reaches the server.
+    @Test
+    void passesAnAttackWithTheItemThatASkippedRequestPutInItsSlot() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.holdStones(session, player, 2);
+        ItemStackRequestSlotData chest = new ItemStackRequestSlotData(ContainerSlotType.LEVEL_ENTITY, 0, 40, new FullContainerName(ContainerSlotType.LEVEL_ENTITY, null));
+        ItemStackRequestPacket swap = new ItemStackRequestPacket();
+        swap.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new SwapAction(chest, slotData(2, 0))}, new String[0]));
+        this.client.session.get().sendPacket(swap);
+        this.toServerUntil(ItemStackRequestPacket.class);
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY,
+                List.of(new ItemStackResponseSlot(2, 2, 1, 41, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)))));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        this.answerUntil(session, () -> player.compensatedInventory.inventoryContainer.getBacking(2).getData().getNetId() == 41 && !player.compensatedInventory.hasUnansweredWrites());
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.attack(1, 2, BOW));
+            this.client.session.get().sendPacket(hold(2));
+            this.toServerUntil(MobEquipmentPacket.class);
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(List.of(), violations);
+        this.client.session.get().sendPacket(authInput());
+        this.toServerUntil(PlayerAuthInputPacket.class);
+
+        onLoop(session, () -> {
+            player.setDisableMitigations(false);
+            return null;
+        });
+        this.client.session.get().sendPacket(this.attack(2, 2, BOW));
+        Thread.sleep(50);
+        PlayerAuthInputPacket next = authInput();
+        next.setTick(2);
+        this.client.session.get().sendPacket(next);
+        assertEquals(List.of(2), attacks(this.toServerUntil(PlayerAuthInputPacket.class)));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. With mitigations off, the client attacks from slot 2 with a bow, with an action that says slot 2 went from 64 stone to 63, and then says in a MobEquipment that it holds the bow there;
+    // then it attacks with the bow with an action that says the stone in slot 2 became the bow, and says it holds the bow again. The second MobEquipment with the bow is not flagged: an action marks its slot only when the item's type changes,
+    // and only after the transaction's own check.
+    @Test
+    void flagsAnAttackWhoseActionsNameItsOwnSlot() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, 1.5F);
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        InventoryTransactionPacket sameType = this.attack(1, 2, BOW);
+        sameType.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, this.stones(64, 1), this.stones(63, 1)));
+        InventoryTransactionPacket otherType = this.attack(2, 2, BOW);
+        otherType.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, this.stones(64, 1), BOW));
+        MobEquipmentPacket holdBow = hold(2);
+        holdBow.setItem(BOW);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (BedrockPacket packet : List.of(sameType, holdBow, otherType, holdBow)) {
+                this.client.session.get().sendPacket(packet);
+            }
+            this.client.session.get().sendPacket(hold(2));
+            for (int equipment = 0; equipment < 3; equipment++) {
+                this.toServerUntil(MobEquipmentPacket.class);
+            }
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(3, violations.size(), violations.toString());
+        assertTrue(violations.get(0).startsWith("Inventory invalid attack") && violations.get(1).startsWith("Inventory invalid equipment") && violations.get(2).startsWith("Inventory invalid attack"), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0 and drives a boat whose link the server removed. The client's input still drives the boat and carries a request that moves 10 stone to slot 1.
+    // Boar cancels the input after its tick, and drops the request's predictions with it.
+    @Test
+    void dropsThePredictionsOfTheRequestOfAnInputCancelledAfterTheTick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+        this.driveABoat(session, player);
+        onLoop(session, () -> {
+            player.tick = 100;
+            player.sinceLoadingScreen = 10;
+            return null;
+        });
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.client.await(SetEntityLinkPacket.class);
+
+        PlayerAuthInputPacket driving = authInput();
+        driving.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        driving.setPredictedVehicle(BOAT_UNIQUE_ID);
+        driving.setPosition(this.startGame.getPlayerPosition().add(5, 0, 0));
+        driving.setItemStackRequest(new ItemStackRequest(-9, new ItemStackRequestAction[]{new PlaceAction(10, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        driving.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_STACK_REQUEST);
+        this.client.session.get().sendPacket(driving);
+        this.client.session.get().sendPacket(MARKER);
+        List<BedrockPacket> toServer = this.toServerUntil(MobEquipmentPacket.class);
+        assertTrue(toServer.stream().noneMatch(PlayerAuthInputPacket.class::isInstance), toServer.toString());
+        assertEquals(List.of(false, false, 64), onLoop(session, () -> List.of(player.compensatedInventory.pendingRequests.containsKey(-9), player.compensatedInventory.inventoryContainer.hasPrediction(1),
+                player.compensatedInventory.inventoryContainer.get(0).count())));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0. An input that carries a request that moves 10 stone to slot 1 moves without a raw move vector, so its tick throws after Boar has handled the request.
+    // Boar drops the input and the request's predictions with it.
+    @Test
+    void dropsThePredictionsOfTheRequestOfAnInputDroppedForALaterThrow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(this.startGame.getPlayerPosition());
+        input.setMotion(Vector2f.from(1, 0));
+        input.setRawMoveVector(null);
+        input.setItemStackRequest(new ItemStackRequest(-9, new ItemStackRequestAction[]{new PlaceAction(10, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_STACK_REQUEST);
+
+        assertTrue(fromClient(session, player, input).cancelled());
+        assertInstanceOf(NullPointerException.class, this.expectFault("step tick on PlayerAuthInputPacket from the client").cause());
+        assertEquals(List.of(false, false), onLoop(session, () -> List.of(player.compensatedInventory.pendingRequests.containsKey(-9), player.compensatedInventory.inventoryContainer.hasPrediction(1))));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone in slot 0, and its request -3 moves 10 stone to slot 1, which Boar predicts. A check throws at an input that carries a request with the same ID, before the input's tick.
+    // Boar drops the input, and keeps the predictions of request -3, since it did not handle the input's request.
+    @Test
+    void keepsThePredictionsOfAnotherRequestForAnInputCancelledBeforeItsTick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        ItemStackRequestPacket request = new ItemStackRequestPacket();
+        request.getRequests().add(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(10, slotData(0, 1), slotData(1, 0))}, new String[0]));
+        this.client.session.get().sendPacket(request);
+        this.toServerUntil(ItemStackRequestPacket.class);
+        assertTrue(onLoop(session, () -> player.compensatedInventory.pendingRequests.containsKey(-3)));
+
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        probeAt(session, player, true, packet -> packet instanceof PlayerAuthInputPacket input && input.getTick() == 3, () -> {
+        }, thrown);
+        PlayerAuthInputPacket input = authInput();
+        input.setTick(3);
+        input.setItemStackRequest(new ItemStackRequest(-3, new ItemStackRequestAction[]{new PlaceAction(1, slotData(0, 1), slotData(2, 0))}, new String[0]));
+        input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_STACK_REQUEST);
+        assertTrue(fromClient(session, player, input).cancelled());
+        assertSame(thrown, this.expectFault("step checks on PlayerAuthInputPacket from the client").cause());
+        assertEquals(List.of(true, 10), onLoop(session, () -> List.of(player.compensatedInventory.pendingRequests.containsKey(-3), player.compensatedInventory.inventoryContainer.get(1).count())));
+        this.assertNothingFailed();
+    }
+
+    // An input carries an item use transaction with no block position, so its check throws. With mitigations on, Boar reports it, removes the transaction and lets the input go on.
+    // With mitigations off, the input keeps the transaction.
+    @Test
+    void removesAnItemUseTransactionWhoseCheckThrowsFromTheInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        // Boar sends the client back the block of the break.
+        this.readItemsOnTheClient();
+        PlayerAuthInputPacket input = this.throwingInput(1);
+        BoarPacketContext context = fromClient(session, player, input);
+        assertFalse(context.cancelled());
+        assertNull(input.getItemUseTransaction());
+        assertFalse(input.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
+        Fault fault = this.expectFault("item use transaction in PlayerAuthInputPacket");
+        assertInstanceOf(NullPointerException.class, fault.cause());
+        assertTrue(fault.detail().endsWith(", removed from the input"), fault.detail());
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket kept = this.throwingInput(2);
+        assertFalse(fromClient(session, player, kept).cancelled());
+        assertNotNull(kept.getItemUseTransaction());
+        assertTrue(kept.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
+        assertFalse(this.expectFault("item use transaction in PlayerAuthInputPacket").detail().contains("removed"));
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. With mitigations off, a transaction that breaks a block from slot 2, with an action that has no source and one that says the stone became a bow, has no block position,
+    // so its check throws. The fault names the check's exception, and the client's MobEquipment of slot 2 with the bow is then not flagged: the action marks its slot also when the check throws.
+    @Test
+    void marksTheSlotOfATransactionWhoseCheckThrows() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        mitigationsOff(session, player);
+        InventoryTransactionPacket broken = new InventoryTransactionPacket();
+        broken.setTransactionType(InventoryTransactionType.ITEM_USE);
+        broken.setActionType(2);
+        broken.setHotbarSlot(2);
+        broken.setItemInHand(this.stones());
+        broken.getActions().add(new InventoryActionData(null, 2, this.stones(), this.stones()));
+        broken.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 2, this.stones(), BOW));
+        assertFalse(fromClient(session, player, broken).cancelled());
+        Throwable cause = this.expectFault("step inventory on InventoryTransactionPacket from the client").cause();
+        assertInstanceOf(NullPointerException.class, cause);
+        assertEquals(ItemTransactionValidator.class.getName(), cause.getStackTrace()[0].getClassName(), Arrays.toString(cause.getStackTrace()));
+
+        MobEquipmentPacket holdBow = hold(2);
+        holdBow.setItem(BOW);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(holdBow);
+            this.toServerUntil(MobEquipmentPacket.class);
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(List.of(), violations);
+        this.assertNothingFailed();
+    }
+
+    // The player holds 64 stone in slot 2. With mitigations on, the server puts a bow in slot 2 and a check throws at that InventorySlot, so Boar drops it and its acknowledgment.
+    // With mitigations off, the client's MobEquipment of slot 2 with a shield is then flagged: the dropped write no longer counts as unanswered.
+    @Test
+    void countsDownTheWriteOfADroppedInventorySlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 2);
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        probeAt(session, player, false, InventorySlotPacket.class::isInstance, () -> {
+        }, thrown);
+        InventorySlotPacket give = new InventorySlotPacket();
+        give.setContainerId(ContainerId.INVENTORY);
+        give.setSlot(2);
+        give.setItem(BOW);
+        give.setStorageItem(ItemData.AIR);
+        this.server.send(give);
+        this.server.send(new Flush());
+        assertSame(thrown, this.expectFault("step checks on InventorySlotPacket to the client").cause());
+        this.answerUntil(session, () -> !player.compensatedInventory.hasUnansweredWrites());
+
+        mitigationsOff(session, player);
+        MobEquipmentPacket holdShield = hold(2);
+        holdShield.setItem(ItemData.builder().definition(new SimpleItemDefinition("minecraft:shield", 387, false)).count(1).build());
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(holdShield);
+            this.toServerUntil(MobEquipmentPacket.class);
+            return null;
+        }).stream().filter(violation -> violation.startsWith("Inventory ")).toList();
+        assertEquals(1, violations.size(), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // An input at the StartGame position with this tick that carries a break from slot 0 with an empty hand and no block position.
+    private PlayerAuthInputPacket throwingInput(long tick) {
+        ItemUseTransaction use = new ItemUseTransaction();
+        use.setActionType(2);
+        use.setTriggerType(ItemUseTransaction.TriggerType.PLAYER_INPUT);
+        use.setBlockFace(1);
+        use.setHotbarSlot(0);
+        use.setItemInHand(ItemData.AIR);
+        use.setPlayerPosition(this.startGame.getPlayerPosition());
+        use.setClickPosition(Vector3f.ZERO);
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(this.startGame.getPlayerPosition());
+        input.setTick(tick);
+        input.setItemUseTransaction(use);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_INTERACTION);
+        return input;
+    }
+
+    // Has the server put a bow in this inventory slot, and waits until Boar has the client's answer to each inventory packet.
+    private void giveBow(Session session, BoarPlayer player, int slot) throws Exception {
+        InventorySlotPacket give = new InventorySlotPacket();
+        give.setContainerId(ContainerId.INVENTORY);
+        give.setSlot(slot);
+        give.setItem(BOW);
+        give.setStorageItem(ItemData.AIR);
+        this.server.send(give);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventorySlotPacket.class);
+        this.answerUntil(session, () -> !player.compensatedInventory.inventoryContainer.get(slot).isEmpty() && !player.compensatedInventory.hasUnansweredWrites());
     }
 
     // The hook runs before Boar's work, so the inventory step does not run for the attack and the checks step does.
@@ -4134,12 +4520,17 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // The client's attack on the pig with an empty hand, with this number as the X of its click position to tell it apart.
     private InventoryTransactionPacket attack(int tag) {
+        return this.attack(tag, 0, ItemData.AIR);
+    }
+
+    // As above, from this hotbar slot with this item.
+    private InventoryTransactionPacket attack(int tag, int slot, ItemData inHand) {
         InventoryTransactionPacket attack = new InventoryTransactionPacket();
         attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
         attack.setActionType(1);
         attack.setRuntimeEntityId(PIG_RUNTIME_ID);
-        attack.setHotbarSlot(0);
-        attack.setItemInHand(ItemData.AIR);
+        attack.setHotbarSlot(slot);
+        attack.setItemInHand(inHand);
         attack.setPlayerPosition(this.startGame.getPlayerPosition());
         attack.setClickPosition(Vector3f.from(tag, 0, 0));
         return attack;
