@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class BedrockEnchantmentsTest {
     private static final Map<Integer, Enchantment> BY_ID = Map.of(
             7, Enchantment.DEPTH_STRIDER,
+            27, Enchantment.BINDING_CURSE,
             30, Enchantment.RIPTIDE,
             36, Enchantment.SOUL_SPEED,
             37, Enchantment.SWIFT_SNEAK);

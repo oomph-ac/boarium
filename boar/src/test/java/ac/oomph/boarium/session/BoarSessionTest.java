@@ -126,6 +126,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryAct
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventorySource;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.LegacySetItemSlotData;
 import org.cloudburstmc.protocol.bedrock.data.skin.ImageData;
 import org.cloudburstmc.protocol.bedrock.data.skin.SerializedSkin;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
@@ -2468,6 +2469,134 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(this.release(1, bow));
         awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
         this.assertNothingFailed();
+    }
+
+    // The player holds a stone that the server enchanted with Depth Strider, and clicks the air with it naming armor slot 3, the feet. The client puts on only what can be worn,
+    // in the slot of its kind, so Boar's feet slot stays empty, with no Depth Strider, and the stone stays in the hand.
+    @Test
+    void wearsNothingThatCannotBeWornForAClickOnTheAir() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap depthStrider = NbtMap.builder().putShort("id", (short) DEPTH_STRIDER).putShort("lvl", (short) 3).build();
+        ItemData stone = stones().toBuilder().count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, depthStrider).build()).build();
+        this.wearByAClickOnTheAir(session, player, stone, 3);
+        assertEquals(List.of(true, "minecraft:stone"), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).isEmpty(),
+                player.compensatedInventory.inventoryContainer.get(0).getData().getDefinition().getIdentifier())));
+        this.assertNothingFailed();
+    }
+
+    // The player holds leather boots, and clicks the air with them naming armor slot 0, the head. The client puts boots on the feet, armor slot 3, whatever slot it names.
+    @Test
+    void wearsBootsOnTheFeetForAClickOnTheAirThatNamesAnotherSlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(LEATHER_BOOTS).count(1).build(), 0);
+        assertEquals(List.of(true, "minecraft:leather_boots", true), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(0).isEmpty(),
+                player.compensatedInventory.armorContainer.get(3).getData().getDefinition().getIdentifier(), player.compensatedInventory.inventoryContainer.get(0).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // The player holds a stack of 2 leather boots, and clicks the air with them naming the feet. HumanoidArmorItem::use swaps the whole stack, so both go on the feet and the hand is empty.
+    @Test
+    void wearsAStackOfBootsWholeForAClickOnTheAir() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(LEATHER_BOOTS).count(2).build(), 3);
+        assertEquals(List.of(2, true), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getCount(),
+                player.compensatedInventory.inventoryContainer.get(0).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // The server adds ruby boots of its own with no minecraft:wearable component, and the player clicks the air with them naming the feet. The client wears no add-on item by its name.
+    @Test
+    void wearsNoAddOnItemByItsNameForAClickOnTheAir() throws Exception {
+        SimpleItemDefinition rubyBoots = new SimpleItemDefinition("x:ruby_boots", 3000, false);
+        this.server.items = itemsWith(rubyBoots);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(rubyBoots).count(1).build(), 3);
+        assertEquals(List.of(true, "x:ruby_boots"), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).isEmpty(),
+                player.compensatedInventory.inventoryContainer.get(0).getData().getDefinition().getIdentifier())));
+        this.assertNothingFailed();
+    }
+
+    // A creative player clicks the air with jade boots of the server's, whose minecraft:wearable component names the feet. The client puts a copy on and keeps the boots in the hand,
+    // as the minecraft:wearable use takes nothing in creative, also from a stack of 1.
+    @Test
+    void keepsAWearableInTheHandOfACreativePlayer() throws Exception {
+        SimpleItemDefinition jadeBoots = wearable("x:jade_boots", 3001, "slot.armor.feet");
+        this.server.items = itemsWith(jadeBoots);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(creative);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE);
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(jadeBoots).count(1).build(), 3);
+        assertEquals(List.of(1, 1), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getCount(),
+                player.compensatedInventory.inventoryContainer.get(0).getData().getCount())));
+        this.assertNothingFailed();
+    }
+
+    // A survival player clicks the air with a body armor of the server's, whose minecraft:wearable component names slot.armor.body. The client puts it in armor slot 4.
+    @Test
+    void wearsAWearableOfTheBodySlot() throws Exception {
+        SimpleItemDefinition harness = wearable("x:harness", 3002, "slot.armor.body");
+        this.server.items = itemsWith(harness);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(harness).count(1).build(), 3);
+        assertEquals(List.of("x:harness", true), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(4).getData().getDefinition().getIdentifier(),
+                player.compensatedInventory.inventoryContainer.get(0).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // A component-based item whose minecraft:wearable component names this slot
+    private static SimpleItemDefinition wearable(String name, int runtimeId, String slot) {
+        NbtMap components = NbtMap.builder().putCompound("components", NbtMap.builder().putCompound("minecraft:wearable", NbtMap.builder().putString("slot", slot).build()).build()).build();
+        return new SimpleItemDefinition(name, runtimeId, ItemVersion.DATA_DRIVEN, true, components);
+    }
+
+    // The player wears boots with Curse of Binding, and clicks the air with leather boots. The client keeps the cursed boots on outside creative (HumanoidArmorItem::use).
+    @Test
+    void keepsBootsWithCurseOfBindingOnForAClickOnTheAir() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap binding = NbtMap.builder().putShort("id", (short) 27).putShort("lvl", (short) 1).build();
+        ItemData cursed = ItemData.builder().definition(LEATHER_BOOTS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, binding).build()).build();
+        this.readItemsOnTheClient();
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, cursed));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.armorContainer.get(3).isEmpty());
+        this.wearByAClickOnTheAir(session, player, ItemData.builder().definition(LEATHER_BOOTS).count(1).build(), 3);
+        assertEquals(List.of(true, false), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData().getTag() != null,
+                player.compensatedInventory.inventoryContainer.get(0).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // Gives the player this item in hotbar slot 0, which the client holds, and has the client click the air with it, naming this armor slot as the slot it puts the item in.
+    private void wearByAClickOnTheAir(Session session, BoarPlayer player, ItemData item, int armorSlot) throws Exception {
+        this.giveAndAcknowledge(session, player, 0, item);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        InventoryTransactionPacket click = this.clickAir(0, item);
+        click.setLegacyRequestId(-2);
+        // 6 is the armor in the client's container names.
+        click.getLegacySlots().add(new LegacySetItemSlotData(6, new byte[]{(byte) armorSlot}));
+        click.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 0, item, ItemData.AIR));
+        this.client.session.get().sendPacket(click);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The click.
+        }
     }
 
     // The client's release of the item it uses, from this hotbar slot with this item.
