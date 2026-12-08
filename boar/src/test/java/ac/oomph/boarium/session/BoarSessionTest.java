@@ -7959,6 +7959,87 @@ class BoarSessionTest extends BoarSessionBase {
         Thread.sleep(50);
     }
 
+    // With mitigations off, the player walks east on a stone floor into the chunk east of it, which the server has not sent. The client does not move the player there and
+    // keeps its velocity, for 10 inputs. Then the server sends the chunk, and the player walks on from that velocity for 20 inputs. Boar keeps its velocity too, and flags nothing.
+    @Test
+    void passesAWalkOnAfterAChunkArrivesLateWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<String> violations = this.violationsWhile(player, () -> this.walkIntoAChunkThatArrivesLate(session, player, true));
+        assertEquals(List.of(), violations);
+        assertEquals(0, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // As above, with mitigations on. When the chunk arrives, Boar's velocity is the one the client kept.
+    @Test
+    void keepsTheVelocityWhileTheChunkIsMissingWithMitigationsOn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<List<Float>> velocities = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            velocities.addAll(this.walkIntoAChunkThatArrivesLate(session, player, false));
+            return null;
+        });
+        for (int axis = 0; axis < 3; axis++) {
+            assertEquals(velocities.get(0).get(axis), velocities.get(1).get(axis), 1.0E-6F);
+        }
+        assertEquals(List.of(), violations);
+        this.assertNothingFailed();
+    }
+
+    // The walk above, with mitigations off or on. Returns the client's velocity at the end of its last input before the chunk arrives, and Boar's at that time.
+    private List<List<Float>> walkIntoAChunkThatArrivesLate(Session session, BoarPlayer player, boolean mitigationsOff) throws Exception {
+        Vector3f start = this.standInTheChunk(session, player, 14, mitigationsOff);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        float x = start.getX();
+        Vec3 velocity = Vec3.ZERO.clone();
+        List<List<Float>> atArrival = new ArrayList<>();
+        int tick = 13;
+        int frozen = 0;
+        boolean sent = false;
+        for (int after = 0; after < 20; ) {
+            // The client moves the player only in the chunk the server sent, and keeps the velocity outside it.
+            if (sent || ((int) Math.floor(x) >> 4) == chunkX) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+            } else {
+                frozen++;
+            }
+            this.walkEast(session, Vector3f.from(x, start.getY(), start.getZ()), velocity.x, tick++);
+            if (sent) {
+                after++;
+            } else if (frozen == 10) {
+                this.sendChunk(chunkX + 1, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+                this.awaitTheFloorAt(session, player, Vector3i.from((chunkX + 1) << 4, 0, chunkZ << 4));
+                atArrival.add(List.of(velocity.x, -0.0784F, 0F));
+                atArrival.add(onLoop(session, () -> List.of(player.velocity.x, player.velocity.y, player.velocity.z)));
+                sent = true;
+            }
+        }
+        return atArrival;
+    }
+
+    // An input of the player walking east at these eyes on the floor, with this velocity east at the end of the tick, after an answer to the latency.
+    private void walkEast(Session session, Vector3f eyes, float velocity, int tick) throws Exception {
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        this.answerLatency();
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(eyes);
+        input.getInputData().add(PlayerAuthInputData.UP);
+        input.setMotion(Vector2f.from(0, 1));
+        input.setRawMoveVector(Vector2f.from(0, 1));
+        input.setAnalogMoveVector(Vector2f.from(0, 1));
+        input.setDelta(Vector3f.from(velocity, -0.0784F, 0));
+        input.setTick(tick);
+        this.client.session.get().sendPacket(input);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 1);
+        Thread.sleep(50);
+    }
+
     // Boar forgets a column the server sent once it is more than 7 chunks past the view from the player, as the client has dropped it too, and keeps a column within
     // that. With a radius of 9 Boar's view is 10 chunks, so it forgets a column 19 chunks away and keeps one 17 away.
     @Test
@@ -7980,13 +8061,18 @@ class BoarSessionTest extends BoarSessionBase {
     // With mitigations off, the server sends a stone floor in the chunk of the StartGame position, and the player stands on it at the chunk's west edge for 12 ticks.
     // Returns the position of the eyes.
     private Vector3f standAtTheWestEdgeOfTheChunk(Session session, BoarPlayer player) throws Exception {
+        return this.standInTheChunk(session, player, 0, true);
+    }
+
+    // As above, on the block this far east of the chunk's west edge, with mitigations off or on.
+    private Vector3f standInTheChunk(Session session, BoarPlayer player, int east, boolean mitigationsOff) throws Exception {
         onLoop(session, () -> {
-            player.setDisableMitigations(true);
+            player.setDisableMitigations(mitigationsOff);
             return null;
         });
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        Vector3i feet = Vector3i.from(chunkX << 4, 1, (chunkZ << 4) + 5);
+        Vector3i feet = Vector3i.from((chunkX << 4) + east, 1, (chunkZ << 4) + 5);
         this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
         this.awaitTheFloorAt(session, player, feet.sub(0, 1, 0));
         Vector3f edge = eyes(feet);
