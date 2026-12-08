@@ -2329,12 +2329,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(glideBoost());
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(MovementEffectPacket.class);
-        assertEquals(0, onLoop(session, () -> player.glideBoostTicks));
+        assertEquals(0, onLoop(session, () -> player.movementEffects.glideBoostTicks));
 
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.glideBoostTicks == 10);
+        awaitOnLoop(session, () -> player.movementEffects.glideBoostTicks == 10);
         this.assertNothingFailed();
     }
 
@@ -4400,7 +4400,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Vector3i placed = onLoop(session, () -> {
             before[0] = player.tick;
             before[1] = player.acceptedInputCount;
-            player.glideBoostTicks = 10;
+            player.movementEffects.glideBoostTicks = 10;
             player.getFlagTracker().flying(false);
             player.getFlagTracker().setFlying(true);
             player.dirtyRiptide = true;
@@ -4427,7 +4427,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             }
         }
         boolean got = toServer.stream().anyMatch(packet -> packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick());
-        return onLoop(session, () -> new InputRun(got, player.tick != before[0], player.acceptedInputCount != before[1], player.glideBoostTicks != 10,
+        return onLoop(session, () -> new InputRun(got, player.tick != before[0], player.acceptedInputCount != before[1], player.movementEffects.glideBoostTicks != 10,
                 !player.blockPlacements.isUnansweredPlacement(placed), player.getFlagTracker().isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
     }
 
