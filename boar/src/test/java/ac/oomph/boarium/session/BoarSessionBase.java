@@ -116,7 +116,7 @@ abstract class BoarSessionBase {
     ClientListener listener;
     FakeSpectrumServer server;
     TestClient client;
-    private final CompletableFuture<CompletableFuture<Session>> session = new CompletableFuture<>();
+    private CompletableFuture<CompletableFuture<Session>> session;
     private PrintStream stderr;
     final ByteArrayOutputStream logged = new ByteArrayOutputStream();
     // The hooks this test added with insert.
@@ -450,6 +450,7 @@ abstract class BoarSessionBase {
 
     // Logs the client in through boarium, which then sends it the StartGame.
     void login(Function<ClientLogin, Processor> processors, int deviceOs) throws Exception {
+        this.session = new CompletableFuture<>();
         BedrockPong pong = new BedrockPong().edition("MCPE").motd("boarium").subMotd("test").protocolVersion(this.codec().getProtocolVersion()).version(this.codec().getMinecraftVersion()).gameType("Survival");
         TcpTransport transport = new TcpTransport(this.group, Duration.ofSeconds(5));
         String addr = this.server.address();

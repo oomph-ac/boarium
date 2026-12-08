@@ -7,6 +7,11 @@ import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.compensated.cache.container.impl.TradeContainerCache;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
+import ac.boar.anticheat.entity.component.HorizontalCollisionFlagComponent;
+import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
+import ac.boar.anticheat.entity.component.VerticalCollisionFlagComponent;
+import ac.boar.anticheat.entity.component.WasInWaterFlagComponent;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.validator.inventory.ItemTransactionValidator;
@@ -124,6 +129,7 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
+import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
@@ -4100,6 +4106,143 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     private static void assertClose(Vector3f expected, Vector3f actual) {
         assertTrue(expected.distance(actual) < 1e-4F, "expected " + expected + ", got " + actual);
+    }
+
+    // A collision retry that Boar refuses leaves the player as the first run left it: the same tick ends the same with the retry off and on. The client's last position is nearer a wall than Boar's and reaches into water, so the retry from there hits the wall and touches the water, and the first run does neither. The client claims no horizontal collision, so Boar refuses the retry.
+    @Test
+    void leavesThePlayerAsTheFirstRunLeftItWhenItRefusesACollisionRetry() throws Exception {
+        String firstRun = this.walkAtAWall(false);
+        this.tearDown();
+        this.setUp();
+        String refusedRetry = this.walkAtAWall(true);
+        assertEquals(firstRun, refusedRetry);
+    }
+
+    // Walks the player one tick at a wall, from behind where the client was, and returns the state that PredictionState restores.
+    private String walkAtAWall(boolean retry) throws Exception {
+        float maxOffset = Boar.getConfig().retryMaxOffset();
+        boolean debug = Boar.getConfig().debugMode();
+        float alertThreshold = Boar.getConfig().alertThreshold();
+        float driftAmount = Boar.getConfig().positionDriftAmount();
+        Boar.getConfig().setRetryMaxOffset(retry ? 0.5F : 0);
+        Boar.getConfig().setDebugMode(true);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            this.readItemsOnTheClient();
+            int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+            int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+            this.sendChunk(chunkX, chunkZ, this.wallAndWater());
+            awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+            // The player's box ends 0.35 blocks before the wall at X 12, and 0.1 blocks before the water at Z 9.
+            Vec3 feet = new Vec3((chunkX << 4) + 11.35F, 1, (chunkZ << 4) + 8.6F);
+            onLoop(session, () -> {
+                player.sinceLoadingScreen = 10;
+                player.tick = 100;
+                player.setDisableMitigations(true);
+                player.setPos(feet.clone());
+                player.stateVector.velocity = Vec3.ZERO.clone();
+                return null;
+            });
+            creditTimer(session, player);
+            float yOffset = onLoop(session, player::getYOffset);
+            for (long tick = 1; tick <= 3; tick++) {
+                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick));
+            }
+            onLoop(session, () -> {
+                player.setDisableMitigations(false);
+                return null;
+            });
+            // Below the alert threshold and with no drift, Boar keeps its own position and sends no correction. The box of a client 0.34 blocks further on X ends 0.01 blocks from the wall, less than the first step from standing, and 0.45 blocks further on Z its eyes are in the water.
+            Boar.getConfig().setAlertThreshold(1);
+            Boar.getConfig().setPositionDriftAmount(0);
+            this.forward(claimAt(feet.add(0.34F, yOffset, 0.45F), Vector2f.ZERO, 4));
+            Boar.getConfig().setAlertThreshold(alertThreshold);
+            Boar.getConfig().setPositionDriftAmount(driftAmount);
+
+            int logStart = this.logged.size();
+            // Forward, which is +X at yaw -90, to the wall.
+            this.forward(claimAt(feet.add(0.35F, yOffset, 0.45F), Vector2f.from(0, 1), 5));
+            String log;
+            synchronized (this.logged) {
+                log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
+            }
+            if (retry) {
+                assertTrue(log.contains("collision retry failed reason=client-flags-differ") && log.contains("first=Outcome[collidedX=false") && log.contains("retry=Outcome[collidedX=true"), log);
+            } else {
+                assertFalse(log.contains("collision retry"), log);
+            }
+            return onLoop(session, () -> restoredState(player));
+        } finally {
+            Boar.getConfig().setRetryMaxOffset(maxOffset);
+            Boar.getConfig().setDebugMode(debug);
+            Boar.getConfig().setAlertThreshold(alertThreshold);
+            Boar.getConfig().setPositionDriftAmount(driftAmount);
+        }
+    }
+
+    // An input at yaw -90 that claims these eyes on the ground, with no horizontal collision, and this move vector.
+    private static PlayerAuthInputPacket claimAt(Vec3 eyes, Vector2f move, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(eyes.toVector3f());
+        input.setMotion(move);
+        input.setRawMoveVector(move);
+        input.setAnalogMoveVector(move);
+        if (move.getY() > 0) {
+            input.getInputData().add(PlayerAuthInputData.UP);
+        }
+        input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        input.setTick(tick);
+        return input;
+    }
+
+    // A sub-chunk at Y 0 to 15 with stone at Y 0, a wall of stone at X 12 at Y 1 and 2, water at X 11 Z 9 at Y 1 and 2, and air elsewhere.
+    private ByteBuf wallAndWater() {
+        ByteBuf data = Unpooled.buffer();
+        data.writeByte(9).writeByte(1).writeByte(0);
+        // Four bits per block, eight blocks to a word. Blocks are indexed x << 8 | z << 4 | y.
+        data.writeByte(4 << 1 | 1);
+        for (int word = 0; word < 4096 / 8; word++) {
+            int value = 0;
+            for (int i = 0; i < 8; i++) {
+                int block = word * 8 + i;
+                int x = block >> 8, z = (block >> 4) & 15, y = block & 15;
+                int paletteIndex = y == 0 || x == 12 && y <= 2 ? 1 : x == 11 && z == 9 && y <= 2 ? 2 : 0;
+                value |= paletteIndex << (i * 4);
+            }
+            data.writeIntLE(value);
+        }
+        VarInts.writeInt(data, 3);
+        VarInts.writeInt(data, this.airRuntimeId);
+        VarInts.writeInt(data, this.stoneRuntimeId);
+        VarInts.writeInt(data, this.table().firstIndex("minecraft:water"));
+        return data;
+    }
+
+    // Each value that PredictionState captures and restores.
+    private static String restoredState(BoarPlayer player) {
+        HorizontalCollisionFlagComponent horizontal = player.entityContext.tryGetComponent(HorizontalCollisionFlagComponent.TYPE);
+        return String.join("\n",
+                "position=" + vec(player.stateVector.position) + " prevPosition=" + vec(player.stateVector.prevPosition) + " box=" + player.aabbShape.boundingBox + " nativeOriginY=" + player.nativeOriginY,
+                "velocity=" + vec(player.stateVector.velocity) + " lastTickFinalVelocity=" + vec(player.lastTickFinalVelocity) + " certainVelocity=" + (player.certainVelocity == null ? null : vec(player.certainVelocity.getVelocity()))
+                        + " best=" + player.bestPossibility.getType() + " " + vec(player.bestPossibility.getVelocity())
+                        + " result=" + vec(player.predictionResult.before()) + " " + vec(player.predictionResult.after()) + " " + vec(player.predictionResult.tickEnd()),
+                "beforeCollision=" + vec(player.beforeCollision) + " afterCollision=" + vec(player.afterCollision) + " edgeBackedOff=" + player.edgeBackedOffX + "," + player.edgeBackedOffZ,
+                "onGround=" + player.entityContext.hasComponent(OnGroundFlagComponent.TYPE) + " horizontal=" + (horizontal == null ? "none" : horizontal.x + "," + horizontal.z)
+                        + " vertical=" + player.entityContext.hasComponent(VerticalCollisionFlagComponent.TYPE),
+                "depenetration=" + player.depenetration.flags() + " " + player.depenetration.lastPenetrationSum() + " " + player.depenetration.oneWayBoxes() + " " + vec(player.depenetration.maxPushOut(null)),
+                "stuckSpeedMultiplier=" + vec(player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier),
+                "touchingWater=" + player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE) + " headInWater=" + player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)
+                        + " fluid=" + player.selectedFluid + " " + player.fluidHeight,
+                "inBlockState=" + (player.inBlockState == null ? null : player.inBlockState.block()) + " onPos=" + player.cachedOnPos + " scaffoldDescend=" + player.scaffoldDescend,
+                "ticksSinceCanSlowdown=" + player.ticksSinceCanSlowdown + " prevUsingItem=" + player.prevUsingItemFlag + " lastItemUseStateChange=" + player.lastItemUseStateChangeTick,
+                "riptide=" + player.dirtyRiptide + "," + player.dirtySpinStop + "," + player.thisTickSpinAttack + "," + player.autoSpinAttackTicks + "," + player.riptideItem,
+                "flags=" + player.actorDataFlag.cloneFlags());
+    }
+
+    private static String vec(Vec3 vec) {
+        return vec.x + "," + vec.y + "," + vec.z;
     }
 
     // Has the server put the player in survival on a stone floor, and settles it there with three inputs with mitigations off, so that a flag of those inputs sets nothing back.
