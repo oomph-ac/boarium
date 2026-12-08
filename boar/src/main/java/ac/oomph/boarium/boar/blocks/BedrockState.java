@@ -126,7 +126,8 @@ public record BedrockState(int intermediaryId, Vector3i getPosition, int getLaye
         return List.copyOf(list);
     }
 
-    private boolean isVanilla() {
+    @Override
+    public boolean isVanilla() {
         return this.intermediaryId < TABLE.paletteSize();
     }
 

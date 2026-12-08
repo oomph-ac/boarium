@@ -27,6 +27,7 @@ import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemComponentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
+import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 
 import java.io.BufferedReader;
@@ -69,6 +70,8 @@ public final class FakeSpectrumServer {
     boolean closeAfterSpawn;
     // When set, the server's item list, which it sends encoded by Cloudburst; otherwise gophertunnel's list of stone and the shield.
     List<ItemDefinition> items;
+    // When set, the StartGame's rain level, with the StartGame encoded by Cloudburst.
+    Float rainLevel;
 
     private final BedrockCodec codec;
     private final Channel channel;
@@ -131,6 +134,18 @@ public final class FakeSpectrumServer {
         ByteBuf in = Unpooled.wrappedBuffer(bytes);
         int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
         return this.encode(Bedrock_v1001.CODEC.tryDecode(Bedrock_v1001.CODEC.createHelper(), in, id, PacketRecipient.CLIENT));
+    }
+
+    private byte[] startGame() {
+        byte[] bytes = this.gophertunnelPacket("StartGame");
+        if (this.rainLevel == null) {
+            return bytes;
+        }
+        ByteBuf in = Unpooled.wrappedBuffer(bytes);
+        int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
+        StartGamePacket startGame = (StartGamePacket) this.codec.tryDecode(this.codec.createHelper(), in, id, PacketRecipient.CLIENT);
+        startGame.setRainLevel(this.rainLevel);
+        return this.encode(startGame);
     }
 
     // Sends a packet the proxy is asked to decode, encoded by Cloudburst rather than gophertunnel.
@@ -224,7 +239,7 @@ public final class FakeSpectrumServer {
                     ByteBuf response = SpectrumPackets.encode(ctx.alloc(), new ConnectionResponse(RUNTIME_ID, UNIQUE_ID));
                     FakeSpectrumServer.this.send(ctx.channel(), ByteBufUtil.getBytes(response), true);
                     response.release();
-                    FakeSpectrumServer.this.send(ctx.channel(), FakeSpectrumServer.this.gophertunnelPacket("StartGame"), true);
+                    FakeSpectrumServer.this.send(ctx.channel(), FakeSpectrumServer.this.startGame(), true);
                     if (FakeSpectrumServer.this.items != null) {
                         ItemComponentPacket itemList = new ItemComponentPacket();
                         itemList.getItems().addAll(FakeSpectrumServer.this.items);

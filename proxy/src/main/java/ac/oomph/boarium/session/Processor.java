@@ -2,6 +2,8 @@ package ac.oomph.boarium.session;
 
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 
+import io.netty.buffer.ByteBuf;
+
 import java.util.List;
 import java.util.Set;
 
@@ -25,6 +27,13 @@ public interface Processor {
      */
     default Set<Integer> serverDecode() {
         return Set.of();
+    }
+
+    /**
+     * Whether to decode this server packet of a type in {@link #serverDecode}, read from its body after the packet ID; a packet it skips passes as its bytes.
+     */
+    default boolean serverDecode(int id, ByteBuf body) {
+        return true;
     }
 
     /**

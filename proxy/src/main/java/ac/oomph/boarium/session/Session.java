@@ -49,6 +49,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiPredicate;
 
 /**
  * One player on the proxy: a logged-in client and its connection to the downstream server it plays on, as spectrum-internal's Session.
@@ -392,7 +393,7 @@ public final class Session {
             for (ByteBuf payload : batch) {
                 BedrockPacket packet;
                 try {
-                    packet = this.decodeIfAsked(payload, this.clientDecode, this.session.getPeer().getCodecHelper(), PacketRecipient.SERVER);
+                    packet = this.decodeIfAsked(payload, this.clientDecode, (id, body) -> true, this.session.getPeer().getCodecHelper(), PacketRecipient.SERVER);
                 } catch (RuntimeException e) {
                     // Any client can send a packet that does not decode, so this is no error of the proxy's.
                     LOG.debug("{} sent a packet that does not decode", this.client.identity().displayName(), e);
@@ -470,7 +471,7 @@ public final class Session {
         }
         BedrockPacket packet;
         try {
-            packet = this.decodeIfAsked(payload, this.serverDecode, this.serverHelper, PacketRecipient.CLIENT);
+            packet = this.decodeIfAsked(payload, this.serverDecode, this.processor::serverDecode, this.serverHelper, PacketRecipient.CLIENT);
         } catch (RuntimeException e) {
             payload.release();
             this.fail("could not decode a packet from the server", e);
@@ -511,13 +512,13 @@ public final class Session {
     }
 
     // The packet decoded, when its ID is one the processor asked for.
-    private BedrockPacket decodeIfAsked(ByteBuf payload, Set<Integer> ids, BedrockCodecHelper helper, PacketRecipient recipient) {
+    private BedrockPacket decodeIfAsked(ByteBuf payload, Set<Integer> ids, BiPredicate<Integer, ByteBuf> asked, BedrockCodecHelper helper, PacketRecipient recipient) {
         if (ids.isEmpty()) {
             return null;
         }
         ByteBuf in = payload.duplicate();
         int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
-        if (!ids.contains(id)) {
+        if (!ids.contains(id) || !asked.test(id, in.duplicate())) {
             return null;
         }
         return this.codec.tryDecode(helper, in, id, recipient);

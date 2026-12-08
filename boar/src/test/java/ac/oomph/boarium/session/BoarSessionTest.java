@@ -68,6 +68,7 @@ import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
 import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
@@ -75,6 +76,7 @@ import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
@@ -148,6 +150,7 @@ import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemStackRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
@@ -200,6 +203,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -2469,6 +2473,245 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(this.release(1, bow));
         awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
         this.assertNothingFailed();
+    }
+
+    // With no rain and out of water, the player clicks the air with a trident of Riptide III. The client starts no use of it there (TridentItem::use), so Boar starts none.
+    @Test
+    void startsNoUseOfARiptideTridentOnDryLand() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        assertFalse(this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
+        this.assertNothingFailed();
+    }
+
+    // The server starts the rain, which the client acknowledges. The trident of Riptide III is used in the rain, and one at its maximum damage of 250 is not (TridentItem::use).
+    @Test
+    void usesARiptideTridentInTheRainOnlyBeforeItBreaks() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.weather(LevelEvent.START_RAINING, 65535);
+        ItemData trident = enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3);
+        ItemData broken = trident.toBuilder().tag(trident.getTag().toBuilder().putInt("Damage", 250).build()).build();
+        assertEquals(List.of(false, true), List.of(this.usesAfterAClickOnTheAir(session, player, broken), this.usesAfterAClickOnTheAir(session, player, trident)));
+        this.assertNothingFailed();
+    }
+
+    // The player starts to use a trident of Riptide III in the rain, and the rain stops. The client's rain level falls by 0.01 a tick (Weather::tick), under 0.2 after 80 ticks, and the
+    // client spins only in water or rain (TridentItem::releaseUsing), so Boar arms no spin for a release 90 ticks later.
+    @Test
+    void armsNoRiptideSpinAfterTheRainStops() throws Exception {
+        assertFalse(this.armsASpinAfterRain(true));
+    }
+
+    @Test
+    void armsARiptideSpinInTheRain() throws Exception {
+        assertTrue(this.armsASpinAfterRain(false));
+    }
+
+    // On a stone floor in the rain, the player uses a trident of Riptide III, and the rain stops if it says so. The player stands 90 ticks and releases the trident. Returns
+    // whether Boar armed the spin.
+    private boolean armsASpinAfterRain(boolean stops) throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.weather(LevelEvent.START_RAINING, 65535);
+        ItemData trident = enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3);
+        this.startUsing(session, player, 0, trident);
+        if (stops) {
+            this.weather(LevelEvent.STOP_RAINING, 0);
+        }
+        this.inputs(session, eyes(feet), 6, 90);
+        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        this.client.session.get().sendPacket(this.release(0, trident));
+        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        boolean armed = onLoop(session, () -> player.dirtyRiptide);
+        this.assertNothingFailed();
+        return armed;
+    }
+
+    // A player of box height 3.6 stands in the rain under a stone 4 blocks over its feet. The client tests for a roof from its eyes plus its box height (Weather::isPrecipitatingAt), 5.22 blocks
+    // over the feet, so the stone is no roof and the use of a trident of Riptide III starts.
+    @Test
+    void usesARiptideTridentUnderABlockBelowTheTopOfATallPlayer() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standUnderARoof(session, player);
+        SetEntityDataPacket tall = new SetEntityDataPacket();
+        tall.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        tall.getMetadata().put(EntityDataTypes.HEIGHT, 3.6F);
+        this.server.send(tall);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, () -> player.dimensions.height() == 3.6F);
+        this.weather(LevelEvent.START_RAINING, 65535);
+        assertTrue(this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
+        this.assertNothingFailed();
+    }
+
+    // In the rain, the player rides a boat under a stone 4 blocks over its feet, and the client leaves the boat. In the boat Boar takes the player as in the rain; once the leave is
+    // pending, the client tests from its own position and finds the roof.
+    @Test
+    void findsTheRoofOverAPlayerWhoseLeaveIsPending() throws Exception {
+        assertEquals(List.of(true, false), this.inTheRainInAndAfterABoat(false, null));
+    }
+
+    // As above, but the stone over the next block east is gone, and the client's last input in the boat claims that block, a block from Boar's position. The client may stand
+    // there after the leave, so Boar takes the player as in the rain.
+    @Test
+    void takesTheRainOverTheClaimedBlockOfAPlayerWhoseLeaveIsPending() throws Exception {
+        assertEquals(List.of(true, true), this.inTheRainInAndAfterABoat(true, feet -> eyes(feet.add(1, 0, 0))));
+    }
+
+    // As the first, but the client's last input in the boat claims its own X and Z at Y 330, over every block. Boar tests the claimed column from its own height, under the roof.
+    @Test
+    void findsTheRoofUnderAClaimOverEveryBlockOfAPlayerWhoseLeaveIsPending() throws Exception {
+        assertEquals(List.of(true, false), this.inTheRainInAndAfterABoat(false, feet -> Vector3f.from(feet.getX() + 0.5F, 330, feet.getZ() + 0.5F)));
+    }
+
+    // Whether Boar takes the player under the roof as in the rain in a boat, and once the leave is pending; with an opening there is no stone over the block east of the feet,
+    // and with a claim the client's last input in the boat claims these eyes for these feet.
+    private List<Boolean> inTheRainInAndAfterABoat(boolean opening, Function<Vector3i, Vector3f> claim) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standUnderARoof(session, player, opening);
+        assertEquals(opening, onLoop(session, () -> player.compensatedWorld.getBlockState(feet.add(1, 4, 0), 0).isAir()));
+        this.weather(LevelEvent.START_RAINING, 65535);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        this.server.send(boat);
+        SetEntityLinkPacket ride = new SetEntityLinkPacket();
+        ride.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(ride);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.vehicleData != null);
+        boolean inTheBoat = onLoop(session, player::isInWaterOrRain);
+        if (claim != null) {
+            this.inputs(session, claim.apply(feet), 6, 1);
+        }
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setMousePosition(Vector3f.ZERO);
+        this.client.session.get().sendPacket(leave);
+        awaitOnLoop(session, () -> player.vehicleData != null && player.vehicleData.pendingLeave);
+        boolean afterTheLeave = onLoop(session, player::isInWaterOrRain);
+        this.assertNothingFailed();
+        return List.of(inTheBoat, afterTheLeave);
+    }
+
+    // Stands the player on a stone floor whose chunk also has stone 4 blocks over its feet, and returns its feet.
+    private Vector3i standUnderARoof(Session session, BoarPlayer player) throws Exception {
+        return this.standUnderARoof(session, player, false);
+    }
+
+    // As above, with no stone over the next block east if there is an opening
+    private Vector3i standUnderARoof(Session session, BoarPlayer player, boolean opening) throws Exception {
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        // The word of the blocks at the X east of the feet and the feet's Z, and the bit of Y 5 in it
+        int openWord = ((feet.getX() + 1) & 15) * 8 + (feet.getZ() & 15) / 2;
+        int openBit = 1 << (5 + 16 * (feet.getZ() & 1));
+        ByteBuf floorAndRoof = Unpooled.buffer();
+        // The stone floor at Y 0, and stone at Y 5
+        floorAndRoof.writeByte(9).writeByte(1).writeByte(0).writeByte(1 << 1 | 1);
+        for (int word = 0; word < 4096 / 32; word++) {
+            int bits = 1 | 1 << 5 | 1 << 16 | 1 << 21;
+            floorAndRoof.writeIntLE(opening && word == openWord ? bits & ~openBit : bits);
+        }
+        VarInts.writeInt(floorAndRoof, 2);
+        VarInts.writeInt(floorAndRoof, this.airRuntimeId);
+        VarInts.writeInt(floorAndRoof, this.stoneRuntimeId);
+        this.sendChunk(feet.getX() >> 4, feet.getZ() >> 4, floorAndRoof);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (onLoop(session, () -> player.compensatedWorld.getBlockState(feet.add(0, 4, 0), 0).isAir())) {
+            assertTrue(System.nanoTime() < deadline, "no roof within 10 seconds");
+            this.answerLatency();
+            Thread.sleep(20);
+        }
+        return feet;
+    }
+
+    // The StartGame has rain 1. The rain stops, and the client's level falls under 0.2 in 90 ticks. The player goes to the Nether and back, and the weather of the client's new dimension starts
+    // from the rain of the StartGame, so the use of a trident of Riptide III starts.
+    @Test
+    void usesARiptideTridentInTheRainOfTheStartGameAfterAChangeOfDimension() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        this.server.rainLevel = 1.0F;
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.weather(LevelEvent.STOP_RAINING, 0);
+        this.inputs(session, 1, 90);
+        for (int dimension : List.of(1, 0)) {
+            ChangeDimensionPacket change = new ChangeDimensionPacket();
+            change.setDimension(dimension);
+            change.setPosition(this.startGame.getPlayerPosition());
+            this.server.send(change);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(ChangeDimensionPacket.class);
+            awaitOnLoop(session, () -> player.pendingDimensionSwitches == 0);
+        }
+        assertTrue(this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
+        this.assertNothingFailed();
+    }
+
+    // The server sends a level event the protocol library does not know (ID 9999) without asking to decode it. It reaches the client as its bytes, and the player stays.
+    @Test
+    void passesALevelEventItDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ByteBuf event = Unpooled.buffer();
+        VarInts.writeUnsignedInt(event, this.codec().getPacketDefinition(LevelEventPacket.class).getId());
+        VarInts.writeInt(event, 9999);
+        event.writeFloatLE(0).writeFloatLE(0).writeFloatLE(0);
+        VarInts.writeInt(event, 0);
+        this.server.sendUndecoded(ByteBufUtil.getBytes(event));
+        this.server.send(new Flush());
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        assertFalse(onLoop(session, player::isClosed));
+        TestBoar.assertNoFaults();
+        // The test's client cannot decode it either, which shows that it got the bytes.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!this.logged.toString(StandardCharsets.UTF_8).contains("type null for id 9999")) {
+            assertTrue(System.nanoTime() < deadline, "the client got no level event 9999 within 10 seconds");
+            Thread.sleep(20);
+        }
+    }
+
+    // Has the server start or stop the rain with this data, which the client acknowledges before it holds hotbar slot 0.
+    private void weather(LevelEvent type, int data) throws Exception {
+        LevelEventPacket event = new LevelEventPacket();
+        event.setType(type);
+        event.setPosition(Vector3f.ZERO);
+        event.setData(data);
+        this.server.send(event);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(LevelEventPacket.class);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The answer.
+        }
+    }
+
+    // Gives the player this item in hotbar slot 0, which the client holds, and has the client click the air with it. Returns whether Boar has the player use an item after it.
+    private boolean usesAfterAClickOnTheAir(Session session, BoarPlayer player, ItemData item) throws Exception {
+        this.giveAndAcknowledge(session, player, 0, item);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        this.client.session.get().sendPacket(this.clickAir(0, item));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The click.
+        }
+        return onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
     }
 
     // The player holds a stone that the server enchanted with Depth Strider, and clicks the air with it naming armor slot 3, the feet. The client puts on only what can be worn,

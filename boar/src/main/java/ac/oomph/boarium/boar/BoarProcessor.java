@@ -12,9 +12,12 @@ import ac.oomph.boarium.session.Processor;
 import ac.oomph.boarium.session.Session;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockPacketDefinition;
+import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
+import org.cloudburstmc.protocol.common.util.VarInts;
 
 import java.util.List;
 import java.util.Objects;
@@ -32,11 +35,13 @@ final class BoarProcessor implements Processor {
     private final BoariumPlayerManager players;
     private final Set<Integer> clientDecode;
     private final Set<Integer> serverDecode;
+    private final int levelEventId;
 
     BoarProcessor(BoariumPlayerManager players, BedrockCodec codec) {
         this.players = players;
         this.clientDecode = ids(codec, BoarPipeline.fromClientTypes());
         this.serverDecode = ids(codec, BoarPipeline.fromServerTypes());
+        this.levelEventId = codec.getPacketDefinition(LevelEventPacket.class).getId();
     }
 
     // Skips a type this codec does not have.
@@ -52,6 +57,16 @@ final class BoarProcessor implements Processor {
     @Override
     public Set<Integer> serverDecode() {
         return this.serverDecode;
+    }
+
+    // Boar reads only the start and the stop of rain (events 3001 and 3003) of a level event, and the protocol library cannot decode an event it does not know.
+    @Override
+    public boolean serverDecode(int id, ByteBuf body) {
+        if (id != this.levelEventId) {
+            return true;
+        }
+        int event = VarInts.readInt(body);
+        return event == 3001 || event == 3003;
     }
 
     // Boar reads chunks only when they come whole.
