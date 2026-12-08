@@ -6444,6 +6444,33 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server sent the chunk the player is in, and Boar has looked once for chunks out of view. An input claims a position 1000 blocks east, which Boar does not take.
+    // The chunk is in view of Boar's position, so Boar keeps it when it looks again.
+    @Test
+    void keepsTheChunkAroundItsPositionWhenAnInputClaimsAFarOne() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f start = this.startGame.getPlayerPosition();
+        int chunkX = start.getFloorX() >> 4;
+        int chunkZ = start.getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+        this.inputs(session, 1, 3);
+        onLoop(session, () -> {
+            player.compensatedWorld.yeetOutOfRangeChunks();
+            return null;
+        });
+        assertNotNull(onLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ)));
+
+        this.inputs(session, start.add(1000, 0, 0), 4, 1);
+        onLoop(session, () -> {
+            player.compensatedWorld.yeetOutOfRangeChunks();
+            return null;
+        });
+        assertNotNull(onLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ)));
+        this.assertNothingFailed();
+    }
+
     // A hashed runtime ID that is no state of the palette, such as a block of a newer Bedrock version, is a full cube that Boar can send back.
     @Test
     void standsOnABlockItDoesNotKnow() throws Exception {
