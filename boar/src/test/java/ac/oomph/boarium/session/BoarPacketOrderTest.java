@@ -423,9 +423,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     // The player holds 64 stone in slot 2 and has a bow in slot 5. The client switches to slot 5 and attacks the pig with the bow before its MobEquipment of slot 5, as when both come between two ticks.
-    // With mitigations off, Boar flags nothing and holds slot 5, and with mitigations on the attack reaches the server.
+    // With mitigations off, Boar flags nothing, and with mitigations on the attack reaches the server. The attack's slot serves only to compare its item: the server does not select it
+    // (ItemUseOnActorInventoryTransaction::handle), so only the MobEquipment moves Boar's slot.
     @Test
-    void takesTheSlotOfAnAttackSentBeforeTheMobEquipmentOfThatSlot() throws Exception {
+    void comparesTheItemOfAnAttackSentBeforeTheMobEquipmentOfItsSlot() throws Exception {
         Session session = this.spawn();
         this.addPig(session, 1.5F);
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -458,7 +459,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         next.setTick(2);
         this.client.session.get().sendPacket(next);
         assertEquals(List.of(2), attacks(this.toServerUntil(PlayerAuthInputPacket.class)));
-        assertEquals(5, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
+        assertEquals(2, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
         this.assertNothingFailed();
     }
 

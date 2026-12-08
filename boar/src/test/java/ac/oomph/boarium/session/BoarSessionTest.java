@@ -2315,6 +2315,112 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player draws a bow in slot 1 and has stone in slot 2. The server refuses a release from another slot than the selected one or with another item, and keeps the use
+    // (ItemReleaseInventoryTransaction::handle), and it does not select the slot of an attack (ItemUseOnActorInventoryTransaction::handle). So a release from slot 2, a release from slot 1
+    // with the stone, and an attack from slot 2 each leave Boar's slot and the use as they were, also after the next tick.
+    @Test
+    void keepsTheUseAndTheSlotForAReleaseOrAnAttackFromAnotherSlotOrWithAnotherItem() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.startUsing(session, player, 1, bow);
+        this.serverSets(session, player, 2, stones(), held -> !held.isNull() && held.getCount() == 64);
+        int tick = 1;
+        for (InventoryTransactionPacket packet : List.of(this.release(2, stones()), this.release(1, stones()), this.attackFrom(2, stones()))) {
+            this.client.session.get().sendPacket(packet);
+            this.inputs(session, tick++, 1);
+            assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))), packet.toString());
+        }
+
+        this.client.session.get().sendPacket(this.release(1, bow));
+        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        this.assertNothingFailed();
+    }
+
+    // The client's release of the item it uses, from this hotbar slot with this item.
+    private InventoryTransactionPacket release(int slot, ItemData inHand) {
+        InventoryTransactionPacket release = new InventoryTransactionPacket();
+        release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+        release.setActionType(0);
+        release.setHotbarSlot(slot);
+        release.setItemInHand(inHand);
+        release.setHeadPosition(this.startGame.getPlayerPosition());
+        return release;
+    }
+
+    // The player draws a bow in slot 1 and has stone in slot 2. The client clicks the air from slot 2 without a MobEquipment of slot 2. The server selects slot 2 only for that click
+    // (ItemUseInventoryTransaction::handle), so Boar's slot stays 1, and the use of the bow goes on at the next tick.
+    @Test
+    void selectsTheSlotOfAClickOnlyForTheClick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.startUsing(session, player, 1, ItemData.builder().definition(BOW).count(1).build());
+        this.serverSets(session, player, 2, stones(), held -> !held.isNull() && held.getCount() == 64);
+        this.client.session.get().sendPacket(this.clickAir(2, stones()));
+        this.inputs(session, 1, 1);
+        assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))));
+        this.assertNothingFailed();
+    }
+
+    // The client selects slot 5 and draws the bow there before the tick whose LocalPlayer::normalTick sends the MobEquipment of slot 5, so an input comes between the click and the MobEquipment.
+    // The use goes on through both inputs.
+    @Test
+    void keepsTheUseOfASlotWhoseMobEquipmentComesAfterTheClick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.giveAndAcknowledge(session, player, 5, bow);
+        this.client.session.get().sendPacket(this.clickAir(5, bow));
+        this.inputs(session, 1, 1);
+        this.client.session.get().sendPacket(hold(5));
+        this.inputs(session, 2, 1);
+        assertEquals(List.of(5, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))));
+        this.assertNothingFailed();
+    }
+
+    // The client clicks the air with a bow from slot 5 and never sends the MobEquipment of slot 5, which an honest client sends from its next tick. The use stops in the third input.
+    @Test
+    void stopsTheUseOfASlotThatNoMobEquipmentSelects() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.giveAndAcknowledge(session, player, 5, bow);
+        this.client.session.get().sendPacket(this.clickAir(5, bow));
+        List<Boolean> using = new ArrayList<>();
+        for (int tick = 1; tick <= 3; tick++) {
+            this.inputs(session, tick, 1);
+            using.add(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        }
+        assertEquals(List.of(true, true, false), using);
+        this.assertNothingFailed();
+    }
+
+    // The player holds stone in slot 0, clicks the air with a bow from slot 5 and never selects slot 5. The server starts a use with the selected slot's item
+    // (ItemInUseComponentRemoveSystem::_tickStartOrStopUsingItemSystem). The START_USING_ITEM of the first input after the click, which comes before an honest client's MobEquipment, reaches
+    // the server, and that of the next input does not.
+    @Test
+    void checksAUseStartAgainstTheSelectedSlotAfterTheFirstInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemData bow = ItemData.builder().definition(BOW).count(1).build();
+        this.giveAndAcknowledge(session, player, 5, bow);
+        this.serverSets(session, player, 0, this.stones(), held -> !held.isNull());
+        this.client.session.get().sendPacket(this.clickAir(5, bow));
+        List<Boolean> starts = new ArrayList<>();
+        for (int tick = 1; tick <= 2; tick++) {
+            PlayerAuthInputPacket input = this.forward(tick, 1);
+            input.getInputData().add(PlayerAuthInputData.START_USING_ITEM);
+            this.client.session.get().sendPacket(input);
+            BedrockPacket packet;
+            do {
+                packet = this.server.await();
+            } while (!(packet instanceof PlayerAuthInputPacket received && received.getTick() == tick));
+            starts.add(((PlayerAuthInputPacket) packet).getInputData().contains(PlayerAuthInputData.START_USING_ITEM));
+        }
+        assertEquals(List.of(true, false), starts);
+        this.assertNothingFailed();
+    }
+
     // Player::normalTick stops the use when the selected slot is not the one the use started in, also with the same item, at its next tick: a slot that is back by then keeps the use.
     @Test
     void stopsUsingWhenAnotherSlotIsSelectedAtTheNextTick() throws Exception {
@@ -2416,6 +2522,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
 
         ItemData wands = ItemData.builder().definition(wand).count(1).build();
+        this.client.session.get().sendPacket(hold(1));
         this.client.session.get().sendPacket(this.clickAir(1, wands));
         awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
         assertEquals(0.35F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
