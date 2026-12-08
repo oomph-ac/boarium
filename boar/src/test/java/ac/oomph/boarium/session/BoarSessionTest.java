@@ -7234,6 +7234,69 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client ticks no faster than real time, also after its spawn. Of 60 inputs sent at once after the spawn, only those the Timer's balance allows reach the server.
+    @Test
+    void cancelsInputsFasterThanRealTimeAfterTheSpawn() throws Exception {
+        this.spawn();
+        assertTrue(this.inputsReachingTheServer(1, 60, 0) < 30);
+        this.assertNothingFailed();
+    }
+
+    // The join's loading screen gives a credit of 1 second, so 15 inputs sent at once after the spawn all reach the server.
+    @Test
+    void passesABurstOfInputsAfterTheSpawn() throws Exception {
+        this.spawn();
+        assertEquals(15, this.inputsReachingTheServer(1, 15, 0));
+        this.assertNothingFailed();
+    }
+
+    // As above, during the loading screen of a change of dimension, which gives a credit of 1 second, 20 inputs.
+    @Test
+    void cancelsInputsFasterThanRealTimeInALoadingScreen() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.inputs(session, 1, 5);
+        ChangeDimensionPacket change = new ChangeDimensionPacket();
+        change.setDimension(1);
+        change.setPosition(this.startGame.getPlayerPosition());
+        change.setLoadingScreenId(3);
+        this.server.send(change);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ChangeDimensionPacket.class);
+        awaitOnLoop(session, () -> player.inLoadingScreen);
+        assertTrue(this.inputsReachingTheServer(6, 60, 0) < 30);
+        this.assertNothingFailed();
+    }
+
+    // Inputs 50 ms apart after the spawn, at the client's rate, all reach the server.
+    @Test
+    void passesInputsAtTheClientsRateAfterTheSpawn() throws Exception {
+        this.spawn();
+        assertEquals(60, this.inputsReachingTheServer(1, 60, 50));
+        this.assertNothingFailed();
+    }
+
+    // Sends this many inputs at the StartGame position from this tick on, this many milliseconds apart. Returns how many of them reach the server.
+    private long inputsReachingTheServer(int firstTick, int count, long apart) throws Exception {
+        for (int tick = firstTick; tick < firstTick + count; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(this.startGame.getPlayerPosition());
+            input.setTick(tick);
+            this.client.session.get().sendPacket(input);
+            if (apart > 0) {
+                Thread.sleep(apart);
+            }
+        }
+        this.client.session.get().sendPacket(hold(0));
+        long reached = 0;
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            if (packet instanceof PlayerAuthInputPacket input && input.getTick() >= firstTick) {
+                reached++;
+            }
+        }
+        return reached;
+    }
+
     // With mitigations off, the player stands at the west edge of the only chunk the server sent, and an input claims a position 1000 blocks east, in a chunk the server
     // never sent. That is more than a block past Boar's prediction, so Boar flags it.
     @Test

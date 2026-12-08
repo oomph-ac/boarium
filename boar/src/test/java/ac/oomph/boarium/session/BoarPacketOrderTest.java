@@ -222,11 +222,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertTrue(violations.stream().allMatch(violation -> violation.startsWith("Timer balance=")), violations.toString());
         assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
 
-        // Timer lets every input through in the first 200 inputs after a loading screen.
-        onLoop(session, () -> {
-            player.sinceLoadingScreen = 0;
-            return null;
-        });
+        creditTimer(session, player);
         assertEquals(List.of(6L), this.sendInputsAndMarker(6, 6));
         assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
         assertEquals(List.of(7L), this.sendInputsAndMarker(7, 7));
@@ -4113,13 +4109,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
         awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
         onLoop(session, () -> {
-            // Past the inputs Boar exempts after a loading screen, and short of the 200 after which Timer checks inputs, which the test sends faster than a client.
+            // Past the inputs Boar exempts after a loading screen
             player.sinceLoadingScreen = 10;
             // Boar's prediction flags nothing before tick 10.
             player.tick = 100;
             player.setDisableMitigations(true);
             return null;
         });
+        creditTimer(session, player);
         for (int tick = 1; tick <= 3; tick++) {
             this.sendAndForward(onLoop(session, () -> player.position.add(0, player.getYOffset(), 0).toVector3f()), tick);
         }
@@ -4348,13 +4345,32 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // Puts Timer's balance a second past its limit, which Timer keeps private, so that it refuses the next input however long that input takes to come, and the inputs after it that come within about a second.
     private static void passTimersLimit(Session session, BoarPlayer player) throws Exception {
         onLoop(session, () -> {
-            // Timer skips the first 200 inputs after a loading screen.
-            player.sinceLoadingScreen = 1000;
-            Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
-            setLong(timer, "lastNS", System.nanoTime());
-            setLong(timer, "balance", TimeUnit.SECONDS.toNanos(1));
+            setTimer(player, TimeUnit.SECONDS.toNanos(1));
             return null;
         });
+    }
+
+    // Gives Timer 1.9 seconds of inputs to the client's credit, for a test that sends its inputs faster than a client.
+    private static void creditTimer(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            setTimer(player, -TimeUnit.MILLISECONDS.toNanos(1900));
+            return null;
+        });
+    }
+
+    // Sets Timer's balance, with the last input now, no latency answer pending and the current loading screen credited.
+    private static Timer setTimer(BoarPlayer player, long balance) throws ReflectiveOperationException {
+        Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
+        setLong(timer, "lastNS", System.nanoTime());
+        setLong(timer, "balance", balance);
+        setLong(timer, "loseBalance", 0);
+        Field beforeAuthInput = Timer.class.getDeclaredField("beforeAuthInput");
+        beforeAuthInput.setAccessible(true);
+        beforeAuthInput.setBoolean(timer, false);
+        Field credited = Timer.class.getDeclaredField("creditedLoadingScreens");
+        credited.setAccessible(true);
+        credited.setInt(timer, player.loadingScreens);
+        return timer;
     }
 
     private static void assertTimerRefusedOneInput(List<String> violations) {
