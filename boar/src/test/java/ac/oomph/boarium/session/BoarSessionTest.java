@@ -5041,6 +5041,100 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player has an anvil open four times with Depth Strider boots in its input slot and material slot, slots 1 and 2 of the UI container. With mitigations off, the
+    // client combines boots of RepairCost 1 and 3, renames boots Fast, combines boots named Fast and sends no name, and sends no name for boots named Fast alone, taking each
+    // result into inventory slots 2 to 5. Boar's boots have what the anvil writes: twice the higher RepairCost plus 1 after a combine, the input's after a rename alone, and
+    // the new name or none.
+    @Test
+    void writesTheRepairCostAndTheNameOfTheAnvil() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        NbtMap fast = NbtMap.builder().putString("Name", "Fast").build();
+        NbtMap named = depthStriderBoots().getTag().toBuilder().putCompound("display", fast).putInt("RepairCost", 1).build();
+        List<Map<Integer, ItemData>> anvils = List.of(Map.of(1, withRepairCost(depthStriderBoots(), 1), 2, withRepairCost(depthStriderBoots(), 3)), Map.of(1, depthStriderBoots(), 2, ItemData.AIR),
+                Map.of(1, depthStriderBoots().toBuilder().tag(named).build(), 2, depthStriderBoots()), Map.of(1, depthStriderBoots().toBuilder().tag(named).build(), 2, ItemData.AIR));
+        List<ItemStackRequestPacket> requests = List.of(anvilCraft(-21, true, 2), anvilCraft(-23, false, 3, "Fast"), anvilCraft(-25, true, 4), anvilCraft(-27, false, 5));
+        List<NbtMap> results = new ArrayList<>();
+        for (int i = 0; i < anvils.size(); i++) {
+            this.openWith(session, player, ContainerType.ANVIL, anvils.get(i));
+            assertEquals(List.of(), this.violationsOf(player, requests.get(i)));
+            int slot = 2 + i;
+            results.add(onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(slot).getData().getTag()));
+            this.accept(session, player, requests.get(i).getRequests().get(0).getRequestId(), ContainerSlotType.HOTBAR_AND_INVENTORY, slot, 1, 20 + i);
+        }
+        NbtMap boots = depthStriderBoots().getTag();
+        assertEquals(List.of(boots.toBuilder().putInt("RepairCost", 7).build(), boots.toBuilder().putCompound("display", fast).putInt("RepairCost", 0).build(),
+                boots.toBuilder().putInt("RepairCost", 3).build(), boots.toBuilder().putInt("RepairCost", 1).build()), results);
+        this.assertNothingFailed();
+    }
+
+    // The player has an anvil open with Depth Strider boots in its input slot, slot 1 of the UI container, and renames them Fast into inventory slot 2. The server accepts the
+    // request and answers with the name Fast! and the filtered name F***, which the client puts on the boots (SparseContainerClient::tryPushSlotPrediction), and Boar does too.
+    @Test
+    void takesTheServersNameForAnAnvilResult() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ANVIL, Map.of(1, depthStriderBoots()));
+        ItemStackRequestPacket request = anvilCraft(-21, false, 2, "Fast");
+        assertEquals(List.of(), this.violationsOf(player, request));
+        this.respond(-21, new ItemStackResponseSlot(2, 2, 1, 9, "Fast!", 0, "F***"));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(depthStriderBoots().getTag().toBuilder().putCompound("display", NbtMap.builder().putString("Name", "Fast!").putString("FilteredName", "F***").build())
+                .putInt("RepairCost", 0).build(), onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getTag()));
+        this.assertNothingFailed();
+    }
+
+    // The player has 64 stone named Old, filtered O**, in slot 0, 64 stone in slot 2, and its inventory open. The client moves the named stack to slot 1, and the server
+    // accepts the request naming slot 1 New with no filtered name, and slot 2 New too. The client puts the name on the stack it predicted in slot 1, without the filtered
+    // name, and does not name the stack in slot 2, which the request did not predict; Boar takes only the stack network ID there.
+    @Test
+    void takesTheResponsesNameOnlyForAPredictedSlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData named = this.stones(64, 1).toBuilder().tag(NbtMap.builder().putCompound("display", NbtMap.builder().putString("Name", "Old").putString("FilteredName", "O**").build()).build()).build();
+        this.readItemsOnTheClient();
+        List<ItemData> inventory = new ArrayList<>(Collections.nCopies(36, ItemData.AIR));
+        inventory.set(0, named);
+        inventory.set(2, this.stones(64, 2));
+        InventoryContentPacket content = new InventoryContentPacket();
+        content.setContainerId(ContainerId.INVENTORY);
+        content.setContents(inventory);
+        this.server.send(content);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty());
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(64, slotData(0, 1), slotData(1, 0))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        this.respond(-3, new ItemStackResponseSlot(1, 1, 64, 3, "New", 0, ""), new ItemStackResponseSlot(2, 2, 64, 4, "New", 0, ""));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(String.valueOf(NbtMap.builder().putCompound("display", NbtMap.builder().putString("Name", "New").build()).build()), "null", 4),
+                onLoop(session, () -> List.of(String.valueOf(player.compensatedInventory.inventoryContainer.get(1).getData().getTag()),
+                        String.valueOf(player.compensatedInventory.inventoryContainer.get(2).getData().getTag()), player.compensatedInventory.inventoryContainer.get(2).getData().getNetId())));
+        this.assertNothingFailed();
+    }
+
+    private static ItemData withRepairCost(ItemData item, int repairCost) {
+        return item.toBuilder().tag(item.getTag().toBuilder().putInt("RepairCost", repairCost).build()).build();
+    }
+
+    // The request of the client's AnvilContainerManagerController::_createCraftItem, with a material or none, which takes the result into this inventory slot, with this name
+    // or none as the request's string (ItemStackRequestScope::addRequestToFilterString).
+    private static ItemStackRequestPacket anvilCraft(int requestId, boolean material, int into, String... name) {
+        List<ItemStackRequestAction> actions = new ArrayList<>(List.of(new CraftRecipeOptionalAction(0, 0)));
+        if (material) {
+            actions.add(new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_MATERIAL, 2)));
+        }
+        actions.add(new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_INPUT, 1)));
+        actions.add(new TakeAction(1, CREATED_OUTPUT, slotData(into, 0)));
+        ItemStackRequestPacket request = new ItemStackRequestPacket();
+        request.getRequests().add(new ItemStackRequest(requestId, actions.toArray(ItemStackRequestAction[]::new), name));
+        return request;
+    }
+
     // The request of the client's AnvilContainerManagerController::_createCraftItem with this recipe network ID, which takes this many items into this inventory slot.
     private static ItemStackRequestPacket anvil(int requestId, int netId, int taken, int into) {
         return request(requestId, new CraftRecipeOptionalAction(netId, 0), new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_MATERIAL, 2)), new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_INPUT, 1)),
