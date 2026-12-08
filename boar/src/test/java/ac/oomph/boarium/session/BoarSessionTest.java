@@ -691,14 +691,14 @@ class BoarSessionTest extends BoarSessionBase {
             tracker.setStack(used);
             tracker.setItem(bucket);
             tracker.setWasUsing(true);
-            player.getFlagTracker().set(EntityFlag.USING_ITEM, true);
+            player.actorDataFlag.set(EntityFlag.USING_ITEM, true);
             try {
                 return tracker.isPastConsumeDuration();
             } finally {
                 tracker.setStack(ItemData.AIR);
                 tracker.setItem(null);
                 tracker.setWasUsing(false);
-                player.getFlagTracker().set(EntityFlag.USING_ITEM, false);
+                player.actorDataFlag.set(EntityFlag.USING_ITEM, false);
             }
         }));
         assertSame(noIdentifierInUse, this.expectFault("item identifier read").cause());
@@ -2047,7 +2047,7 @@ class BoarSessionTest extends BoarSessionBase {
         input.getInputData().add(PlayerAuthInputData.START_GLIDING);
         this.client.session.get().sendPacket(input);
         awaitOnLoop(session, () -> RECORDER.received.contains(PlayerAuthInputPacket.class));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.GLIDING)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.GLIDING)));
         this.assertNothingFailed();
     }
 
@@ -2413,10 +2413,10 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, 32, 1);
         assertEquals(1, onLoop(session, inUse::getDuration));
         assertTrue(onLoop(session, inUse::isPastConsumeDuration));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
 
         this.client.session.get().sendPacket(this.clickAir(2, apples));
-        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
         assertSame(ItemData.AIR, onLoop(session, inUse::getStack));
         this.assertNothingFailed();
     }
@@ -2431,10 +2431,10 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(32, onLoop(session, () -> player.getItemInUse().getDuration()));
 
         this.inputs(session, 1, 32);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertEquals(1, onLoop(session, () -> player.getItemInUse().getDuration()));
         this.inputs(session, 33, 1);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertSame(ItemData.AIR, onLoop(session, () -> player.getItemInUse().getStack()));
         this.assertNothingFailed();
     }
@@ -2449,7 +2449,7 @@ class BoarSessionTest extends BoarSessionBase {
             this.startUsing(session, player, 1, item);
             this.inputs(session, tick, 40);
             tick += 40;
-            assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)), item.toString());
+            assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)), item.toString());
             assertEquals(item.getDefinition().getIdentifier(), onLoop(session, () -> player.getItemInUse().getStack().getDefinition().getIdentifier()));
 
             InventoryTransactionPacket release = new InventoryTransactionPacket();
@@ -2459,7 +2459,7 @@ class BoarSessionTest extends BoarSessionBase {
             release.setItemInHand(item);
             release.setHeadPosition(this.startGame.getPlayerPosition());
             this.client.session.get().sendPacket(release);
-            awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+            awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
             assertSame(ItemData.AIR, onLoop(session, () -> player.getItemInUse().getStack()));
         }
         this.assertNothingFailed();
@@ -2479,11 +2479,11 @@ class BoarSessionTest extends BoarSessionBase {
         for (InventoryTransactionPacket packet : List.of(this.release(2, stones()), this.release(1, stones()), this.attackFrom(2, stones()))) {
             this.client.session.get().sendPacket(packet);
             this.inputs(session, tick++, 1);
-            assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))), packet.toString());
+            assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.actorDataFlag.has(EntityFlag.USING_ITEM))), packet.toString());
         }
 
         this.client.session.get().sendPacket(this.release(1, bow));
-        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.assertNothingFailed();
     }
 
@@ -2536,9 +2536,9 @@ class BoarSessionTest extends BoarSessionBase {
             this.weather(LevelEvent.STOP_RAINING, 0);
         }
         this.inputs(session, eyes(feet), 6, 90);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         this.client.session.get().sendPacket(this.release(0, trident));
-        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
         boolean armed = onLoop(session, () -> player.dirtyRiptide);
         this.assertNothingFailed();
         return armed;
@@ -2848,7 +2848,7 @@ class BoarSessionTest extends BoarSessionBase {
         while (!(this.server.await() instanceof MobEquipmentPacket)) {
             // The click.
         }
-        return onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        return onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
     }
 
     // The player holds a stone that the server enchanted with Depth Strider, and clicks the air with it naming armor slot 3, the feet. The client puts on only what can be worn,
@@ -3107,7 +3107,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.serverSets(session, player, 2, stones(), held -> !held.isNull() && held.getCount() == 64);
         this.client.session.get().sendPacket(this.clickAir(2, stones()));
         this.inputs(session, 1, 1);
-        assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))));
+        assertEquals(List.of(1, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.actorDataFlag.has(EntityFlag.USING_ITEM))));
         this.assertNothingFailed();
     }
 
@@ -3123,7 +3123,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, 1, 1);
         this.client.session.get().sendPacket(hold(5));
         this.inputs(session, 2, 1);
-        assertEquals(List.of(5, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.getFlagTracker().has(EntityFlag.USING_ITEM))));
+        assertEquals(List.of(5, true), onLoop(session, () -> List.of(player.compensatedInventory.heldItemSlot, player.actorDataFlag.has(EntityFlag.USING_ITEM))));
         this.assertNothingFailed();
     }
 
@@ -3138,7 +3138,7 @@ class BoarSessionTest extends BoarSessionBase {
         List<Boolean> using = new ArrayList<>();
         for (int tick = 1; tick <= 3; tick++) {
             this.inputs(session, tick, 1);
-            using.add(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+            using.add(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         }
         assertEquals(List.of(true, true, false), using);
         this.assertNothingFailed();
@@ -3184,13 +3184,13 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(hold(0));
         this.inputs(session, 2, 1);
         assertEquals(0, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
 
         this.client.session.get().sendPacket(hold(1));
         awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 1);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         this.inputs(session, 3, 1);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         this.assertNothingFailed();
     }
 
@@ -3206,7 +3206,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.confirmUse(session, player);
         this.inputs(session, eyes(feet), 6, 6);
         this.serverSets(session, player, 0, ItemData.builder().definition(POTION).count(5).build(), held -> held.getDefinition().getIdentifier().equals("minecraft:potion"));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         PlayerAuthInputPacket walk = authInput();
         walk.setRotation(Vector3f.from(0, -90, -90));
         walk.setPosition(eyes(feet));
@@ -3218,7 +3218,7 @@ class BoarSessionTest extends BoarSessionBase {
         long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
         this.client.session.get().sendPacket(walk);
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         String dump = onLoop(session, () -> player.getMovementTrace().dump(""));
         String trace = dump.substring(dump.indexOf("--- failing tick ---"));
         assertTrue(trace.contains("path: prediction"), trace);
@@ -3228,7 +3228,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, eyes(feet), 13, 1);
         this.serverSets(session, player, 0, ItemData.AIR, held -> held.getCount() == 0);
         this.inputs(session, eyes(feet), 14, 1);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         this.assertNothingFailed();
     }
 
@@ -3241,12 +3241,12 @@ class BoarSessionTest extends BoarSessionBase {
         this.readItemsOnTheClient();
         this.inputs(session, 1, 1);
         this.client.session.get().sendPacket(this.clickAir(0, ItemData.builder().definition(BOW).count(1).build()));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.inputs(session, 2, 3);
         this.serverSaysUsing();
         this.inputs(session, 5, 1);
         assertEquals(List.of(), releases(this.toServerUntilInput(5)));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertTrue(onLoop(session, () -> player.getItemInUse().isServerConfirmed()));
         this.assertNothingFailed();
     }
@@ -3263,21 +3263,21 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, 1, 1);
         ItemData apples = ItemData.builder().definition(GOLDEN_APPLE).count(5).build();
         this.client.session.get().sendPacket(this.clickAir(0, apples));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.inputs(session, 2, 40);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         this.serverSets(session, player, 0, apples, held -> held.getCount() == 5);
         this.inputs(session, 42, 1);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
 
         ItemData wands = ItemData.builder().definition(wand).count(1).build();
         this.client.session.get().sendPacket(hold(1));
         this.client.session.get().sendPacket(this.clickAir(1, wands));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         assertEquals(0.35F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
         this.serverSets(session, player, 1, wands, held -> held.getCount() == 1);
         this.inputs(session, 43, 1);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertEquals(1.0F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
         this.assertNothingFailed();
     }
@@ -3304,8 +3304,8 @@ class BoarSessionTest extends BoarSessionBase {
         Thread.sleep(50);
         this.client.session.get().sendPacket(this.forward(4, 1));
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 3);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
         this.assertNothingFailed();
     }
 
@@ -3324,7 +3324,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetEntityDataPacket.class);
         this.inputs(session, 33, 1);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
@@ -3346,7 +3346,7 @@ class BoarSessionTest extends BoarSessionBase {
         long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
         this.client.session.get().sendPacket(sprint);
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
         this.startUsing(session, player, 0, ItemData.builder().definition(BOW).count(1).build());
 
         // "Using", without the sprint
@@ -3357,8 +3357,8 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(hold(1));
         this.client.session.get().sendPacket(this.forward(4, 1));
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 3);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
         this.assertNothingFailed();
     }
 
@@ -3414,7 +3414,7 @@ class BoarSessionTest extends BoarSessionBase {
             packet = this.server.await();
         } while (!(packet instanceof PlayerAuthInputPacket input && input.getTick() == tick));
         boolean starts = ((PlayerAuthInputPacket) packet).getInputData().contains(PlayerAuthInputData.START_SPRINTING);
-        assertEquals(starts, onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)), "food " + food);
+        assertEquals(starts, onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)), "food " + food);
         return starts;
     }
 
@@ -3428,7 +3428,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.inputs(session, 1, 1);
         this.serverSets(session, player, 0, ItemData.builder().definition(GOLDEN_APPLE).count(4).build(), held -> held.getCount() == 4);
         this.inputs(session, 2, 1);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertEquals(4, onLoop(session, () -> player.getItemInUse().getStack().getCount()));
 
         this.startUsing(session, player, 1, ItemData.builder().definition(BOW).count(1).build());
@@ -3436,7 +3436,7 @@ class BoarSessionTest extends BoarSessionBase {
         ItemData damaged = ItemData.builder().definition(BOW).count(1).tag(NbtMap.builder().putInt("Damage", 5).build()).build();
         this.serverSets(session, player, 1, damaged, held -> held.getTag() != null);
         this.inputs(session, 4, 1);
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
         assertEquals(5, onLoop(session, () -> player.getItemInUse().getStack().getTag().getInt("Damage")));
         this.assertNothingFailed();
     }
@@ -3458,9 +3458,9 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(stopped);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityDataPacket.class);
-        awaitOnLoop(session, () -> !player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.client.session.get().sendPacket(this.clickAir(0, apples));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.inputs(session, 11, 1);
         assertEquals(32, onLoop(session, () -> player.getItemInUse().getDuration()));
         this.assertNothingFailed();
@@ -3536,7 +3536,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(hold(0));
         awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0);
         this.client.session.get().sendPacket(this.clickAir(0, bow()));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         this.sendUnanswered(using());
         assertEquals(List.of(true, false), onLoop(session, () -> List.of(player.getItemInUse().isServerSentUsing(), player.getItemInUse().isSlowdownCertain())));
         this.assertNothingFailed();
@@ -3653,7 +3653,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(hold(slot));
         awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == slot);
         this.client.session.get().sendPacket(this.clickAir(slot, item));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
     }
 
     // Has the server say that the player uses an item, which the client acknowledges. Boar forces the slowdown only after that.
@@ -3749,7 +3749,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.session.get().sendPacket(hold(0));
         awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0);
         this.client.session.get().sendPacket(this.clickAir(0, item));
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM));
         if (afterClick != null) {
             this.sendUnanswered(afterClick);
         }
@@ -3785,7 +3785,7 @@ class BoarSessionTest extends BoarSessionBase {
                 Thread.sleep(50);
             }
             awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 30);
-            assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
+            assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
             assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
             return null;
         });
@@ -6869,7 +6869,7 @@ class BoarSessionTest extends BoarSessionBase {
             // The request.
         }
         assertFalse(((PlayerAuthInputPacket) toServer).getInputData().contains(PlayerAuthInputData.START_GLIDING));
-        assertEquals(List.of(false, false), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(1).isEmpty(), player.getFlagTracker().has(EntityFlag.GLIDING))));
+        assertEquals(List.of(false, false), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(1).isEmpty(), player.actorDataFlag.has(EntityFlag.GLIDING))));
         this.assertNothingFailed();
     }
 

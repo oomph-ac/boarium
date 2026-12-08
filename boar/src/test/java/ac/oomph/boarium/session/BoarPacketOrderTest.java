@@ -814,14 +814,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(42, this.answerLatencyAfter(SetEntityDataPacket.class).getTick());
         this.client.session.get().sendPacket(authInput());
         this.toServerUntil(PlayerAuthInputPacket.class);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE)));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.ON_FIRE)));
         assertNull(onLoop(session, () -> player.lastServerFlags));
 
         this.server.send(onFire());
         this.server.send(new Flush());
         assertEquals(0, this.answerLatencyAfter(SetEntityDataPacket.class).getTick());
-        awaitOnLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.ON_FIRE)));
+        awaitOnLoop(session, () -> player.actorDataFlag.has(EntityFlag.ON_FIRE));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.ON_FIRE)));
         this.assertNothingFailed();
     }
 
@@ -1192,7 +1192,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // Whether the player is in creative, has jump boost, a velocity from the server and the fire flag, whether the block above the floor is air, and whether Boar has the pig.
     private static String model(BoarPlayer player, Vector3i floor) {
-        return (player.actorGameType.gameType == GameType.CREATIVE ? "CREATIVE" : "other") + " " + player.hasEffect(Effect.JUMP_BOOST) + " " + (player.certainVelocity != null) + " " + player.getFlagTracker().has(EntityFlag.ON_FIRE)
+        return (player.actorGameType.gameType == GameType.CREATIVE ? "CREATIVE" : "other") + " " + player.hasEffect(Effect.JUMP_BOOST) + " " + (player.certainVelocity != null) + " " + player.actorDataFlag.has(EntityFlag.ON_FIRE)
                 + " " + player.compensatedWorld.getBlockState(floor.add(0, 1, 0), 0).isAir() + " " + (player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
     }
 
@@ -2200,17 +2200,17 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.answerTheBatchesSoFar();
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING))));
-        assertTrue(onLoop(session, () -> player.getFlagTracker().isFlying()));
+        assertTrue(onLoop(session, () -> player.abilities.isFlying()));
 
         PlayerAuthInputPacket stop = authInput();
         stop.getInputData().add(PlayerAuthInputData.STOP_FLYING);
         this.client.session.get().sendPacket(stop);
         this.client.session.get().sendPacket(MARKER);
         this.toServerUntil(MobEquipmentPacket.class);
-        assertFalse(onLoop(session, () -> player.getFlagTracker().isFlying()));
+        assertFalse(onLoop(session, () -> player.abilities.isFlying()));
 
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))));
-        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.isFlying())));
         this.assertNothingFailed();
     }
 
@@ -2221,10 +2221,10 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.answerTheBatchesSoFar();
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.BUILD), Set.of(Ability.FLYING, Ability.BUILD))));
-        assertEquals(List.of(false, true, true, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(false, true, true, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.abilities.isFlying())));
 
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of())));
-        assertEquals(List.of(false, true, false, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.getFlagTracker().isFlying())));
+        assertEquals(List.of(false, true, false, true), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.abilities.contains(Ability.BUILD), player.abilities.isFlying())));
         this.assertNothingFailed();
     }
 
@@ -4401,8 +4401,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
             before[0] = player.tick;
             before[1] = player.acceptedInputCount;
             player.movementEffects.glideBoostTicks = 10;
-            player.getFlagTracker().flying(false);
-            player.getFlagTracker().setFlying(true);
+            player.abilities.flying(false);
+            player.abilities.setFlying(true);
             player.dirtyRiptide = true;
             player.thisTickSpinAttack = true;
             player.doingInventoryAction = true;
@@ -4428,7 +4428,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
         boolean got = toServer.stream().anyMatch(packet -> packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick());
         return onLoop(session, () -> new InputRun(got, player.tick != before[0], player.acceptedInputCount != before[1], player.movementEffects.glideBoostTicks != 10,
-                !player.blockPlacements.isUnansweredPlacement(placed), player.getFlagTracker().isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
+                !player.blockPlacements.isUnansweredPlacement(placed), player.abilities.isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
     }
 
     // A placement the server never answers, this many ticks before Boar forgets it. Boar's lifetime of a placement is measured with another placement first.
