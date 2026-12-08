@@ -62,12 +62,17 @@ import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.nbt.NbtUtils;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
+import org.cloudburstmc.protocol.bedrock.data.Ability;
+import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
+import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
+import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
+import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
@@ -161,8 +166,10 @@ import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
@@ -2711,19 +2718,20 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server stopped the sprint the client started, and the client stops using its bow in the tick it sprints again by itself. Boar takes the stop before that input's sprint check.
+    // The player sprints and then uses its bow. The server stopped the sprint the client started, and the client stops using its bow in the tick it sprints again by itself.
+    // Boar takes the stop before that input's sprint check.
     @Test
     void sprintsAgainInTheInputWhoseTickStopsTheUse() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.inputs(session, 1, 1);
-        this.startUsing(session, player, 0, ItemData.builder().definition(BOW).count(1).build());
-        PlayerAuthInputPacket sprint = this.forward(2, 0.35F * 0.35F);
+        PlayerAuthInputPacket sprint = this.forward(2, 1);
         sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
         long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
         this.client.session.get().sendPacket(sprint);
         awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
         assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
+        this.startUsing(session, player, 0, ItemData.builder().definition(BOW).count(1).build());
 
         // "Using", without the sprint
         this.serverSaysUsing();
@@ -2736,6 +2744,62 @@ class BoarSessionTest extends BoarSessionBase {
         assertFalse(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.USING_ITEM)));
         assertTrue(onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)));
         this.assertNothingFailed();
+    }
+
+    // The server gives a survival player 6 food, and then 7. The client starts no sprint with 6 food or less without MayFly (SprintTriggerSystem::doSetRequestTick), so Boar keeps
+    // the sprint off and the server does not get the start. With 7 food the start goes through.
+    @Test
+    void startsNoSprintWithSixFoodOrLess() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.inputs(session, 1, 1);
+        assertEquals(List.of(false, true), List.of(this.startsASprint(session, player, 6, 2), this.startsASprint(session, player, 7, 3)));
+        this.assertNothingFailed();
+    }
+
+    // The server gives a survival player MayFly and 6 food. The client starts a sprint with MayFly whatever its food, and the start goes through.
+    @Test
+    void startsASprintWithSixFoodAndMayFly() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        AbilityLayer layer = new AbilityLayer();
+        layer.setLayerType(AbilityLayer.Type.BASE);
+        layer.getAbilitiesSet().add(Ability.MAY_FLY);
+        layer.getAbilityValues().add(Ability.MAY_FLY);
+        UpdateAbilitiesPacket abilities = new UpdateAbilitiesPacket();
+        abilities.setUniqueEntityId(FakeSpectrumServer.UNIQUE_ID);
+        abilities.setPlayerPermission(PlayerPermission.MEMBER);
+        abilities.setCommandPermission(CommandPermission.ANY);
+        abilities.setAbilityLayers(List.of(layer));
+        this.server.send(abilities);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAbilitiesPacket.class);
+        awaitOnLoop(session, () -> player.abilities.contains(Ability.MAY_FLY));
+        this.inputs(session, 1, 1);
+        assertTrue(this.startsASprint(session, player, 6, 2));
+        this.assertNothingFailed();
+    }
+
+    // Whether the server gets the sprint start of the input with this tick, sent with this food, and Boar takes the sprint.
+    private boolean startsASprint(Session session, BoarPlayer player, int food, int tick) throws Exception {
+        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        attributes.getAttributes().add(new AttributeData("minecraft:player.hunger", 0, 20, food, 0, 20, 20, List.of()));
+        this.server.send(attributes);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAttributesPacket.class);
+        awaitOnLoop(session, () -> player.hunger == food);
+
+        PlayerAuthInputPacket sprint = this.forward(tick, 1);
+        sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        this.client.session.get().sendPacket(sprint);
+        BedrockPacket packet;
+        do {
+            packet = this.server.await();
+        } while (!(packet instanceof PlayerAuthInputPacket input && input.getTick() == tick));
+        boolean starts = ((PlayerAuthInputPacket) packet).getInputData().contains(PlayerAuthInputData.START_SPRINTING);
+        assertEquals(starts, onLoop(session, () -> player.getFlagTracker().has(EntityFlag.SPRINTING)), "food " + food);
+        return starts;
     }
 
     // ItemStackBase::sameItem leaves out the count and the damage, so the use goes on, with PlayerItemInUse::updateItemInUse's copy of the new stack.
