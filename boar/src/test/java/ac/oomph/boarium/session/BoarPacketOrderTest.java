@@ -138,6 +138,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1169,6 +1170,63 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(delta, off.getDelta());
         assertTrue(off.getInputData().containsAll(flags), off.getInputData().toString());
         this.assertNothingFailed();
+    }
+
+    // An immobile (NO_AI) player: the glide it cannot start, the end of a spin attack it never did and the use of the stone it holds are taken out, as for a player who can move.
+    // The sprint start stays: the client starts it from the keys it holds while immobile.
+    @Test
+    void takesTheRefusedFlagsOutOfTheInputOfAnImmobilePlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.giveAndAcknowledge(session, player, 0, this.stones(64, 1));
+        this.freeze(session, player);
+
+        Set<PlayerAuthInputData> flags = Set.of(PlayerAuthInputData.START_SPRINTING, PlayerAuthInputData.START_GLIDING, PlayerAuthInputData.STOP_SPIN_ATTACK,
+                PlayerAuthInputData.START_USING_ITEM);
+        PlayerAuthInputPacket input = sprintingForward(1);
+        input.setPosition(this.startGame.getPlayerPosition());
+        input.getInputData().addAll(flags);
+        PlayerAuthInputPacket sent = this.forward(input);
+        Set<PlayerAuthInputData> kept = EnumSet.noneOf(PlayerAuthInputData.class);
+        kept.addAll(sent.getInputData());
+        kept.retainAll(flags);
+        assertEquals(Set.of(PlayerAuthInputData.START_SPRINTING), kept);
+        this.assertNothingFailed();
+    }
+
+    // An immobile survival player holds forward and starts a sprint with 6 food, and then with 20. The client starts no sprint with 6 food or less without MayFly
+    // (SprintTriggerSystem::doSetRequestTick), so the server does not get the first start, and gets the second.
+    @Test
+    void refusesTheSprintStartOfAnImmobilePlayerWithSixFood() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.freeze(session, player);
+        List<Boolean> starts = new ArrayList<>();
+        for (int food : new int[]{6, 20}) {
+            UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+            attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            attributes.getAttributes().add(new AttributeData("minecraft:player.hunger", 0, 20, food, 0, 20, 20, List.of()));
+            this.server.send(attributes);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(UpdateAttributesPacket.class);
+            awaitOnLoop(session, () -> player.hunger == food);
+            PlayerAuthInputPacket input = sprintingForward(starts.size() + 1);
+            input.setPosition(this.startGame.getPlayerPosition());
+            starts.add(this.forward(input).getInputData().contains(PlayerAuthInputData.START_SPRINTING));
+        }
+        assertEquals(List.of(false, true), starts);
+        this.assertNothingFailed();
+    }
+
+    // The server sets the NO_AI flag, and the client answers.
+    private void freeze(Session session, BoarPlayer player) throws Exception {
+        SetEntityDataPacket immobile = new SetEntityDataPacket();
+        immobile.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        immobile.getMetadata().setFlag(EntityFlag.NO_AI, true);
+        this.server.send(immobile);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, player::isImmobile);
     }
 
     // Sends an input with this position, delta and these flags, and returns it as the server gets it.
