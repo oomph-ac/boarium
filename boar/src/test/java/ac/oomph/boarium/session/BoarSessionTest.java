@@ -75,6 +75,8 @@ import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
+import org.cloudburstmc.protocol.bedrock.data.TrimMaterial;
+import org.cloudburstmc.protocol.bedrock.data.TrimPattern;
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
@@ -173,6 +175,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
+import org.cloudburstmc.protocol.bedrock.packet.TrimDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
@@ -4828,22 +4831,67 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player has a trim recipe whose ingredients are tags, and a smithing table open with a bow, a stone and an elytra in slots 51 to 53 of the UI container.
-    // With mitigations off, the client first claims that the trim makes a shield, then a bow with depth strider. Then it takes the trimmed bow into inventory slot 2.
+    // The player has a trim recipe whose ingredients are tags, TrimData that names the elytra a template of the dune and then the coast pattern and stone an addition of the
+    // iron and then the gold material, and a smithing table open with a bow, a stone and an elytra in slots 51 to 53 of the UI container. With mitigations off, the client
+    // first claims that the trim makes a shield, then a bow with depth strider. Then it takes the bow, trimmed as the client's registries keep the TrimData, with iron in the
+    // coast pattern, into inventory slot 2.
     @Test
     void smithsATrimRecipe() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        this.readItemsOnTheClient();
-        this.sendCraftingData(this.craftingData(true, List.of(SmithingTrimRecipeData.of("trim", new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trimmable_armors"), 1),
-                new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_materials"), 1), new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_templates"), 1), "smithing_table", 12))));
-        this.openWith(session, player, ContainerType.SMITHING_TABLE, Map.of(51, item(BOW, 1, 5), 52, this.stones(1, 6), 53, item(ELYTRA, 1, 7)));
+        this.readyToTrim(session, player, Map.of(51, item(BOW, 1, 5), 52, this.stones(1, 6), 53, item(ELYTRA, 1, 7)));
 
         this.assertForged(session, player, smith(-21, 12, item(SHIELD, 1, 0)));
         this.assertForged(session, player, smith(-23, 12, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3)));
         assertEquals(List.of(), this.violationsOf(player, smith(-25, 12, item(BOW, 1, 0))));
-        assertEquals("minecraft:bow x1 []", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        assertEquals(List.of("minecraft:bow x1 []", COAST_IRON.toString()), onLoop(session, () -> {
+            ItemData bow = player.compensatedInventory.inventoryContainer.get(2).getData();
+            return List.of(describeWithEnchantments(bow), String.valueOf(bow.getTag().getCompound("Trim")));
+        }));
         this.assertNothingFailed();
+    }
+
+    // As above, with leather boots with depth strider, and the server accepts the craft. Then the client holds the trimmed boots and clicks the air with them, and Boar
+    // wears them.
+    @Test
+    void wearsTrimmedBoots() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = enchanted(item(LEATHER_BOOTS, 1, 5), DEPTH_STRIDER, 3);
+        this.readyToTrim(session, player, Map.of(51, boots, 52, this.stones(1, 6), 53, item(ELYTRA, 1, 7)));
+        assertEquals(List.of(), this.violationsOf(player, smith(-21, 12, boots)));
+        this.respond(-21, new ItemStackResponseSlot(2, 2, 1, 9, "", 0, ""));
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        ItemData trimmed = boots.toBuilder().usingNetId(false).netId(0).tag(boots.getTag().toBuilder().putCompound("Trim", COAST_IRON).build()).build();
+        this.client.session.get().sendPacket(hold(2));
+        this.client.session.get().sendPacket(this.clickAir(2, trimmed));
+        this.client.session.get().sendPacket(hold(2));
+        awaitOnLoop(session, () -> !player.compensatedInventory.armorContainer.get(3).isEmpty());
+        assertEquals(List.of("minecraft:leather_boots x1 [7:3]", COAST_IRON.toString()), onLoop(session, () -> {
+            ItemData feet = player.compensatedInventory.armorContainer.get(3).getData();
+            return List.of(describeWithEnchantments(feet), String.valueOf(feet.getTag().getCompound("Trim")));
+        }));
+        this.assertNothingFailed();
+    }
+
+    // The trim of the coast pattern and the iron material, as the client builds it
+    private static final NbtMap COAST_IRON = NbtMap.builder().putString("Material", "iron").putString("Pattern", "coast").build();
+
+    // Sends the trim recipe and TrimData of the test above, and opens a smithing table with these items in these slots of the UI container.
+    private void readyToTrim(Session session, BoarPlayer player, Map<Integer, ItemData> uiItems) throws Exception {
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(SmithingTrimRecipeData.of("trim", new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trimmable_armors"), 1),
+                new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_materials"), 1), new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_templates"), 1), "smithing_table", 12))));
+        TrimDataPacket trims = new TrimDataPacket();
+        trims.getPatterns().add(new TrimPattern("minecraft:elytra", "dune"));
+        trims.getPatterns().add(new TrimPattern("minecraft:elytra", "coast"));
+        trims.getMaterials().add(new TrimMaterial("iron", "§i", "minecraft:stone"));
+        trims.getMaterials().add(new TrimMaterial("gold", "§p", "minecraft:stone"));
+        this.server.send(trims);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(TrimDataPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.getTrimPatterns().isEmpty());
+        this.openWith(session, player, ContainerType.SMITHING_TABLE, uiItems);
     }
 
     // The request of the client's SmithingTableContainerManagerController::_createCraftItem for this recipe, which claims this result, and the take of the result into inventory slot 2.
