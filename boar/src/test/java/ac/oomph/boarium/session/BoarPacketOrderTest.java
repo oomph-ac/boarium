@@ -4205,7 +4205,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(firstRun, refusedRetry);
     }
 
-    // Walks the player one tick at a wall, from behind where the client was, and returns the state that PredictionState restores.
+    // Walks the player one tick at a wall, from behind where the client was, and returns the state that MovementSnapshotComponent restores.
     private String walkAtAWall(boolean retry) throws Exception {
         float maxOffset = Boar.getConfig().retryMaxOffset();
         boolean debug = Boar.getConfig().debugMode();
@@ -4313,7 +4313,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return data;
     }
 
-    // Each value that PredictionState captures and restores.
+    // Each value that MovementSnapshotComponent extracts and restores.
     private static String restoredState(BoarPlayer player) {
         HorizontalCollisionFlagComponent horizontal = player.entityContext.tryGetComponent(HorizontalCollisionFlagComponent.TYPE);
         return String.join("\n",

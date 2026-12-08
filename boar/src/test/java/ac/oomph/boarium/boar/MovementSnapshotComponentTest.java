@@ -10,7 +10,7 @@ import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.VerticalCollisionFlagComponent;
 import ac.boar.anticheat.entity.component.WasInWaterFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
-import ac.boar.anticheat.prediction.PredictionState;
+import ac.boar.anticheat.prediction.MovementSnapshotComponent;
 import ac.boar.anticheat.prediction.engine.data.Vector;
 import ac.boar.anticheat.prediction.engine.data.VectorType;
 import ac.boar.anticheat.util.math.Box;
@@ -36,9 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// PredictionState.restore puts back every value that capture took, and a second restore from the same capture does it again.
+// MovementSnapshotComponent.unpack puts back every value that extract took, and a second unpack from the same snapshot does it again.
 @ExtendWith(NoFaults.class)
-class PredictionStateTest {
+class MovementSnapshotComponentTest {
     private static final Box BOX = new Box(1, 2, 3, 1.6F, 3.8F, 3.6F);
     private static final Box ONE_WAY_BOX = new Box(0, 0, 0, 1, 0.5F, 1);
     private static final Vector CERTAIN = new Vector(VectorType.VELOCITY, new Vec3(0.1F, 0.2F, 0.3F));
@@ -63,15 +63,15 @@ class PredictionStateTest {
     private static void restoresTwice(boolean collidedX, boolean collidedZ) {
         BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, null, null, null, Map.of(), false);
         setCaptured(player, collidedX, collidedZ);
-        PredictionState state = PredictionState.capture(player);
+        MovementSnapshotComponent state = MovementSnapshotComponent.extract(player);
 
         change(player, !collidedX, !collidedZ);
-        state.restore(player);
+        state.unpack(player);
         assertCaptured(player, collidedX, collidedZ);
 
-        // The restored vectors are changed in place this time, so a restore that handed out the captured objects would lose the values.
+        // The unpacked vectors are changed in place this time, so an unpack that handed out the snapshot's objects would lose the values.
         change(player, !collidedX, !collidedZ);
-        state.restore(player);
+        state.unpack(player);
         assertCaptured(player, collidedX, collidedZ);
     }
 
@@ -94,7 +94,7 @@ class PredictionStateTest {
         player.entityContext.addOrRemoveComponent(OnGroundFlagComponent.TYPE, true);
         player.setHorizontalCollision(collidedX, collidedZ);
         player.entityContext.addOrRemoveComponent(VerticalCollisionFlagComponent.TYPE, true);
-        player.depenetration.restore(new DepenetrationComponent(new Vec3(0.5F, 2, 0.25F)));
+        player.depenetration.copyFrom(new DepenetrationComponent(new Vec3(0.5F, 2, 0.25F)));
         player.depenetration.completeMove(0.3F, false);
         player.depenetration.addOneWayBox(ONE_WAY_BOX);
         player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier = new Vec3(0.25F, 0.05F, 0.25F);
@@ -142,7 +142,7 @@ class PredictionStateTest {
         player.entityContext.addOrRemoveComponent(OnGroundFlagComponent.TYPE, false);
         player.setHorizontalCollision(collidedX, collidedZ);
         player.entityContext.addOrRemoveComponent(VerticalCollisionFlagComponent.TYPE, false);
-        player.depenetration.restore(new DepenetrationComponent(new Vec3(4, 4, 4)));
+        player.depenetration.copyFrom(new DepenetrationComponent(new Vec3(4, 4, 4)));
         player.depenetration.completeMove(0.6F, true);
         player.depenetration.addOneWayBox(new Box(5, 5, 5, 6, 6, 6));
         set(player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier, 1, 1, 1);
