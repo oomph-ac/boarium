@@ -2748,6 +2748,42 @@ class BoarSessionTest extends BoarSessionBase {
         }
     }
 
+    // The server sends a level event with an empty body, a start of rain cut short in its data, and a stop of rain cut short in its position. Each reaches the client as its
+    // bytes without Boar seeing it and the player stays, and Boar reads a whole start of rain after them.
+    @Test
+    @EveryCheckedVersion
+    void passesALevelEventItCannotRead() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<byte[]> events = this.takeFromTheClient(LevelEventPacket.class);
+        ByteBuf empty = Unpooled.buffer();
+        VarInts.writeUnsignedInt(empty, this.codec().getPacketDefinition(LevelEventPacket.class).getId());
+        LevelEventPacket start = new LevelEventPacket();
+        start.setType(LevelEvent.START_RAINING);
+        start.setPosition(Vector3f.ZERO);
+        start.setData(65535);
+        LevelEventPacket stop = new LevelEventPacket();
+        stop.setType(LevelEvent.STOP_RAINING);
+        stop.setPosition(Vector3f.ZERO);
+        // The header and the event take 3 bytes, so 5 bytes cut the position short.
+        List<byte[]> sent = List.of(ByteBufUtil.getBytes(empty), Arrays.copyOf(this.withHeader(start), this.withHeader(start).length - 1), Arrays.copyOf(this.withHeader(stop), 8));
+        long seen = RECORDER.sent.stream().filter(LevelEventPacket.class::equals).count();
+        for (byte[] event : sent) {
+            this.sendUndecodedAndAwait(event);
+        }
+        assertEquals(seen, RECORDER.sent.stream().filter(LevelEventPacket.class::equals).count());
+        assertEquals(3, events.size());
+        for (int i = 0; i < sent.size(); i++) {
+            assertArrayEquals(sent.get(i), events.get(i), "level event " + i);
+        }
+        assertFalse(onLoop(session, player::isClosed));
+        this.client.session.get().getPeer().getChannel().pipeline().remove("taken " + LevelEventPacket.class.getSimpleName());
+        this.weather(LevelEvent.START_RAINING, 65535);
+        assertEquals(seen + 1, RECORDER.sent.stream().filter(LevelEventPacket.class::equals).count());
+        assertEquals(1f, (float) onLoop(session, () -> player.rainTarget));
+        this.assertNothingFailed();
+    }
+
     // The server sends a SetSpawnPosition of a spawn type the protocol library does not know (5), one cut short in the last VarInt, and then a whole one. The first two reach
     // the client as their bytes without Boar seeing them and the player stays, and Boar reads the whole one.
     @Test

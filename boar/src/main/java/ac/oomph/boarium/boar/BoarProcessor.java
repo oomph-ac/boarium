@@ -23,6 +23,7 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -63,31 +64,47 @@ final class BoarProcessor implements Processor {
     }
 
     // Boar reads only the start and the stop of rain (events 3001 and 3003) of a level event, and the protocol library cannot decode an event it does not know.
-    // The library also takes a spawn type it does not know as an index past its enum, and a cut-short SetSpawnPosition as a read past its end; such a packet passes as
-    // its bytes, as it did before Boar read spawns, instead of disconnecting the player.
+    // The library also takes a spawn type it does not know as an index past its enum, and a cut-short SetSpawnPosition or level event as a read past its end; such a packet
+    // passes as its bytes instead of disconnecting the player.
     @Override
     public boolean serverDecode(int id, ByteBuf body) {
         if (id == this.setSpawnPositionId) {
             return decodesAsASpawnPosition(body);
         }
-        if (id != this.levelEventId) {
-            return true;
+        if (id == this.levelEventId) {
+            return decodesAsRain(body);
         }
-        int event = VarInts.readInt(body);
-        return event == 3001 || event == 3003;
+        return true;
     }
 
     // The fields of SetSpawnPositionSerializer_v407, which every supported codec uses: the type, the block position (3 VarInts), the dimension, and the player's position (3 VarInts).
     static boolean decodesAsASpawnPosition(ByteBuf body) {
-        try {
-            int type = VarInts.readInt(body);
-            if (type < 0 || type >= SetSpawnPositionPacket.Type.values().length) {
+        return readsWhole(body, in -> {
+            int type = VarInts.readInt(in);
+            for (int field = 0; field < 7; field++) {
+                VarInts.readInt(in);
+            }
+            return type >= 0 && type < SetSpawnPositionPacket.Type.values().length;
+        });
+    }
+
+    // The fields of LevelEventSerializer_v291, which every supported codec uses: the event, the position (3 floats), and the data.
+    static boolean decodesAsRain(ByteBuf body) {
+        return readsWhole(body, in -> {
+            int event = VarInts.readInt(in);
+            if (event != 3001 && event != 3003) {
                 return false;
             }
-            for (int field = 0; field < 7; field++) {
-                VarInts.readInt(body);
-            }
+            in.skipBytes(3 * Float.BYTES);
+            VarInts.readInt(in);
             return true;
+        });
+    }
+
+    // Whether the body holds every field this read takes, and the read accepts it; a read past the end or a VarInt too long throws, and refuses the packet.
+    private static boolean readsWhole(ByteBuf body, Predicate<ByteBuf> read) {
+        try {
+            return read.test(body);
         } catch (RuntimeException e) {
             return false;
         }

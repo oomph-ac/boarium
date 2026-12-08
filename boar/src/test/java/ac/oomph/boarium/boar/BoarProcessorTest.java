@@ -4,7 +4,11 @@ import ac.boar.protocol.BoarPipeline;
 import ac.oomph.boarium.protocol.BedrockVersions;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockPacketDefinition;
+import org.cloudburstmc.protocol.bedrock.codec.v291.serializer.LevelEventSerializer_v291;
 import org.cloudburstmc.protocol.bedrock.codec.v407.serializer.SetSpawnPositionSerializer_v407;
+import org.cloudburstmc.math.vector.Vector3f;
+import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
+import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -107,6 +111,31 @@ class BoarProcessorTest {
                     VarInts.writeInt(body, 0);
                 }
                 assertFalse(processor.serverDecode(definition.getId(), body), "type " + type + " in " + version.names());
+            }
+        }
+    }
+
+    // Every codec reads a level event with LevelEventSerializer_v291. boarium decodes a whole start or stop of rain, and passes as its bytes one cut short anywhere and any
+    // other event.
+    @Test
+    void decodesOnlyAWholeRainEventInEveryCodec() {
+        for (BedrockVersions.Version version : BedrockVersions.SUPPORTED) {
+            BedrockCodec codec = version.codec();
+            BoarProcessor processor = new BoarProcessor(null, codec);
+            BedrockPacketDefinition<LevelEventPacket> definition = codec.getPacketDefinition(LevelEventPacket.class);
+            assertInstanceOf(LevelEventSerializer_v291.class, definition.getSerializer(), version.names().toString());
+            for (LevelEvent type : new LevelEvent[]{LevelEvent.START_RAINING, LevelEvent.STOP_RAINING, LevelEvent.START_THUNDERSTORM}) {
+                LevelEventPacket event = new LevelEventPacket();
+                event.setType(type);
+                event.setPosition(Vector3f.from(-1.5, 320, 30_000_000));
+                event.setData(Integer.MIN_VALUE);
+                ByteBuf body = Unpooled.buffer();
+                codec.tryEncode(codec.createHelper(), body, event);
+                boolean rain = type != LevelEvent.START_THUNDERSTORM;
+                assertEquals(rain, processor.serverDecode(definition.getId(), body.duplicate()), type + " in " + version.names());
+                for (int length = 0; length < body.readableBytes(); length++) {
+                    assertFalse(processor.serverDecode(definition.getId(), body.slice(0, length)), type + " cut to " + length + " bytes in " + version.names());
+                }
             }
         }
     }
