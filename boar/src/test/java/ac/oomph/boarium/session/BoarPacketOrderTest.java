@@ -4245,6 +4245,105 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return vec.x + "," + vec.y + "," + vec.z;
     }
 
+    // The player takes over a boat that the server moved 1.2 blocks along X. Boar starts the first control at the last move, and the client claims the boat 0.6 blocks back on that path, which the client may still have shown. Boar runs the tick again from there and keeps that run.
+    @Test
+    void keepsATakeoverRunFromAnEarlierPointOfTheBoatsPath() throws Exception {
+        TakeoverEnd end = this.takeABoatOver(0.6F);
+        assertTrue(end.log().contains("boat takeover uncertainty: accepted"), end.log());
+        assertEquals(List.of(end.claim().x, end.claim().y, end.claim().z), List.of(end.position().x, end.position().y, end.position().z));
+    }
+
+    // The same takeover, with the client's boat where Boar starts it. The last try, from the center of the path, misses the claim, and Boar puts back its own run.
+    @Test
+    void putsBackItsOwnRunWhenNoTakeoverRunReachesTheClaim() throws Exception {
+        TakeoverEnd end = this.takeABoatOver(0);
+        assertTrue(end.log().contains("boat takeover uncertainty: center-candidate") && end.log().contains("boat takeover uncertainty: declined-replay"), end.log());
+        assertEquals(List.of(end.claim().x, end.claim().y, end.claim().z), List.of(end.position().x, end.position().y, end.position().z));
+        assertEquals(List.of(0.0F, -0.0392F, 0.0F, 90.0F), List.of(end.velocity().x, end.velocity().y, end.velocity().z, end.yaw()));
+    }
+
+    private record TakeoverEnd(String log, Vec3 claim, Vec3 position, Vec3 velocity, float yaw) {
+    }
+
+    // The server moves a boat in the air 1.2 blocks along X in two moves and turns it to yaw 90. The player stands on a stone floor and sends inputs 50 ms apart without answering latency, so the path stays in the set of places the client may show. The server then makes the player the boat's driver, and the client claims the boat this far back on the path, at yaw 90, on the first control input.
+    private TakeoverEnd takeABoatOver(float back) throws Exception {
+        boolean debug = Boar.getConfig().debugMode();
+        Boar.getConfig().setDebugMode(true);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            this.readItemsOnTheClient();
+            int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+            int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+            this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+            awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+            Vec3 feet = new Vec3((chunkX << 4) + 8.5F, 1, (chunkZ << 4) + 8.5F);
+            onLoop(session, () -> {
+                player.sinceLoadingScreen = 10;
+                player.tick = 100;
+                player.setDisableMitigations(true);
+                player.setPos(feet.clone());
+                player.stateVector.velocity = Vec3.ZERO.clone();
+                return null;
+            });
+            creditTimer(session, player);
+            float yOffset = onLoop(session, player::getYOffset);
+            long tick = 1;
+            for (; tick <= 3; tick++) {
+                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick));
+            }
+            onLoop(session, () -> {
+                player.setDisableMitigations(false);
+                return null;
+            });
+
+            Vector3f boatAt = Vector3f.from(feet.x + 1.5F, 3, feet.z);
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(boatAt);
+            this.server.send(boat);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(AddEntityPacket.class);
+            awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+            // Yaws of 45 and 90 degrees are whole steps of the wire's byte angles.
+            for (int i = 1; i <= 2; i++) {
+                MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                move.setRuntimeEntityId(BOAT_RUNTIME_ID);
+                move.setPosition(boatAt.add(i * 0.6F, 0, 0));
+                move.setRotation(Vector3f.from(0, i * 45, i * 45));
+                this.server.send(move);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick++));
+            }
+            for (int i = 0; i < 6; i++) {
+                Thread.sleep(50);
+                this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick++));
+            }
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(session, () -> player.vehicleData != null);
+
+            int logStart = this.logged.size();
+            // The boat's position in the input is where the server put the boat.
+            Vector3f claimed = boatAt.add(1.2F - back, 0, 0);
+            PlayerAuthInputPacket drive = authInput();
+            drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            drive.setPredictedVehicle(BOAT_UNIQUE_ID);
+            drive.setVehicleRotation(Vector2f.from(0, 90));
+            drive.setPosition(claimed);
+            drive.setTick(tick);
+            this.forward(drive);
+            String log;
+            synchronized (this.logged) {
+                log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
+            }
+            return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.stateVector.position.clone(), player.stateVector.velocity.clone(), player.vehicleData.yaw));
+        } finally {
+            Boar.getConfig().setDebugMode(debug);
+        }
+    }
+
     // Has the server put the player in survival on a stone floor, and settles it there with three inputs with mitigations off, so that a flag of those inputs sets nothing back.
     private BoarPlayer onAStoneFloorPastTheExemptInputs(Session session) throws Exception {
         BoarPlayer player = this.inSurvival(session);
