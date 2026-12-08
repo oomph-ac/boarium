@@ -65,6 +65,7 @@ import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
@@ -144,6 +145,7 @@ import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerEnchantOptionsPacket;
@@ -160,6 +162,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdatePlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
@@ -906,6 +909,129 @@ class BoarSessionTest extends BoarSessionBase {
         assertFalse(onLoop(session, player::isClosed));
         assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on NetworkStackLatencyPacket to the client").action());
         this.assertNothingFailed();
+    }
+
+    // The checks step throws at the server's knockback of the player, after the velocity step queued it. The client must still get the knockback, and Boar applies it once
+    // the client answers, or Boar and the server would lose it. A motion of another entity is still dropped.
+    @Test
+    void passesTheKnockbackOfThePlayerWhenAStepThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        onLoop(session, () -> player.getCheckHolder().put(ThrowsAtMotion.class, new ThrowsAtMotion(player, thrown)));
+        SetEntityMotionPacket other = new SetEntityMotionPacket();
+        other.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID + 100);
+        other.setMotion(Vector3f.from(0, 0.2, 0));
+        SetEntityMotionPacket knockback = new SetEntityMotionPacket();
+        knockback.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        knockback.setMotion(Vector3f.from(0.4, 0.42, 0));
+        this.server.send(other);
+        this.server.send(knockback);
+        this.server.send(new Flush());
+        assertEquals(Vector3f.from(0.4, 0.42, 0), this.answerLatencyAfter(SetEntityMotionPacket.class).getMotion());
+        awaitOnLoop(session, () -> player.certainVelocity != null && player.certainVelocity.getVelocity().y == 0.42F);
+        assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // The server sends a game mode Boar does not know (99). The client gets it, and Boar keeps its game type, with no fault.
+    @Test
+    void keepsItsGameTypeForAGameModeItDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        SetPlayerGameTypePacket unknown = new SetPlayerGameTypePacket();
+        unknown.setGamemode(99);
+        this.server.send(unknown);
+        this.server.send(new Flush());
+        assertEquals(99, this.answerLatencyAfter(SetPlayerGameTypePacket.class).getGamemode());
+        assertEquals(GameType.SURVIVAL, onLoop(session, () -> player.gameType));
+        this.assertNothingFailed();
+    }
+
+    // The checks step throws at the player's own game type, metadata, glide boost and ride, with mitigations on. The client gets each, as the server applied them.
+    @Test
+    void passesThePlayersOwnPacketsWhenAStepThrowsAtThem() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        onLoop(session, () -> player.getCheckHolder().put(ThrowsAtEveryPacket.class, new ThrowsAtEveryPacket(player, thrown)));
+        SetPlayerGameTypePacket setGameType = new SetPlayerGameTypePacket();
+        setGameType.setGamemode(GameType.SURVIVAL.ordinal());
+        UpdatePlayerGameTypePacket updateGameType = new UpdatePlayerGameTypePacket();
+        updateGameType.setGameType(GameType.SURVIVAL);
+        updateGameType.setEntityId(FakeSpectrumServer.UNIQUE_ID);
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        data.getMetadata().setFlag(EntityFlag.SNEAKING, false);
+        MovementEffectPacket boost = new MovementEffectPacket();
+        boost.setEntityRuntimeId(FakeSpectrumServer.RUNTIME_ID);
+        boost.setEffectType(MovementEffectType.GLIDE_BOOST);
+        boost.setDuration(10);
+        SetEntityLinkPacket link = new SetEntityLinkPacket();
+        link.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, false, false));
+        for (BedrockPacket packet : List.<BedrockPacket>of(setGameType, updateGameType, data, boost, link)) {
+            this.server.send(packet);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(packet.getClass());
+            assertEquals(Fault.Action.STATE_LOST, this.expectFault("step checks on " + packet.getClass().getSimpleName() + " to the client").action());
+        }
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, so that no setback comes between the moves, the checks step throws at the knockback of the player, so Boar may have missed part of it. Boar predicts a move
+    // while the answer waits, takes the client's move in the input after the answer, and predicts the next one. A second throw within 5 seconds gives no exempt input.
+    @Test
+    void takesTheClientsMovementInTheInputAfterTheAnswerToAPacketWhoseStepThrew() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 20);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        onLoop(session, () -> player.getCheckHolder().put(ThrowsAtMotion.class, new ThrowsAtMotion(player, thrown)));
+        List<NetworkStackLatencyPacket> latency = this.throwAtAKnockback();
+        List<String> paths = new ArrayList<>();
+        paths.add(this.moveUp(session, player, feet, 1, 21));
+        for (NetworkStackLatencyPacket packet : latency) {
+            this.answer(packet);
+        }
+        awaitOnLoop(session, () -> player.lostStateInput);
+        paths.add(this.moveUp(session, player, feet, 2, 22));
+        paths.add(this.moveUp(session, player, feet, 3, 23));
+        for (NetworkStackLatencyPacket packet : this.throwAtAKnockback()) {
+            this.answer(packet);
+        }
+        paths.add(this.moveUp(session, player, feet, 4, 24));
+        assertEquals(List.of("prediction", "exempted", "prediction", "prediction"), paths);
+        this.assertNothingFailed();
+    }
+
+    // Has the server knock the player back, which the test's check throws at, and returns the latency packets after it.
+    private List<NetworkStackLatencyPacket> throwAtAKnockback() throws Exception {
+        SetEntityMotionPacket knockback = new SetEntityMotionPacket();
+        knockback.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        knockback.setMotion(Vector3f.from(0.4, 0.42, 0));
+        this.server.send(knockback);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetEntityMotionPacket.class);
+        assertEquals(Fault.Action.NONE, this.expectFault("step checks on SetEntityMotionPacket to the client").action());
+        return latency;
+    }
+
+    // Sends an input with this tick whose feet are this many blocks over the floor, with no move in its delta, and returns the path Boar's movement trace took for it.
+    private String moveUp(Session session, BoarPlayer player, Vector3i feet, float up, int tick) throws Exception {
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(eyes(feet).add(0, up, 0));
+        input.setTick(tick);
+        this.client.session.get().sendPacket(input);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        String path = trace.substring(trace.lastIndexOf("path: ") + "path: ".length());
+        return path.split("[ \n]", 2)[0];
     }
 
     // The checks step throws at one of Boar's own keepalives on a quiet server. Boar sends no other keepalive while it waits for that one's answer, so the keepalive must still reach the client.
@@ -7113,6 +7239,42 @@ class BoarSessionTest extends BoarSessionBase {
         @Override
         public void after(BoarPacketContext context, boolean fromClient) {
             if (this.type.isInstance(context.packet())) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // A check that throws at each packet to the client.
+    @CheckInfo(name = "ThrowsAtEveryPacket")
+    private static final class ThrowsAtEveryPacket extends BaseCheck implements PacketCheck {
+        private final RuntimeException thrown;
+
+        ThrowsAtEveryPacket(BoarPlayer player, RuntimeException thrown) {
+            super(player);
+            this.thrown = thrown;
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (!(context.packet() instanceof NetworkStackLatencyPacket)) {
+                throw this.thrown;
+            }
+        }
+    }
+
+    // A check that throws at each SetEntityMotion to the client.
+    @CheckInfo(name = "ThrowsAtMotion")
+    private static final class ThrowsAtMotion extends BaseCheck implements PacketCheck {
+        private final RuntimeException thrown;
+
+        ThrowsAtMotion(BoarPlayer player, RuntimeException thrown) {
+            super(player);
+            this.thrown = thrown;
+        }
+
+        @Override
+        public void onPacketSend(BoarPacketContext context) {
+            if (context.packet() instanceof SetEntityMotionPacket) {
                 throw this.thrown;
             }
         }
