@@ -3960,6 +3960,60 @@ class BoarSessionTest extends BoarSessionBase {
         return input;
     }
 
+    // A frozen (NO_AI) player on a stone floor holds forward and the sprint key, and starts a sprint, which the server takes and sends back in its flags. The client keeps
+    // that sprint while frozen (SprintTriggerSystem::doIntentTick has no immobile check), so the server gets no stop. Then the server clears NO_AI and the player
+    // sprints east, which Boar neither flags nor corrects.
+    @Test
+    void keepsTheSprintOfAFrozenPlayerThatHoldsForward() throws Exception {
+        this.sprintsEastAfterAFreeze(true);
+    }
+
+    // As above, but the server sends no flags back after the sprint start, and its flags that clear NO_AI leave the sprint out. The server's flags stop the sprint for one tick,
+    // and the client turns it back on by itself.
+    @Test
+    void keepsTheSprintOfAFrozenPlayerWhenTheServerFlagsLeaveItOut() throws Exception {
+        this.sprintsEastAfterAFreeze(false);
+    }
+
+    // A frozen player starts a sprint and holds forward for 3 more inputs, and the server sends its flags with the sprint after the start or not. Then the server clears NO_AI,
+    // with its sprint or without, and the player sprints east for 20 inputs. Boar keeps the sprint, flags nothing and corrects nothing.
+    private void sprintsEastAfterAFreeze(boolean serverSprints) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.serverFlags(true, false);
+        awaitOnLoop(session, player::isImmobile);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<Boolean> stops = new ArrayList<>();
+        List<String> violations = this.violationsWhile(player, () -> {
+            PlayerAuthInputPacket start = heldSprint(eyes(feet), Vector3f.from(0, -0.0784F, 0), 6);
+            start.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            stops.add(this.toServer(start, toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            if (serverSprints) {
+                this.serverFlags(true, true);
+            }
+            for (int tick = 7; tick < 10; tick++) {
+                stops.add(this.toServer(heldSprint(eyes(feet), Vector3f.from(0, -0.0784F, 0), tick), toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            }
+            this.serverFlags(false, serverSprints && !stops.contains(true));
+
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 10; tick < 30; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.13F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldSprint(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
+            }
+            return null;
+        });
+        assertEquals(List.of(false, false, false, false), stops);
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
+        this.assertNothingFailed();
+    }
+
     // An input of a sprinting client that faces east and holds forward and the sprint key, at these eyes with this delta.
     private static PlayerAuthInputPacket heldSprint(Vector3f eyes, Vector3f delta, long tick) {
         PlayerAuthInputPacket input = authInput();
@@ -3991,6 +4045,17 @@ class BoarSessionTest extends BoarSessionBase {
             packet = this.server.await();
         } while (!(packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick()));
         return (PlayerAuthInputPacket) packet;
+    }
+
+    // The server sends the player's flags with NO_AI and the sprint set or not, and the client answers.
+    private void serverFlags(boolean immobile, boolean sprinting) throws Exception {
+        SetEntityDataPacket flags = new SetEntityDataPacket();
+        flags.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        flags.getMetadata().setFlag(EntityFlag.NO_AI, immobile);
+        flags.getMetadata().setFlag(EntityFlag.SPRINTING, sprinting);
+        this.server.send(flags);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
     }
 
     // The server opens a trade, whose two ingredients the client keeps in slots 4 and 5 of its UI container, and the client answers. Then the server sets slots 0 to 7 of the trade to stone, and the client answers.

@@ -1218,6 +1218,33 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A frozen player with full food starts a sprint with no forward key. The client starts a sprint only with at least 0.7071 forward (SprintTriggerSystem::doIntentTick),
+    // so the server does not get the start and Boar keeps the sprint off.
+    @Test
+    void refusesTheSprintStartOfAnImmobilePlayerWithoutForward() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.freeze(session, player);
+        PlayerAuthInputPacket start = standing(1);
+        start.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        assertFalse(this.forward(start).getInputData().contains(PlayerAuthInputData.START_SPRINTING));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
+        this.assertNothingFailed();
+    }
+
+    // A frozen player starts a sprint and then lets go of forward. The client stops that sprint (SprintTriggerSystem::doIntentTick), so Boar stops it and tells the server.
+    @Test
+    void stopsTheSprintOfAFrozenPlayerThatLetsGoOfForward() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.freeze(session, player);
+        this.forward(sprintingForward(1));
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
+        assertTrue(this.forward(standing(2)).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
+        this.assertNothingFailed();
+    }
+
     // The server sets the NO_AI flag, and the client answers.
     private void freeze(Session session, BoarPlayer player) throws Exception {
         SetEntityDataPacket immobile = new SetEntityDataPacket();
