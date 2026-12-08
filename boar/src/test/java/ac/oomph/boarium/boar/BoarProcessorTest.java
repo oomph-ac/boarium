@@ -4,6 +4,10 @@ import ac.boar.protocol.BoarPipeline;
 import ac.oomph.boarium.protocol.BedrockVersions;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockPacketDefinition;
+import org.cloudburstmc.protocol.bedrock.codec.v407.serializer.SetSpawnPositionSerializer_v407;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -15,6 +19,8 @@ import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
+import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -24,6 +30,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +75,39 @@ class BoarProcessorTest {
         for (BedrockVersions.Version version : BedrockVersions.SUPPORTED) {
             BedrockCodec codec = version.codec();
             assertTrue(new BoarProcessor(null, codec).serverDecode().contains(codec.getPacketDefinition(MobEquipmentPacket.class).getId()), version.names().toString());
+        }
+    }
+
+    // Every codec reads a SetSpawnPosition with SetSpawnPositionSerializer_v407. boarium decodes one of each type the library knows whole, and passes as its bytes one cut
+    // short anywhere and one of a type past the library's enum, which the library cannot decode.
+    @Test
+    void decodesOnlyAWholeSetSpawnPositionOfAKnownTypeInEveryCodec() {
+        for (BedrockVersions.Version version : BedrockVersions.SUPPORTED) {
+            BedrockCodec codec = version.codec();
+            BoarProcessor processor = new BoarProcessor(null, codec);
+            BedrockPacketDefinition<SetSpawnPositionPacket> definition = codec.getPacketDefinition(SetSpawnPositionPacket.class);
+            assertInstanceOf(SetSpawnPositionSerializer_v407.class, definition.getSerializer(), version.names().toString());
+            for (SetSpawnPositionPacket.Type type : SetSpawnPositionPacket.Type.values()) {
+                SetSpawnPositionPacket spawn = new SetSpawnPositionPacket();
+                spawn.setSpawnType(type);
+                spawn.setBlockPosition(Vector3i.from(-30_000_000, 320, 30_000_000));
+                spawn.setDimensionId(2);
+                spawn.setSpawnPosition(Vector3i.from(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE));
+                ByteBuf body = Unpooled.buffer();
+                codec.tryEncode(codec.createHelper(), body, spawn);
+                assertTrue(processor.serverDecode(definition.getId(), body.duplicate()), type + " in " + version.names());
+                for (int length = 0; length < body.readableBytes(); length++) {
+                    assertFalse(processor.serverDecode(definition.getId(), body.slice(0, length)), type + " cut to " + length + " bytes in " + version.names());
+                }
+            }
+            for (int type : new int[]{-1, SetSpawnPositionPacket.Type.values().length, 5, Integer.MAX_VALUE}) {
+                ByteBuf body = Unpooled.buffer();
+                VarInts.writeInt(body, type);
+                for (int field = 0; field < 7; field++) {
+                    VarInts.writeInt(body, 0);
+                }
+                assertFalse(processor.serverDecode(definition.getId(), body), "type " + type + " in " + version.names());
+            }
         }
     }
 

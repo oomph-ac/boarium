@@ -4,8 +4,10 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
+import ac.boar.anticheat.check.impl.prediction.Prediction;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
+import ac.boar.anticheat.compensated.world.base.CompensatedWorld.SpawnSource;
 import ac.boar.anticheat.data.PlayerItemInUse;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
@@ -167,6 +169,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
@@ -184,6 +187,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -2736,6 +2740,42 @@ class BoarSessionTest extends BoarSessionBase {
             assertTrue(System.nanoTime() < deadline, "the client got no level event 9999 within 10 seconds");
             Thread.sleep(20);
         }
+    }
+
+    // The server sends a SetSpawnPosition of a spawn type the protocol library does not know (5), one cut short in the last VarInt, and then a whole one. The first two reach
+    // the client as their bytes without Boar seeing them and the player stays, and Boar reads the whole one.
+    @Test
+    @EveryCheckedVersion
+    void passesASetSpawnPositionItCannotDecode() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<byte[]> spawns = this.takeFromTheClient(SetSpawnPositionPacket.class);
+        SetSpawnPositionPacket spawn = new SetSpawnPositionPacket();
+        spawn.setSpawnType(SetSpawnPositionPacket.Type.PLAYER_SPAWN);
+        spawn.setBlockPosition(Vector3i.from(1000, 64, -1000));
+        spawn.setDimensionId(0);
+        spawn.setSpawnPosition(Vector3i.from(1000, 64, -1000));
+        byte[] whole = this.withHeader(spawn);
+        // The type of a player spawn is the body's first byte.
+        byte[] body = this.encoded(spawn);
+        ByteBuf unknown = Unpooled.buffer();
+        VarInts.writeUnsignedInt(unknown, this.codec().getPacketDefinition(SetSpawnPositionPacket.class).getId());
+        VarInts.writeInt(unknown, 5);
+        unknown.writeBytes(body, 1, body.length - 1);
+        byte[] unknownType = ByteBufUtil.getBytes(unknown);
+        byte[] cutShort = Arrays.copyOf(whole, whole.length - 1);
+        long seen = RECORDER.sent.stream().filter(SetSpawnPositionPacket.class::equals).count();
+        this.sendUndecodedAndAwait(unknownType);
+        this.sendUndecodedAndAwait(cutShort);
+        assertEquals(seen, RECORDER.sent.stream().filter(SetSpawnPositionPacket.class::equals).count());
+        this.sendUndecodedAndAwait(whole);
+        assertEquals(seen + 1, RECORDER.sent.stream().filter(SetSpawnPositionPacket.class::equals).count());
+        assertEquals(3, spawns.size());
+        assertArrayEquals(unknownType, spawns.get(0));
+        assertArrayEquals(cutShort, spawns.get(1));
+        assertArrayEquals(whole, spawns.get(2));
+        assertFalse(onLoop(session, player::isClosed));
+        this.assertNothingFailed();
     }
 
     // Has the server start or stop the rain with this data, which the client acknowledges before it holds hotbar slot 0.
@@ -7192,6 +7232,277 @@ class BoarSessionTest extends BoarSessionBase {
         });
         assertNotNull(onLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ)));
         this.assertNothingFailed();
+    }
+
+    // With mitigations off, the player stands at the west edge of the only chunk the server sent, and an input claims a position 1000 blocks east, in a chunk the server
+    // never sent. That is more than a block past Boar's prediction, so Boar flags it.
+    @Test
+    void flagsAClaimIntoAnUnloadedChunkWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        assertEquals(1, this.violationsWhile(player, () -> {
+            this.standStill(session, edge.add(1000, 0, 0), 13, 1);
+            return null;
+        }).size());
+        this.assertNothingFailed();
+    }
+
+    // As above, but the input claims a position 0.6 blocks west, in the chunk west of the edge that the server never sent, and the next inputs stand still there. A step
+    // over the edge is within a block of Boar's prediction, so Boar does not flag it.
+    @Test
+    void passesAStepIntoAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.standStill(session, edge.sub(0.6F, 0, 0), 13, 5);
+            return null;
+        }));
+        this.assertNothingFailed();
+    }
+
+    // As above, but after the step over the edge the player moves a block west at each of 10 inputs. The client does not move the player in a column the server never sent,
+    // and finds the column by the floored x, so Boar flags each move from a claim there, also the first from 0.1 west of the edge: one flag, and 9 more in the flag's cooldown.
+    @Test
+    void flagsEachMoveAfterAStepIntoAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        this.standStill(session, edge.sub(0.6F, 0, 0), 13, 1);
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int move = 1; move <= 10; move++) {
+                this.standStill(session, edge.sub(0.6F + move, 0, 0), 13 + move, 1);
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        Prediction prediction = (Prediction) player.getCheckHolder().get(Prediction.class);
+        Field suppressed = Prediction.class.getDeclaredField("suppressedFails");
+        suppressed.setAccessible(true);
+        assertEquals(9, onLoop(session, () -> suppressed.getInt(prediction)));
+        this.assertNothingFailed();
+    }
+
+    // Boar forgets a column the server sent once it is more than 7 chunks past the view from the player, as the client has dropped it too, and keeps a column within
+    // that. With a radius of 9 Boar's view is 10 chunks, so it forgets a column 19 chunks away and keeps one 17 away.
+    @Test
+    void forgetsASentColumnFarFromThePlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        assertEquals(List.of(false, true), onLoop(session, () -> {
+            float x = player.position.x, z = player.position.z;
+            player.compensatedWorld.setViewDistance(9);
+            int chunkX = (int) Math.floor(x) >> 4, chunkZ = (int) Math.floor(z) >> 4;
+            player.compensatedWorld.markSent(player.compensatedWorld.getDimension(), chunkX + 19, chunkZ);
+            player.compensatedWorld.markSent(player.compensatedWorld.getDimension(), chunkX + 17, chunkZ);
+            player.compensatedWorld.yeetOutOfRangeChunks();
+            return List.of(player.compensatedWorld.wasSentAt(x + 19 * 16, z), player.compensatedWorld.wasSentAt(x + 17 * 16, z));
+        }));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, the server sends a stone floor in the chunk of the StartGame position, and the player stands on it at the chunk's west edge for 12 ticks.
+    // Returns the position of the eyes.
+    private Vector3f standAtTheWestEdgeOfTheChunk(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        Vector3i feet = Vector3i.from(chunkX << 4, 1, (chunkZ << 4) + 5);
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.awaitTheFloorAt(session, player, feet.sub(0, 1, 0));
+        Vector3f edge = eyes(feet);
+        this.standStill(session, edge, 1, 9);
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.standStill(session, edge, 10, 3);
+            return null;
+        }));
+        return edge;
+    }
+
+    // With mitigations off, the server sends no chunk, so the client does not move the player. Inputs that stand still do not flag, and an input that moves half a block does.
+    @Test
+    void flagsAMoveInAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3f start = this.startGame.getPlayerPosition();
+        List<String> still = this.violationsWhile(player, () -> {
+            this.inputs(session, start, 1, 15);
+            return null;
+        });
+        assertEquals(List.of(), still);
+        List<String> moved = this.violationsWhile(player, () -> {
+            this.inputs(session, start.add(0.5F, 0, 0), 16, 1);
+            return null;
+        });
+        assertEquals(1, moved.size(), moved.toString());
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, the player stands at the west edge of the only chunk the server sent and steps to 0.1 west of it, where the floored x is in the column the server
+    // never sent and the truncated x is not. Then it moves 30 blocks west in one input, and Boar flags it.
+    @Test
+    void flagsALongMoveFromTheEdgeOfAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        this.standStill(session, edge.sub(0.6F, 0, 0), 13, 1);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.standStill(session, edge.sub(30.6F, 0, 0), 14, 1);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // As above, but from 0.1 west of the edge the player flies along it, 2 blocks south and a block up at each of 15 inputs. Boar flags each: one flag, and 14 more in the
+    // flag's cooldown.
+    @Test
+    void flagsFlyingAlongTheEdgeOfAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        this.standStill(session, edge.sub(0.6F, 0, 0), 13, 1);
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int move = 1; move <= 15; move++) {
+                this.standStill(session, edge.add(-0.6F, move, 2 * move), 13 + move, 1);
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(14, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // As above, but from 0.1 west of the edge the player steps back a block east, into the chunk the server sent, and then flies there, a block up and 0.8 south at each of
+    // 10 inputs. Boar flags the step, as the client does not move the player west of the edge, and takes the claim, so it predicts the flight from there and flags each input
+    // of it in the flag's cooldown.
+    @Test
+    void flagsFlyingAfterAStepBackFromAChunkTheServerNeverSentWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        this.standStill(session, edge.sub(0.6F, 0, 0), 13, 1);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.standStill(session, edge.add(0.5F, 0, 0), 14, 1);
+            for (int move = 1; move <= 10; move++) {
+                this.standStill(session, edge.add(0.5F, move, 0.8F * move), 14 + move, 1);
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(10, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off and a radius of 15, with the spawn points 100 chunks away, the server sent the column west of the start chunk, and the player went 30 chunks
+    // east, where Boar and the client dropped both columns, and came back, and the server sent the start chunk again. The player steps 0.6 west of the edge into the column the client no longer has, which
+    // Boar does not flag, and then moves 2 blocks west at each of 5 inputs. Boar flags each move: one flag, and 4 more in the flag's cooldown.
+    @Test
+    void flagsEachMoveInAColumnDroppedFarAwayWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        onLoop(session, () -> {
+            player.compensatedWorld.setViewDistance(15);
+            player.compensatedWorld.markSent(player.compensatedWorld.getDimension(), chunkX - 1, chunkZ);
+            for (SpawnSource source : List.of(SpawnSource.START_GAME_POSITION, SpawnSource.START_GAME_WORLD_SPAWN)) {
+                player.compensatedWorld.markSpawn(source, player.compensatedWorld.getDimension(), (chunkX + 100) << 4, chunkZ << 4);
+            }
+            Vec3 here = player.position;
+            player.position = here.add(30 * 16, 0, 0);
+            player.compensatedWorld.yeetOutOfRangeChunks();
+            player.position = here;
+            return null;
+        });
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.awaitTheFloorAt(session, player, Vector3i.from(chunkX << 4, 0, (chunkZ << 4) + 5));
+        this.standStill(session, edge, 13, 2);
+        List<String> step = this.violationsWhile(player, () -> {
+            this.standStill(session, edge.sub(0.6F, 0, 0), 15, 2);
+            return null;
+        });
+        assertEquals(List.of(), step);
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int move = 1; move <= 5; move++) {
+                this.standStill(session, edge.sub(0.6F + 2 * move, 0, 0), 16 + move, 1);
+            }
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(4, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off and a radius of 15, the player went 30 chunks east, where Boar and the client dropped the start chunk, and came back, and the server did not send
+    // it again. The client still holds it, as it keeps the columns within 7 chunks of its spawn (Player::moveSpawnView), so the player moves there, a tenth of a block east at
+    // each of 5 inputs, and Boar flags nothing.
+    @Test
+    void passesMovesNearTheSpawnAfterGoingFarAwayWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        assertEquals(List.of(false, true), onLoop(session, () -> {
+            player.compensatedWorld.setViewDistance(15);
+            Vec3 here = player.position;
+            player.position = here.add(30 * 16, 0, 0);
+            player.compensatedWorld.yeetOutOfRangeChunks();
+            player.position = here;
+            return List.of(player.compensatedWorld.getChunk(chunkX, chunkZ) != null, player.compensatedWorld.wasSentAt(here.x, here.z));
+        }));
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int move = 1; move <= 5; move++) {
+                this.standStill(session, edge.add(0.1F * move, 0, 0), 12 + move, 1);
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(0, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // Waits up to 10 seconds, answering the latency, until Boar has the block below these feet.
+    private void awaitTheFloorAt(Session session, BoarPlayer player, Vector3i below) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!onLoop(session, () -> !player.compensatedWorld.getBlockState(below, 0).isAir())) {
+            assertTrue(System.nanoTime() < deadline, "no floor within 10 seconds");
+            this.answerLatency();
+            Thread.sleep(20);
+        }
+    }
+
+    // The fails of the Prediction check in the cooldown of its last flag.
+    private int suppressedFails(Session session, BoarPlayer player) throws Exception {
+        Prediction prediction = (Prediction) player.getCheckHolder().get(Prediction.class);
+        Field suppressed = Prediction.class.getDeclaredField("suppressedFails");
+        suppressed.setAccessible(true);
+        return onLoop(session, () -> suppressed.getInt(prediction));
+    }
+
+    // Inputs standing on a floor at this position of the eyes, from this tick on, with the gravity that the floor stops
+    private void standStill(Session session, Vector3f eyes, int firstTick, int count) throws Exception {
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        for (int tick = firstTick; tick < firstTick + count; tick++) {
+            this.answerLatency();
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(eyes);
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.setTick(tick);
+            this.client.session.get().sendPacket(input);
+            Thread.sleep(50);
+        }
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + count);
     }
 
     // The player holds stone. The server sent a stone floor 3 chunks east, and the client clicks the top of a block of it whose coordinates add up to 0. The click is out of reach,

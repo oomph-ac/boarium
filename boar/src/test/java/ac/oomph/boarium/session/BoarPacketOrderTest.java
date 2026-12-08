@@ -113,6 +113,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
@@ -3646,6 +3647,23 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
         assertFalse(toClient(session, player, new TextPacket()).cancelled());
         assertEquals(Fault.Action.NONE, this.expectFault("step checks on TextPacket to the client").action());
+        this.assertNothingFailed();
+    }
+
+    // Boar's spawn views only make it more lenient, so dropping a SetSpawnPosition for a check that throws would protect nothing.
+    @Test
+    void passesASetSpawnPositionWhenACheckThrowsAtIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        probeAt(session, player, false, SetSpawnPositionPacket.class::isInstance, () -> {
+        }, new IllegalStateException("thrown by the test"));
+        SetSpawnPositionPacket spawn = new SetSpawnPositionPacket();
+        spawn.setSpawnType(SetSpawnPositionPacket.Type.PLAYER_SPAWN);
+        spawn.setBlockPosition(Vector3i.from(1000, 64, -1000));
+        spawn.setSpawnPosition(Vector3i.from(1000, 64, -1000));
+
+        assertFalse(toClient(session, player, spawn).cancelled());
+        assertEquals(Fault.Action.NONE, this.expectFault("step checks on SetSpawnPositionPacket to the client").action());
         this.assertNothingFailed();
     }
 

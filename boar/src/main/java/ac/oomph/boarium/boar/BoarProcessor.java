@@ -16,6 +16,7 @@ import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 
@@ -36,12 +37,14 @@ final class BoarProcessor implements Processor {
     private final Set<Integer> clientDecode;
     private final Set<Integer> serverDecode;
     private final int levelEventId;
+    private final int setSpawnPositionId;
 
     BoarProcessor(BoariumPlayerManager players, BedrockCodec codec) {
         this.players = players;
         this.clientDecode = ids(codec, BoarPipeline.fromClientTypes());
         this.serverDecode = ids(codec, BoarPipeline.fromServerTypes());
         this.levelEventId = codec.getPacketDefinition(LevelEventPacket.class).getId();
+        this.setSpawnPositionId = codec.getPacketDefinition(SetSpawnPositionPacket.class).getId();
     }
 
     // Skips a type this codec does not have.
@@ -60,13 +63,34 @@ final class BoarProcessor implements Processor {
     }
 
     // Boar reads only the start and the stop of rain (events 3001 and 3003) of a level event, and the protocol library cannot decode an event it does not know.
+    // The library also takes a spawn type it does not know as an index past its enum, and a cut-short SetSpawnPosition as a read past its end; such a packet passes as
+    // its bytes, as it did before Boar read spawns, instead of disconnecting the player.
     @Override
     public boolean serverDecode(int id, ByteBuf body) {
+        if (id == this.setSpawnPositionId) {
+            return decodesAsASpawnPosition(body);
+        }
         if (id != this.levelEventId) {
             return true;
         }
         int event = VarInts.readInt(body);
         return event == 3001 || event == 3003;
+    }
+
+    // The fields of SetSpawnPositionSerializer_v407, which every supported codec uses: the type, the block position (3 VarInts), the dimension, and the player's position (3 VarInts).
+    static boolean decodesAsASpawnPosition(ByteBuf body) {
+        try {
+            int type = VarInts.readInt(body);
+            if (type < 0 || type >= SetSpawnPositionPacket.Type.values().length) {
+                return false;
+            }
+            for (int field = 0; field < 7; field++) {
+                VarInts.readInt(body);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     // Boar reads chunks only when they come whole.
