@@ -837,14 +837,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
             return null;
         });
         assertEquals(42, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
-        awaitOnLoop(session, () -> player.attributes.get("minecraft:movement").getValue() == 0.2F);
-        assertEquals(0.2F, onLoop(session, () -> player.attributes.get("minecraft:movement").getValue()));
+        awaitOnLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue() == 0.2F);
+        assertEquals(0.2F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
 
         this.server.send(speed(0.3F));
         this.server.send(new Flush());
         assertEquals(0, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
-        awaitOnLoop(session, () -> player.attributes.get("minecraft:movement").getValue() == 0.3F);
-        assertEquals(0.3F, onLoop(session, () -> player.attributes.get("minecraft:movement").getValue()));
+        awaitOnLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue() == 0.3F);
+        assertEquals(0.3F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
         this.assertNothingFailed();
     }
 
@@ -862,7 +862,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateAttributesPacket.class);
         this.answerTheBatchesSoFar();
-        assertEquals(List.of(0.3F, 5.0F), onLoop(session, () -> List.of(player.attributes.get("minecraft:movement").getValue(), player.hunger)));
+        assertEquals(List.of(0.3F, 5.0F), onLoop(session, () -> List.of(player.attributes.attributes.get("minecraft:movement").getValue(), player.hunger)));
         assertSame(ride, onLoop(session, () -> player.vehicleData));
         assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.position));
 

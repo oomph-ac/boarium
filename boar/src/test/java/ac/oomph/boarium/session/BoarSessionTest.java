@@ -880,12 +880,12 @@ class BoarSessionTest extends BoarSessionBase {
         Method syncMovementSpeed = TeleportUtil.class.getDeclaredMethod("syncMovementSpeed");
         syncMovementSpeed.setAccessible(true);
         onLoop(session, () -> {
-            AttributeInstance movement = player.attributes.remove(Attribute.MOVEMENT.getIdentifier());
+            AttributeInstance movement = player.attributes.attributes.remove(Attribute.MOVEMENT.getIdentifier());
             try {
                 player.setSprinting(true);
                 syncMovementSpeed.invoke(player.getTeleportUtil());
             } finally {
-                player.attributes.put(Attribute.MOVEMENT.getIdentifier(), movement);
+                player.attributes.attributes.put(Attribute.MOVEMENT.getIdentifier(), movement);
                 player.setSprinting(false);
             }
             return null;
