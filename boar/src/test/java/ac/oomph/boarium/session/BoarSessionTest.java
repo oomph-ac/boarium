@@ -10,6 +10,7 @@ import ac.boar.anticheat.data.PlayerItemInUse;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.data.enchantment.Enchantment;
+import ac.boar.anticheat.data.inventory.UnknownItem;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.data.vanilla.StatusEffect;
@@ -71,11 +72,15 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
+import org.cloudburstmc.protocol.bedrock.data.inventory.CreativeItemData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.EnchantData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.EnchantOptionData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerSlotType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.FullContainerName;
+import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.CraftingDataType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.PotionMixData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.RecipeUnlockingRequirement;
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.CraftingRecipeData;
@@ -87,13 +92,22 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.Smithing
 import org.cloudburstmc.protocol.bedrock.data.inventory.crafting.recipe.SmithingTrimRecipeData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.descriptor.DefaultDescriptor;
 import org.cloudburstmc.protocol.bedrock.data.inventory.descriptor.ItemDescriptorWithCount;
+import org.cloudburstmc.protocol.bedrock.data.inventory.descriptor.ItemTagDescriptor;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequestSlotData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.AutoCraftRecipeAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ConsumeAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftCreativeAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftGrindstoneAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftLoomAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftRecipeAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftRecipeOptionalAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CraftResultsDeprecatedAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.CreateAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.DestroyAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.DropAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.LabTableCombineAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.MineBlockAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
@@ -118,6 +132,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
@@ -131,6 +146,7 @@ import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerEnchantOptionsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
@@ -196,6 +212,23 @@ class BoarSessionTest extends BoarSessionBase {
     private static final SimpleItemDefinition SHIELD = new SimpleItemDefinition("minecraft:shield", 387, false);
     private static final SimpleItemDefinition BUCKET = new SimpleItemDefinition("minecraft:bucket", 392, false);
     private static final SimpleItemDefinition WATER_BUCKET = new SimpleItemDefinition("minecraft:water_bucket", 394, false);
+    // The items of the craft tests that the fake server does not have
+    private static final SimpleItemDefinition BANNER = new SimpleItemDefinition("minecraft:banner", 588, false);
+    private static final SimpleItemDefinition BOOK = new SimpleItemDefinition("minecraft:book", 425, false);
+    private static final SimpleItemDefinition ENCHANTED_BOOK = new SimpleItemDefinition("minecraft:enchanted_book", 522, false);
+    private static final SimpleItemDefinition WHITE_SHULKER_BOX = new SimpleItemDefinition("minecraft:white_shulker_box", 230, false);
+    private static final SimpleItemDefinition RED_SHULKER_BOX = new SimpleItemDefinition("minecraft:red_shulker_box", 231, false);
+    private static final SimpleItemDefinition TRIDENT = new SimpleItemDefinition("minecraft:trident", 1556, false);
+    private static final SimpleItemDefinition LAPIS = new SimpleItemDefinition("minecraft:lapis_lazuli", 2001, false);
+    private static final SimpleItemDefinition LEATHER_LEGGINGS = new SimpleItemDefinition("minecraft:leather_leggings", 2002, false);
+    private static final SimpleItemDefinition LADDER = new SimpleItemDefinition("minecraft:ladder", 2003, false);
+    // The IDs of the enchantments of the craft tests
+    private static final int DEPTH_STRIDER = 7;
+    private static final int POWER = 19;
+    private static final int BINDING = 27;
+    private static final int RIPTIDE = 30;
+    private static final int LOYALTY = 31;
+    private static final int SWIFT_SNEAK = 37;
     // The items of the item use tests. The bow is the fake server's.
     private static final SimpleItemDefinition BOW = new SimpleItemDefinition("minecraft:bow", 331, false);
     private static final SimpleItemDefinition GOLDEN_APPLE = new SimpleItemDefinition("minecraft:golden_apple", 258, false);
@@ -3243,7 +3276,9 @@ class BoarSessionTest extends BoarSessionBase {
                 continue;
             }
             switch (recipe) {
+                case ShapedRecipeData shaped when shaped.getType() == CraftingDataType.SHAPED_CHEMISTRY -> crafting.getShapedChemistryData().add(shaped);
                 case ShapedRecipeData shaped -> crafting.getShapedData().add(shaped);
+                case ShapelessRecipeData shapeless when shapeless.getType() == CraftingDataType.SHULKER_BOX -> crafting.getShapelessUserData().add(shapeless);
                 case ShapelessRecipeData shapeless -> crafting.getShapelessData().add(shapeless);
                 case MultiRecipeData multi -> crafting.getMultiData().add(multi);
                 case SmithingTransformRecipeData transform -> crafting.getSmithingTransformData().add(transform);
@@ -3310,6 +3345,1071 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:bucket", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getDefinition().getIdentifier()));
         assertTrue(onLoop(session, () -> player.compensatedInventory.playerUIContainer.get(28).isEmpty()));
         this.assertNothingFailed();
+    }
+
+    // The player has the recipe of a shield of 2 items in a row, an item of a tag and a stone, and a workbench open with a stone in slots 36 and 37 of the UI container, the middle row of the grid.
+    // With mitigations off, the client crafts the shield into inventory slot 2.
+    @Test
+    void craftsAShapedRecipeWithATagAnywhereInTheWorkbench() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        ShapedRecipeData shield = ShapedRecipeData.shaped("tagged_shield", 2, 1, List.of(new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:stone_crafting_materials"), 1),
+                new ItemDescriptorWithCount(new DefaultDescriptor(STONE, 0), 1)), List.of(ItemData.builder().definition(SHIELD).count(1).build()), new UUID(0, 7), "crafting_table", 0, 7, false, RecipeUnlockingRequirement.INVALID);
+        this.sendCraftingData(this.craftingData(true, List.of(shield)));
+        this.openWith(session, player, ContainerType.WORKBENCH, Map.of(36, this.stones(1, 5), 37, this.stones(1, 6)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(7, 1), new CraftResultsDeprecatedAction(shield.getResults().toArray(ItemData[]::new), 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 36)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 37)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals("minecraft:shield x1", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has the recipe of a shield of a stone and a bow in a row, and a workbench open with the stone and the bow in the second row of the grid, slots 35 and 36 of the UI container.
+    // With mitigations off, the client crafts the shield into inventory slot 2. Then the server puts the bow and the stone the other way round in the first row, slots 32 and 33,
+    // and the client crafts the mirrored shape into inventory slot 3.
+    @Test
+    void craftsAShiftedAndAMirroredShape() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        ShapedRecipeData shield = ShapedRecipeData.shaped("shield", 2, 1, List.of(ingredient(STONE), ingredient(BOW)), List.of(item(SHIELD, 1, 0)), new UUID(0, 7), "crafting_table", 0, 7, true,
+                RecipeUnlockingRequirement.INVALID);
+        this.sendCraftingData(this.craftingData(true, List.of(shield)));
+        this.openWith(session, player, ContainerType.WORKBENCH, Map.of(35, this.stones(1, 5), 36, item(BOW, 1, 6)));
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(7, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(SHIELD, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 35)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 36)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+
+        this.openWith(session, player, ContainerType.WORKBENCH, Map.of(32, item(BOW, 1, 7), 33, this.stones(1, 8)));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(7, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(SHIELD, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 32)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 33)), new PlaceAction(1, CREATED_OUTPUT, slotData(3, 0)))));
+        assertEquals(List.of("minecraft:shield x1", "minecraft:shield x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has the multi recipe with network ID 3 and its inventory open with a stone in the 2x2 grid.
+    // With mitigations off, the client crafts the bucket it computes of the stone into inventory slot 2, and claims it with riptide: no input is a bucket, so Boar models an item it does not know.
+    @Test
+    void craftsAMultiRecipeIntoAnItemBoarDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(MultiRecipeData.of(new UUID(0, 3), 3))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(3, 1), new CraftResultsDeprecatedAction(new ItemData[]{enchanted(item(BUCKET, 1, 0), RIPTIDE, 3)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertTrue(onLoop(session, () -> UnknownItem.is(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has the bucket recipe and its inventory open with 3 stone in the 2x2 grid.
+    // With mitigations off, the client crafts 3 buckets at once into inventory slot 1, as a shift click does.
+    @Test
+    void craftsSeveralTimesInOneRequest() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(3, 5)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(2, 3), new CraftResultsDeprecatedAction(bucketOfAStone(2).getResults().toArray(ItemData[]::new), 1),
+                new ConsumeAction(3, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(3, CREATED_OUTPUT, slotData(1, 0)))));
+        assertEquals("minecraft:bucket x3", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(1).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has the bucket recipe and its inventory open with 3 stone in the 2x2 grid. With mitigations off, the client first crafts 3 buckets and takes 2 and 2 of them.
+    // Then it crafts the 3 buckets again and takes them in 2 takes, one into inventory slot 1 and two into slot 2.
+    @Test
+    void takesTheCreatedOutputInSeveralTakes() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(3, 5)));
+
+        this.assertForged(session, player, request(-21, new CraftRecipeAction(2, 3), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1),
+                new ConsumeAction(3, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new TakeAction(2, CREATED_OUTPUT, slotData(1, 0)), new TakeAction(2, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(2, 3), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1),
+                new ConsumeAction(3, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new TakeAction(1, CREATED_OUTPUT, slotData(1, 0)), new TakeAction(2, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals(List.of("minecraft:bucket x1", "minecraft:bucket x2"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(1).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(2).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has a recipe that makes a bucket and a shield of a stone, and its inventory open with the stone in the 2x2 grid.
+    // With mitigations off, the client first puts the shield in the created output while the bucket is still there. Then it takes the bucket into inventory slot 1 and the shield into slot 2.
+    @Test
+    void createsEachOfSeveralResults() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        ShapelessRecipeData two = ShapelessRecipeData.shapeless("two", List.of(ingredient(STONE)), List.of(item(BUCKET, 1, 0), item(SHIELD, 1, 0)), new UUID(0, 4), "crafting_table", 0, 4,
+                RecipeUnlockingRequirement.INVALID);
+        this.sendCraftingData(this.craftingData(true, List.of(two)));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
+
+        ItemData[] results = {item(BUCKET, 1, 0), item(SHIELD, 1, 0)};
+        this.assertForged(session, player, request(-21, new CraftRecipeAction(4, 1), new CraftResultsDeprecatedAction(results, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)),
+                new CreateAction(0), new CreateAction(1), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(4, 1), new CraftResultsDeprecatedAction(results, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)),
+                new CreateAction(0), new PlaceAction(1, CREATED_OUTPUT, slotData(1, 0)), new CreateAction(1), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals(List.of("minecraft:bucket x1", "minecraft:shield x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(1).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(2).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has a recipe that makes a bucket and a shield of a stone, and its inventory open with the stone in the 2x2 grid.
+    // With mitigations off, the client puts the bucket in the created output and drops it, as the client does when the inventory is full, and then takes the shield into inventory slot 2.
+    @Test
+    void createsTheNextResultAfterADrop() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        ShapelessRecipeData two = ShapelessRecipeData.shapeless("two", List.of(ingredient(STONE)), List.of(item(BUCKET, 1, 0), item(SHIELD, 1, 0)), new UUID(0, 4), "crafting_table", 0, 4,
+                RecipeUnlockingRequirement.INVALID);
+        this.sendCraftingData(this.craftingData(true, List.of(two)));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(4, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0), item(SHIELD, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new CreateAction(0), new DropAction(1, CREATED_OUTPUT, false), new CreateAction(1),
+                new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals("minecraft:shield x1", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has the bucket recipe of the crafting table and a stonecutter recipe that makes 2 buckets of a stone. With mitigations off, the client first crafts the stonecutter recipe
+    // in its inventory's grid, then the crafting table's recipe in a stonecutter, and last the stonecutter recipe in the stonecutter, which takes the 2 buckets into inventory slot 2.
+    @Test
+    void craftsARecipeOnlyWhereItsTagBelongs() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2), ShapelessRecipeData.shapeless("buckets", List.of(ingredient(STONE)), List.of(item(BUCKET, 2, 0)), new UUID(0, 13),
+                "stonecutter", 0, 13, RecipeUnlockingRequirement.INVALID))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
+        this.assertForged(session, player, request(-21, new CraftRecipeAction(13, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 2, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(2, CREATED_OUTPUT, slotData(2, 0))));
+
+        this.openWith(session, player, ContainerType.STONECUTTER, Map.of(3, this.stones(2, 6)));
+        this.assertForged(session, player, request(-23, new CraftRecipeAction(2, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.STONECUTTER_INPUT, 3)), new TakeAction(1, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-25, new CraftRecipeAction(13, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.STONECUTTER_INPUT, 3)), new TakeAction(2, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals("minecraft:bucket x2", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has the multi recipe with network ID 3 and its inventory open with two tridents of riptide III in the 2x2 grid. With mitigations off, the client crafts a trident of
+    // riptide III into inventory slot 2, which keeps the riptide of the tridents. Then the server puts two leather boots in the grid, and the client crafts an elytra into inventory slot 3:
+    // no input is an elytra, so Boar models an item it does not know. Last, the client crafts the multi recipe from the recipe book, which the client never does.
+    @Test
+    void keepsTheEnchantmentsOfAnUnknownResultThatAnInputOfTheSameItemHas() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(MultiRecipeData.of(new UUID(0, 3), 3))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, enchanted(item(TRIDENT, 1, 5), RIPTIDE, 3), 29, enchanted(item(TRIDENT, 1, 6), RIPTIDE, 3)));
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(3, 1), new CraftResultsDeprecatedAction(new ItemData[]{enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 29)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        this.accept(session, player, -21, ContainerSlotType.HOTBAR_AND_INVENTORY, 2, 1, 20);
+
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, item(LEATHER_BOOTS, 1, 7), 29, item(LEATHER_BOOTS, 1, 8)));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(3, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(ELYTRA, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 29)), new PlaceAction(1, CREATED_OUTPUT, slotData(3, 0)))));
+        assertEquals(List.of("minecraft:trident x1 [30:3]", true), onLoop(session, () -> List.of(describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                UnknownItem.is(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+
+        List<String> violations = this.violationsWhile(player, () -> this.sendAsTheClientWrites(request(-25, new AutoCraftRecipeAction(3, 1, List.of(ingredient(STONE)), 1),
+                new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1), new CreateAction(0), new PlaceAction(1, CREATED_OUTPUT, slotData(4, 0))), 3));
+        assertTrue(violations.size() == 1 && violations.getFirst().startsWith("Inventory "), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player has the bucket recipe, 64 stone in inventory slot 5 and its inventory open. The client crafts a bucket from the recipe book, which takes the stone
+    // from the inventory, and places the bucket into inventory slot 1 after a CREATE, as CraftingContainerManagerController::autoCraftItem sends it.
+    // The server reads the request as the client wrote it, as boarium passes the bytes on.
+    @Test
+    void craftsFromTheRecipeBook() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(77))));
+        this.giveAndAcknowledge(session, player, 5, stones(64, 1));
+        this.openTheInventory(session, player);
+
+        List<ItemStackRequestPacket> read = new ArrayList<>();
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            read.add(this.sendAsTheClientWrites(request(-21, new AutoCraftRecipeAction(77, 1, List.of(ingredient(STONE)), 1), new ConsumeAction(1, slotData(5, 1)),
+                    new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1), new CreateAction(0), new PlaceAction(1, CREATED_OUTPUT, slotData(1, 0))), 77));
+            return null;
+        }));
+        AutoCraftRecipeAction auto = (AutoCraftRecipeAction) read.getFirst().getRequests().getFirst().getActions()[0];
+        assertEquals(List.of(77, 1, List.of(ingredient(STONE))), List.of(auto.getRecipeNetworkId(), auto.getTimesCrafted(), auto.getIngredients()));
+        assertEquals(List.of("minecraft:stone x63", "minecraft:bucket x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(5).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(1).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // Sends this request with one CRAFT_RECIPE_AUTO of one ingredient for the recipe of this network ID as the client writes it (ItemStackRequestActionCraftRecipeAuto::_write):
+    // a byte for the number of ingredients, where the protocol library's writer also writes the length of its list. Returns the request as the server reads it.
+    private ItemStackRequestPacket sendAsTheClientWrites(ItemStackRequestPacket request, int recipeNetId) throws Exception {
+        ByteBuf library = Unpooled.buffer();
+        this.codec().tryEncode(this.client.session.get().getPeer().getCodecHelper(), library, request);
+        byte[] bytes = ByteBufUtil.getBytes(library);
+        library.release();
+        // The recipe's network ID, one requested craft, one craft, one ingredient, and the library's length of one.
+        byte[] auto = {(byte) recipeNetId, 1, 1, 1, 1};
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i + auto.length <= bytes.length; i++) {
+            if (Arrays.equals(bytes, i, i + auto.length, auto, 0, auto.length)) {
+                at.add(i);
+            }
+        }
+        assertEquals(1, at.size(), "the CRAFT_RECIPE_AUTO in " + ByteBufUtil.hexDump(bytes));
+        int id = this.codec().getPacketDefinition(ItemStackRequestPacket.class).getId();
+        ByteBuf written = Unpooled.buffer();
+        VarInts.writeUnsignedInt(written, id);
+        written.writeBytes(bytes, 0, at.getFirst() + 4);
+        written.writeBytes(bytes, at.getFirst() + 5, bytes.length - at.getFirst() - 5);
+        this.client.session.get().getPeer().sendPacket(BedrockPacketWrapper.create(id, 0, 0, null, written));
+        this.client.session.get().sendPacket(hold(0));
+        ItemStackRequestPacket read = null;
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            if (packet instanceof ItemStackRequestPacket requests) {
+                read = requests;
+            }
+        }
+        return read;
+    }
+
+    // The player is in creative with a shield of creative network ID 7 and its inventory open. With mitigations off, the client takes the shield into inventory slot 2 and again into slot 3,
+    // as the client takes from a created output that it fills to the item's max stack size.
+    @Test
+    void takesACreativeItem() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        CreativeContentPacket creative = new CreativeContentPacket();
+        creative.getContents().add(new CreativeItemData(item(SHIELD, 1, 0), 7, 0));
+        this.server.send(creative);
+        SetPlayerGameTypePacket gameType = new SetPlayerGameTypePacket();
+        gameType.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(gameType);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+        awaitOnLoop(session, () -> player.gameType == GameType.CREATIVE && player.compensatedInventory.getCreativeData().containsKey(7));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(1, 5)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftCreativeAction(7, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(SHIELD, 1, 0)}, 1),
+                new TakeAction(1, CREATED_OUTPUT, slotData(2, 0)), new TakeAction(1, CREATED_OUTPUT, slotData(3, 0)))));
+        assertEquals(List.of("minecraft:shield x1", "minecraft:shield x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has a shulker box recipe that makes a red shulker box of a white one and a stone for dye, and a chemistry recipe that makes a bucket of a stone,
+    // and its inventory open with a named white shulker box and a stone in the 2x2 grid. With mitigations off, the client crafts the red shulker box, which keeps the white one's data,
+    // into inventory slot 2. Then the server puts a stone in the grid and the client crafts the chemistry recipe's bucket into inventory slot 3.
+    @Test
+    void craftsShulkerBoxAndChemistryRecipes() throws Exception {
+        this.server.items = itemsWith(WHITE_SHULKER_BOX, RED_SHULKER_BOX);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        ShapelessRecipeData dye = ShapelessRecipeData.shulkerBox("dye_box", List.of(ingredient(WHITE_SHULKER_BOX), ingredient(STONE)), List.of(item(RED_SHULKER_BOX, 1, 0)), new UUID(0, 5),
+                "crafting_table", 0, 5);
+        ShapedRecipeData chemistry = ShapedRecipeData.shapedChemistry("chemistry", 1, 1, List.of(ingredient(STONE)), List.of(item(BUCKET, 1, 0)), new UUID(0, 6), "crafting_table", 0, 6, true);
+        this.sendCraftingData(this.craftingData(true, List.of(dye, chemistry)));
+        NbtMap named = NbtMap.builder().putCompound("display", NbtMap.builder().putString("Name", "box").build()).build();
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, item(WHITE_SHULKER_BOX, 1, 5).toBuilder().tag(named).build(), 29, this.stones(1, 6)));
+
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeAction(5, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(RED_SHULKER_BOX, 1, 0).toBuilder().tag(named).build()}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 29)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals(named, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(2).getData().getTag()));
+
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(30, this.stones(1, 7)));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(6, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 30)), new PlaceAction(1, CREATED_OUTPUT, slotData(3, 0)))));
+        assertEquals(List.of("minecraft:red_shulker_box x1", "minecraft:bucket x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                describe(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has the bucket recipe and its inventory open with 4 stone in the 2x2 grid. With mitigations off, the client sends 4 forged crafts of one bucket each:
+    // one that claims 2 buckets, one that claims a shield, one that takes 2 buckets from the created output, and one that claims the bucket with depth strider.
+    @Test
+    void flagsACraftThatClaimsAnotherResult() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2))));
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(28, this.stones(4, 5)));
+
+        ItemData[] twoBuckets = {ItemData.builder().definition(BUCKET).count(2).build()};
+        ItemData[] shield = {ItemData.builder().definition(SHIELD).count(1).build()};
+        ItemData[] bucket = {ItemData.builder().definition(BUCKET).count(1).build()};
+        ItemData[] enchantedBucket = {enchanted(item(BUCKET, 1, 0), DEPTH_STRIDER, 3)};
+        int requestId = -21;
+        for (ItemStackRequestAction[] forged : List.of(
+                new ItemStackRequestAction[]{new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(twoBuckets, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(1, CREATED_OUTPUT, slotData(1, 0))},
+                new ItemStackRequestAction[]{new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(shield, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(1, CREATED_OUTPUT, slotData(2, 0))},
+                new ItemStackRequestAction[]{new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(bucket, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(2, CREATED_OUTPUT, slotData(3, 0))},
+                new ItemStackRequestAction[]{new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(enchantedBucket, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(1, CREATED_OUTPUT, slotData(4, 0))})) {
+            List<String> violations = this.violationsOf(player, request(requestId, forged));
+            requestId -= 2;
+            assertTrue(violations.size() == 1 && violations.getFirst().startsWith("Inventory "), violations.toString());
+        }
+        this.assertNothingFailed();
+    }
+
+    // The player has an enchanting table open with a bow in its input slot, slot 14 of the UI container, and 3 lapis in slot 15, and the server offers depth strider III.
+    // With mitigations off, the client first claims that the enchantment makes a shield, then that it also gives riptide III. Then it enchants the bow as the client does:
+    // the enchanted bow goes back to the input slot.
+    @Test
+    void enchantsTheItemInTheInputSlot() throws Exception {
+        this.server.items = itemsWith(LAPIS);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ENCHANTMENT, Map.of(14, item(BOW, 1, 5), 15, item(LAPIS, 3, 6)));
+        this.offerEnchantments(session, player, option(1, DEPTH_STRIDER, 3));
+
+        this.assertForged(session, player, enchant(-21, 1, enchanted(item(SHIELD, 1, 0), DEPTH_STRIDER, 3)));
+        this.assertForged(session, player, enchant(-23, 1, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3, RIPTIDE, 3)));
+        assertEquals(List.of(), this.violationsOf(player, enchant(-25, 1, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3))));
+        assertEquals(List.of("minecraft:bow x1 [7:3]", "minecraft:lapis_lazuli x2 []"), onLoop(session, () -> List.of(describeWithEnchantments(player.compensatedInventory.playerUIContainer.get(14).getData()),
+                describeWithEnchantments(player.compensatedInventory.playerUIContainer.get(15).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has an enchanting table open with a book in its input slot and 3 lapis, and the server offers depth strider III.
+    // With mitigations off, the client enchants the book into an enchanted book, which goes back to the input slot.
+    @Test
+    void enchantsABookIntoAnEnchantedBook() throws Exception {
+        this.server.items = itemsWith(BOOK, ENCHANTED_BOOK, LAPIS);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ENCHANTMENT, Map.of(14, item(BOOK, 1, 5), 15, item(LAPIS, 3, 6)));
+        this.offerEnchantments(session, player, option(1, DEPTH_STRIDER, 3));
+
+        assertEquals(List.of(), this.violationsOf(player, enchant(-21, 1, enchanted(item(ENCHANTED_BOOK, 1, 0), DEPTH_STRIDER, 3))));
+        assertEquals("minecraft:enchanted_book x1 [7:3]", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.playerUIContainer.get(14).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The server offers depth strider III as its first option, with network ID 1, and riptide III as its second, with network ID 2, and the player has a bow and one lapis
+    // in the enchanting table. With mitigations off, the client first takes the second option with one lapis, then the first. Then the server puts 2 lapis in the lapis slot,
+    // and the client takes the first option again, which the client dropped when it enchanted. Last, the server offers both options again with 2 stone in the lapis slot,
+    // and the client takes the first option with the stone.
+    @Test
+    void enchantsWithAnOptionThatIsLeftAndPaidFor() throws Exception {
+        this.server.items = itemsWith(LAPIS);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ENCHANTMENT, Map.of(14, item(BOW, 1, 5), 15, item(LAPIS, 1, 6)));
+        this.offerEnchantments(session, player, option(1, DEPTH_STRIDER, 3), option(2, RIPTIDE, 3));
+
+        this.assertForged(session, player, enchant(-21, 2, enchanted(item(BOW, 1, 0), RIPTIDE, 3)));
+        assertEquals(List.of(), this.violationsOf(player, enchant(-23, 1, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3))));
+        this.accept(session, player, -23, ContainerSlotType.ENCHANTING_INPUT, 14, 1, 20);
+        this.openWith(session, player, ContainerType.ENCHANTMENT, Map.of(15, item(LAPIS, 2, 7)));
+        this.assertForged(session, player, enchant(-25, 1, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3)));
+        this.openWith(session, player, ContainerType.ENCHANTMENT, Map.of(15, this.stones(2, 8)));
+        this.offerEnchantments(session, player, option(1, DEPTH_STRIDER, 3), option(2, RIPTIDE, 3));
+        this.assertForged(session, player, enchant(-27, 1, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3)));
+        assertEquals("minecraft:bow x1 [7:3]", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.playerUIContainer.get(14).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The server offers these options, and the client answers.
+    private void offerEnchantments(Session session, BoarPlayer player, EnchantOptionData... offered) throws Exception {
+        PlayerEnchantOptionsPacket options = new PlayerEnchantOptionsPacket();
+        options.getOptions().addAll(List.of(offered));
+        this.server.send(options);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(PlayerEnchantOptionsPacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.getEnchantOptions().size() == offered.length);
+    }
+
+    // An option of one enchantment of this level, with this network ID
+    private static EnchantOptionData option(int netId, int enchantment, int level) {
+        return new EnchantOptionData(1, 0, List.of(new EnchantData(enchantment, level)), List.of(), List.of(), "", netId);
+    }
+
+    // The request of the client's EnchantingContainerManagerController::enchantResult for the option of this network ID, which claims this result.
+    private static ItemStackRequestPacket enchant(int requestId, int netId, ItemData result) {
+        return request(requestId, new CraftRecipeAction(netId, 1), new CraftResultsDeprecatedAction(new ItemData[]{result}, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.ENCHANTING_INPUT, 14)),
+                new PlaceAction(1, CREATED_OUTPUT, containerSlot(ContainerSlotType.ENCHANTING_INPUT, 14)), new ConsumeAction(1, containerSlot(ContainerSlotType.ENCHANTING_MATERIAL, 15)));
+    }
+
+    // The player has a grindstone open with a bow of power II and curse of binding in its input slot, slot 16 of the UI container.
+    // With mitigations off, the client first claims that the grindstone makes a shield, then that the bow keeps power II. Then it takes the bow with only the curse into inventory slot 2.
+    @Test
+    void grindsTheItemInTheInputSlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.GRINDSTONE, Map.of(16, enchanted(item(BOW, 1, 5), POWER, 2, BINDING, 1)));
+
+        this.assertForged(session, player, grind(-21, enchanted(item(SHIELD, 1, 0), BINDING, 1)));
+        this.assertForged(session, player, grind(-23, enchanted(item(BOW, 1, 0), POWER, 2, BINDING, 1)));
+        assertEquals(List.of(), this.violationsOf(player, grind(-25, enchanted(item(BOW, 1, 0), BINDING, 1))));
+        assertEquals("minecraft:bow x1 [27:1]", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.playerUIContainer.get(16).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // The player has a grindstone open with an enchanted book in its additional slot only, slot 17 of the UI container.
+    // With mitigations off, the client first claims that the grindstone makes an enchanted book, then takes the plain book into inventory slot 2.
+    @Test
+    void grindsAnEnchantedBookIntoABook() throws Exception {
+        this.server.items = itemsWith(BOOK, ENCHANTED_BOOK);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.GRINDSTONE, Map.of(17, enchanted(item(ENCHANTED_BOOK, 1, 5), DEPTH_STRIDER, 3)));
+
+        ItemStackRequestSlotData additional = containerSlot(ContainerSlotType.GRINDSTONE_ADDITIONAL, 17);
+        this.assertForged(session, player, request(-21, new CraftGrindstoneAction(5, 1, 0), new CraftResultsDeprecatedAction(new ItemData[]{item(ENCHANTED_BOOK, 1, 0)}, 1),
+                new ConsumeAction(1, additional), new TakeAction(1, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftGrindstoneAction(5, 1, 0), new CraftResultsDeprecatedAction(new ItemData[]{item(BOOK, 1, 0)}, 1),
+                new ConsumeAction(1, additional), new TakeAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals("minecraft:book x1 []", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has a grindstone open with a trimmed bow of power II in its additional slot only, slot 17 of the UI container. With mitigations off, the client takes the bow without power
+    // into inventory slot 2, as the client looks for a trim only in the input slot. Then the server puts two enchanted books in the grindstone, and the client claims that they make
+    // an enchanted book without enchantments.
+    @Test
+    void grindsATrimmedItemInTheAdditionalSlotButNotTwoBooks() throws Exception {
+        this.server.items = itemsWith(BOOK, ENCHANTED_BOOK);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData powered = enchanted(item(BOW, 1, 5), POWER, 2);
+        NbtMap trim = NbtMap.builder().putString("Material", "iron").putString("Pattern", "coast").build();
+        this.openWith(session, player, ContainerType.GRINDSTONE, Map.of(17, powered.toBuilder().tag(powered.getTag().toBuilder().putCompound("Trim", trim).build()).build()));
+
+        ItemStackRequestSlotData input = containerSlot(ContainerSlotType.GRINDSTONE_INPUT, 16);
+        ItemStackRequestSlotData additional = containerSlot(ContainerSlotType.GRINDSTONE_ADDITIONAL, 17);
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftGrindstoneAction(5, 1, 0), new CraftResultsDeprecatedAction(new ItemData[]{item(BOW, 1, 0)}, 1),
+                new ConsumeAction(1, additional), new TakeAction(1, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals("minecraft:bow x1 []", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.accept(session, player, -21, ContainerSlotType.HOTBAR_AND_INVENTORY, 2, 1, 20);
+
+        this.openWith(session, player, ContainerType.GRINDSTONE, Map.of(16, enchanted(item(ENCHANTED_BOOK, 1, 6), DEPTH_STRIDER, 3), 17, enchanted(item(ENCHANTED_BOOK, 1, 7), DEPTH_STRIDER, 3)));
+        this.assertForged(session, player, request(-23, new CraftGrindstoneAction(6, 1, 0), new CraftResultsDeprecatedAction(new ItemData[]{item(ENCHANTED_BOOK, 1, 0)}, 1),
+                new ConsumeAction(1, input), new ConsumeAction(1, additional), new TakeAction(1, CREATED_OUTPUT, slotData(3, 0))));
+        this.assertNothingFailed();
+    }
+
+    // The request of the client's GrindstoneContainerManagerController for the bow of stack network ID 5, which claims this result, and the take of the result into inventory slot 2.
+    private static ItemStackRequestPacket grind(int requestId, ItemData result) {
+        return request(requestId, new CraftGrindstoneAction(5, 1, 0), new CraftResultsDeprecatedAction(new ItemData[]{result}, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.GRINDSTONE_INPUT, 16)),
+                new TakeAction(1, CREATED_OUTPUT, slotData(2, 0)));
+    }
+
+    // The player has a loom open with 2 banners in its input slot, slot 9 of the UI container, and a stone for dye in slot 10.
+    // With mitigations off, the client first claims that the loom makes 2 banners of one craft, then a banner with depth strider. Then it takes the one banner it makes into inventory slot 2.
+    @Test
+    void weavesAPatternOntoOneBanner() throws Exception {
+        this.server.items = itemsWith(BANNER);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.LOOM, Map.of(9, item(BANNER, 2, 5), 10, this.stones(1, 6)));
+
+        this.assertForged(session, player, weave(-21, item(BANNER, 2, 0)));
+        this.assertForged(session, player, weave(-23, enchanted(item(BANNER, 1, 0), DEPTH_STRIDER, 3)));
+        assertEquals(List.of(), this.violationsOf(player, weave(-25, item(BANNER, 1, 0))));
+        assertEquals(List.of("minecraft:banner x1", "minecraft:banner x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                describe(player.compensatedInventory.playerUIContainer.get(9).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The request of the client's LoomContainerManagerController for one craft, which claims this result and takes it into inventory slot 2.
+    private static ItemStackRequestPacket weave(int requestId, ItemData result) {
+        return request(requestId, new CraftLoomAction("bo", 1), new CraftResultsDeprecatedAction(new ItemData[]{result}, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.LOOM_INPUT, 9)),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.LOOM_DYE, 10)), new TakeAction(result.getCount(), CREATED_OUTPUT, slotData(2, 0)));
+    }
+
+    // The player has the recipe that smiths a bow with an elytra for template and a stone into a shield, and a smithing table open with those items in slots 51 to 53 of the UI container;
+    // the bow has depth strider III. With mitigations off, the client first claims that the recipe makes a bucket, then a shield that also has riptide III.
+    // Then it takes the shield, which keeps the bow's depth strider, into inventory slot 2.
+    @Test
+    void smithsATransformRecipe() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(SmithingTransformRecipeData.of("shield_of_a_bow", ingredient(ELYTRA), ingredient(BOW), ingredient(STONE), item(SHIELD, 1, 0), "smithing_table", 11))));
+        this.openWith(session, player, ContainerType.SMITHING_TABLE, Map.of(51, enchanted(item(BOW, 1, 5), DEPTH_STRIDER, 3), 52, this.stones(1, 6), 53, item(ELYTRA, 1, 7)));
+
+        this.assertForged(session, player, smith(-21, 11, enchanted(item(BUCKET, 1, 0), DEPTH_STRIDER, 3)));
+        this.assertForged(session, player, smith(-23, 11, enchanted(item(SHIELD, 1, 0), DEPTH_STRIDER, 3, RIPTIDE, 3)));
+        assertEquals(List.of(), this.violationsOf(player, smith(-25, 11, enchanted(item(SHIELD, 1, 0), DEPTH_STRIDER, 3))));
+        assertEquals("minecraft:shield x1 [7:3]", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has a trim recipe whose ingredients are tags, and a smithing table open with a bow, a stone and an elytra in slots 51 to 53 of the UI container.
+    // With mitigations off, the client first claims that the trim makes a shield, then a bow with depth strider. Then it takes the trimmed bow into inventory slot 2.
+    @Test
+    void smithsATrimRecipe() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(SmithingTrimRecipeData.of("trim", new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trimmable_armors"), 1),
+                new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_materials"), 1), new ItemDescriptorWithCount(new ItemTagDescriptor("minecraft:trim_templates"), 1), "smithing_table", 12))));
+        this.openWith(session, player, ContainerType.SMITHING_TABLE, Map.of(51, item(BOW, 1, 5), 52, this.stones(1, 6), 53, item(ELYTRA, 1, 7)));
+
+        this.assertForged(session, player, smith(-21, 12, item(SHIELD, 1, 0)));
+        this.assertForged(session, player, smith(-23, 12, enchanted(item(BOW, 1, 0), DEPTH_STRIDER, 3)));
+        assertEquals(List.of(), this.violationsOf(player, smith(-25, 12, item(BOW, 1, 0))));
+        assertEquals("minecraft:bow x1 []", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The request of the client's SmithingTableContainerManagerController::_createCraftItem for this recipe, which claims this result, and the take of the result into inventory slot 2.
+    private static ItemStackRequestPacket smith(int requestId, int netId, ItemData result) {
+        return request(requestId, new CraftRecipeAction(netId, 1), new CraftResultsDeprecatedAction(new ItemData[]{result}, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.SMITHING_TABLE_TEMPLATE, 53)),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.SMITHING_TABLE_INPUT, 51)), new ConsumeAction(1, containerSlot(ContainerSlotType.SMITHING_TABLE_MATERIAL, 52)), new TakeAction(1, CREATED_OUTPUT, slotData(2, 0)));
+    }
+
+    // The player has a stonecutter recipe that makes 2 buckets of a stone, and a stonecutter open with 3 stone in its input slot, slot 3 of the UI container.
+    // With mitigations off, the client first takes 3 buckets of one craft, then crafts twice and takes the 4 buckets into inventory slot 2. The client sends no results of its own.
+    @Test
+    void cutsAStoneTwice() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(ShapelessRecipeData.shapeless("buckets", List.of(ingredient(STONE)), List.of(item(BUCKET, 2, 0)), new UUID(0, 13), "stonecutter", 0, 13,
+                RecipeUnlockingRequirement.INVALID))));
+        this.openWith(session, player, ContainerType.STONECUTTER, Map.of(3, this.stones(3, 5)));
+
+        this.assertForged(session, player, request(-21, new CraftRecipeAction(13, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.STONECUTTER_INPUT, 3)), new TakeAction(3, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new CraftRecipeAction(13, 2), new ConsumeAction(2, containerSlot(ContainerSlotType.STONECUTTER_INPUT, 3)), new TakeAction(4, CREATED_OUTPUT, slotData(2, 0)))));
+        assertEquals(List.of("minecraft:bucket x4", "minecraft:stone x1"), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                describe(player.compensatedInventory.playerUIContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player trades with an offer of a bucket for 2 stone, with 2 stone in the trade's first slot, slot 4 of the UI container.
+    // With mitigations off, the client first claims that the trade makes 2 buckets, then a bucket with depth strider. Then it trades and takes the bucket into inventory slot 2.
+    @Test
+    void tradesForTheItemOfTheOffer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openTheTrade(session, player, offers(offer(9, 0, 10)), Map.of(4, this.stones(2, 5)));
+
+        this.assertForged(session, player, trade(-21, 9, 1, item(BUCKET, 2, 0)));
+        this.assertForged(session, player, trade(-23, 9, 1, enchanted(item(BUCKET, 1, 0), DEPTH_STRIDER, 3)));
+        assertEquals(List.of(), this.violationsOf(player, trade(-25, 9, 1, item(BUCKET, 1, 0))));
+        assertEquals("minecraft:bucket x1 []", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player trades with the offer of a bucket for 2 stone, with one that is used up, and with one used 9 of 10 times, with 4 stone in the trade's first slot.
+    // With mitigations off, the client first trades 10 times for the 4 stone, then trades with the used up offer, then twice with the offer used 9 times,
+    // then 3 times for the 4 stone. Then it trades twice and takes the 2 buckets into inventory slot 2.
+    @Test
+    void tradesSeveralTimesButNotWithAUsedUpOffer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openTheTrade(session, player, offers(offer(9, 0, 10), offer(10, 3, 3), offer(11, 9, 10)), Map.of(4, this.stones(4, 5)));
+
+        this.assertForged(session, player, trade(-21, 9, 10, 4, item(BUCKET, 10, 0)));
+        this.assertForged(session, player, trade(-23, 10, 1, 2, item(BUCKET, 1, 0)));
+        this.assertForged(session, player, trade(-25, 11, 2, 4, item(BUCKET, 2, 0)));
+        this.assertForged(session, player, trade(-27, 9, 3, 4, item(BUCKET, 3, 0)));
+        assertEquals(List.of(), this.violationsOf(player, trade(-29, 9, 2, item(BUCKET, 2, 0))));
+        assertEquals("minecraft:bucket x2", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player trades with offer 9, with 2 stone in the trade's first slot, and the server sends a new UpdateTrade with offer 11 only, which the client answers.
+    // With mitigations off, the client first trades with offer 9, then with offer 11, and takes the bucket into inventory slot 2.
+    @Test
+    void tradesWithTheOffersOfANewUpdateTrade() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openTheTrade(session, player, offers(offer(9, 0, 10)), Map.of(4, this.stones(2, 5)));
+        this.openTheTrade(session, player, offers(offer(11, 0, 10)), Map.of(4, this.stones(2, 6)));
+
+        this.assertForged(session, player, trade(-21, 9, 1, item(BUCKET, 1, 0)));
+        assertEquals(List.of(), this.violationsOf(player, trade(-23, 11, 1, item(BUCKET, 1, 0))));
+        assertEquals("minecraft:bucket x1", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // An offer with this network ID of a bucket for 2 stone, used this many times of these.
+    private static NbtMap offer(int netId, int uses, int maxUses) {
+        return NbtMap.builder().putCompound("buyA", NbtMap.builder().putString("Name", "minecraft:stone").putByte("Count", (byte) 2).putShort("Damage", (short) 0).build())
+                .putCompound("sell", NbtMap.builder().putString("Name", "minecraft:bucket").putByte("Count", (byte) 1).putShort("Damage", (short) 0).build())
+                .putInt("netId", netId).putInt("uses", uses).putInt("maxUses", maxUses).putInt("tier", 0).build();
+    }
+
+    private static NbtMap offers(NbtMap... offers) {
+        return NbtMap.builder().putList("Recipes", NbtType.COMPOUND, offers).build();
+    }
+
+    // The request of the client's Trade2ContainerManagerController::_createTradeItem for this many trades of this offer, which claims this result and takes it into inventory slot 2.
+    private static ItemStackRequestPacket trade(int requestId, int netId, int trades, ItemData result) {
+        return trade(requestId, netId, trades, 2 * trades, result);
+    }
+
+    // As above, with this many stone taken from the trade's first slot.
+    private static ItemStackRequestPacket trade(int requestId, int netId, int trades, int consumed, ItemData result) {
+        return request(requestId, new CraftRecipeAction(netId, trades), new CraftResultsDeprecatedAction(new ItemData[]{result}, 1),
+                new ConsumeAction(consumed, containerSlot(ContainerSlotType.TRADE2_INGREDIENT_1, 4)), new TakeAction(result.getCount(), CREATED_OUTPUT, slotData(2, 0)));
+    }
+
+    // The player has an anvil open with a bow in its input slot, slot 1 of the UI container, and a stone for material in slot 2.
+    // With mitigations off, the client first takes 2 bows from the created output with recipe network ID 1, which the client reads only for a map. Then it renames the bow and takes it
+    // into inventory slot 2. The client sends no results of its own.
+    @Test
+    void renamesTheItemInTheAnvil() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ANVIL, Map.of(1, item(BOW, 1, 5), 2, this.stones(1, 6)));
+
+        this.assertForged(session, player, anvil(-21, 1, 2, 2));
+        assertEquals(List.of(), this.violationsOf(player, anvil(-23, 0, 1, 2)));
+        assertEquals("minecraft:bow x1", onLoop(session, () -> describe(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has an anvil open with leather boots in its input slot and a book of depth strider III for material.
+    // With mitigations off, the client combines them and takes the boots, which Boar models with depth strider III, into inventory slot 2.
+    @Test
+    void combinesABookOntoTheItemInTheAnvil() throws Exception {
+        this.server.items = itemsWith(ENCHANTED_BOOK);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.ANVIL, Map.of(1, item(LEATHER_BOOTS, 1, 5), 2, enchanted(item(ENCHANTED_BOOK, 1, 6), DEPTH_STRIDER, 3)));
+
+        assertEquals(List.of(), this.violationsOf(player, anvil(-21, 0, 1, 2)));
+        assertEquals("minecraft:leather_boots x1 [7:3]", onLoop(session, () -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData())));
+        this.assertNothingFailed();
+    }
+
+    // The player has an anvil open five times, each with an item in its input slot and an enchanted item for material: a trident of loyalty III with a book of riptide III,
+    // leather leggings of swift sneak III with a book of swift sneak III, a trident of riptide III with a book of riptide III, a trident of loyalty III with leather leggings
+    // of swift sneak III, and leather boots with a bow of depth strider III. With mitigations off, the client combines each and takes the result into inventory slots 2 to 6:
+    // riptide does not go with loyalty, a level at its highest stays, and only the same item or a book gives its enchantments.
+    @Test
+    void combinesEnchantmentsAsTheClientDoes() throws Exception {
+        this.server.items = itemsWith(TRIDENT, ENCHANTED_BOOK, LEATHER_LEGGINGS);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<List<ItemData>> combines = List.of(List.of(enchanted(item(TRIDENT, 1, 5), LOYALTY, 3), enchanted(item(ENCHANTED_BOOK, 1, 6), RIPTIDE, 3)),
+                List.of(enchanted(item(LEATHER_LEGGINGS, 1, 7), SWIFT_SNEAK, 3), enchanted(item(ENCHANTED_BOOK, 1, 8), SWIFT_SNEAK, 3)),
+                List.of(enchanted(item(TRIDENT, 1, 9), RIPTIDE, 3), enchanted(item(ENCHANTED_BOOK, 1, 10), RIPTIDE, 3)),
+                List.of(enchanted(item(TRIDENT, 1, 11), LOYALTY, 3), enchanted(item(LEATHER_LEGGINGS, 1, 12), SWIFT_SNEAK, 3)),
+                List.of(item(LEATHER_BOOTS, 1, 13), enchanted(item(BOW, 1, 14), DEPTH_STRIDER, 3)));
+        for (int i = 0; i < combines.size(); i++) {
+            this.openWith(session, player, ContainerType.ANVIL, Map.of(1, combines.get(i).get(0), 2, combines.get(i).get(1)));
+            assertEquals(List.of(), this.violationsOf(player, anvil(-21 - 2 * i, 0, 1, 2 + i)));
+            this.accept(session, player, -21 - 2 * i, ContainerSlotType.HOTBAR_AND_INVENTORY, 2 + i, 1, 20 + i);
+        }
+        assertEquals(List.of("minecraft:trident x1 [31:3]", "minecraft:leather_leggings x1 [37:3]", "minecraft:trident x1 [30:3]", "minecraft:trident x1 [31:3]", "minecraft:leather_boots x1 []"),
+                onLoop(session, () -> IntStream.range(2, 7).mapToObj(slot -> describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(slot).getData())).toList()));
+        this.assertNothingFailed();
+    }
+
+    // The request of the client's AnvilContainerManagerController::_createCraftItem with this recipe network ID, which takes this many items into this inventory slot.
+    private static ItemStackRequestPacket anvil(int requestId, int netId, int taken, int into) {
+        return request(requestId, new CraftRecipeOptionalAction(netId, 0), new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_MATERIAL, 2)), new ConsumeAction(1, containerSlot(ContainerSlotType.ANVIL_INPUT, 1)),
+                new TakeAction(taken, CREATED_OUTPUT, slotData(into, 0)));
+    }
+
+    // The player has a cartography table open with a stone in its input slot, slot 12 of the UI container.
+    // With mitigations off, the client renames it and takes the result, which Boar does not know, into inventory slot 2, and the server accepts the request.
+    // Then the client moves the result to inventory slot 3, and Boar moves the item it does not know there.
+    @Test
+    void takesTheCartographyTablesResult() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.takeTheCartographyTablesResult(session, player, 2);
+
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new PlaceAction(1, slotData(2, 20), slotData(3, 0)))));
+        assertEquals(List.of(true, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(2).isEmpty(),
+                UnknownItem.is(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has a trident of riptide III in inventory slot 3, and takes the cartography table's result into inventory slot 2 as above.
+    // With mitigations off, the client swaps the result with the trident: Boar moves the trident to slot 2 and the item it does not know to slot 3.
+    @Test
+    void swapsTheTridentWithAnItemBoarDoesNotKnow() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 3, enchanted(item(TRIDENT, 1, 9), RIPTIDE, 3));
+        this.takeTheCartographyTablesResult(session, player, 2);
+
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new SwapAction(slotData(2, 20), slotData(3, 9)))));
+        assertEquals(List.of("minecraft:trident x1 [30:3]", true), onLoop(session, () -> List.of(describeWithEnchantments(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                UnknownItem.is(player.compensatedInventory.inventoryContainer.get(3).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // Opens a cartography table with a stone in its input slot, and the client takes the result into this inventory slot with stack network ID 20, which the server accepts.
+    private void takeTheCartographyTablesResult(Session session, BoarPlayer player, int slot) throws Exception {
+        this.openWith(session, player, ContainerType.CARTOGRAPHY, Map.of(12, this.stones(1, 5)));
+        assertEquals(List.of(), this.violationsOf(player, request(-21, new CraftRecipeOptionalAction(0, 0), new ConsumeAction(1, containerSlot(ContainerSlotType.CARTOGRAPHY_INPUT, 12)),
+                new TakeAction(1, CREATED_OUTPUT, slotData(slot, 0)))));
+        this.accept(session, player, -21, ContainerSlotType.HOTBAR_AND_INVENTORY, slot, 1, 20);
+    }
+
+    // The player has the bucket recipe and a stonecutter recipe that makes 2 buckets of a stone, and takes the cartography table's result into inventory slot 2.
+    // With mitigations off, the client moves the result into the 2x2 grid and crafts a bucket of it into inventory slot 4, and the server accepts both. Then it takes the result
+    // of a second cartography craft into slot 2, moves it into a stonecutter and cuts it into 2 buckets into slot 5, which the server accepts: the input chooses the recipe,
+    // so Boar models an item it does not know.
+    @Test
+    void craftsFromAnItemBoarDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(bucketOfAStone(2), ShapelessRecipeData.shapeless("buckets", List.of(ingredient(STONE)), List.of(item(BUCKET, 2, 0)), new UUID(0, 13),
+                "stonecutter", 0, 13, RecipeUnlockingRequirement.INVALID))));
+        this.takeTheCartographyTablesResult(session, player, 2);
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of());
+        this.placeTheItemBoarDoesNotKnow(session, player, -23, 2, ContainerSlotType.CRAFTING_INPUT, 28);
+        assertEquals(List.of(), this.violationsOf(player, request(-25, new CraftRecipeAction(2, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(BUCKET, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new PlaceAction(1, CREATED_OUTPUT, slotData(4, 0)))));
+        this.accept(session, player, -25, ContainerSlotType.HOTBAR_AND_INVENTORY, 4, 1, 21);
+
+        this.takeTheCartographyTablesResult(session, player, 2);
+        this.openWith(session, player, ContainerType.STONECUTTER, Map.of());
+        this.placeTheItemBoarDoesNotKnow(session, player, -27, 2, ContainerSlotType.STONECUTTER_INPUT, 3);
+        assertEquals(List.of(), this.violationsOf(player, request(-29, new CraftRecipeAction(13, 1), new ConsumeAction(1, containerSlot(ContainerSlotType.STONECUTTER_INPUT, 3)),
+                new TakeAction(2, CREATED_OUTPUT, slotData(5, 0)))));
+        this.accept(session, player, -29, ContainerSlotType.HOTBAR_AND_INVENTORY, 5, 2, 22);
+        assertEquals(List.of("minecraft:bucket x1", true), onLoop(session, () -> List.of(describe(player.compensatedInventory.inventoryContainer.get(4).getData()),
+                UnknownItem.is(player.compensatedInventory.inventoryContainer.get(5).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The player has the transform recipe that smiths a bow with an elytra for template and a stone into a shield, and the shulker box recipe that makes a red shulker box
+    // of a white one and a stone. It takes the cartography table's result into inventory slot 2 and moves it into the addition slot of a smithing table with the bow and the elytra.
+    // With mitigations off, the client smiths the shield into slot 2. Then it takes a second cartography result into slot 3, moves it into the 2x2 grid with a stone, and crafts
+    // the red shulker box into slot 4. An input of each chooses or fills the result, so Boar models an item it does not know.
+    @Test
+    void craftsAnItemBoarDoesNotKnowWhenAnInputItDoesNotKnowShapesTheResult() throws Exception {
+        this.server.items = itemsWith(WHITE_SHULKER_BOX, RED_SHULKER_BOX);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        this.sendCraftingData(this.craftingData(true, List.of(SmithingTransformRecipeData.of("shield_of_a_bow", ingredient(ELYTRA), ingredient(BOW), ingredient(STONE), item(SHIELD, 1, 0), "smithing_table", 11),
+                ShapelessRecipeData.shulkerBox("dye_box", List.of(ingredient(WHITE_SHULKER_BOX), ingredient(STONE)), List.of(item(RED_SHULKER_BOX, 1, 0)), new UUID(0, 5), "crafting_table", 0, 5))));
+        this.takeTheCartographyTablesResult(session, player, 2);
+        this.openWith(session, player, ContainerType.SMITHING_TABLE, Map.of(51, item(BOW, 1, 5), 53, item(ELYTRA, 1, 7)));
+        this.placeTheItemBoarDoesNotKnow(session, player, -23, 2, ContainerSlotType.SMITHING_TABLE_MATERIAL, 52);
+        assertEquals(List.of(), this.violationsOf(player, smith(-25, 11, item(SHIELD, 1, 0))));
+        this.accept(session, player, -25, ContainerSlotType.HOTBAR_AND_INVENTORY, 2, 1, 21);
+
+        this.takeTheCartographyTablesResult(session, player, 3);
+        this.openWith(session, player, ContainerType.INVENTORY, Map.of(29, this.stones(1, 8)));
+        this.placeTheItemBoarDoesNotKnow(session, player, -27, 3, ContainerSlotType.CRAFTING_INPUT, 28);
+        assertEquals(List.of(), this.violationsOf(player, request(-29, new CraftRecipeAction(5, 1), new CraftResultsDeprecatedAction(new ItemData[]{item(RED_SHULKER_BOX, 1, 0)}, 1),
+                new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 28)), new ConsumeAction(1, containerSlot(ContainerSlotType.CRAFTING_INPUT, 29)), new PlaceAction(1, CREATED_OUTPUT, slotData(4, 0)))));
+        assertEquals(List.of(true, true), onLoop(session, () -> List.of(UnknownItem.is(player.compensatedInventory.inventoryContainer.get(2).getData()),
+                UnknownItem.is(player.compensatedInventory.inventoryContainer.get(4).getData()))));
+        this.assertNothingFailed();
+    }
+
+    // The client places the item Boar does not know, with stack network ID 20, from this inventory slot into this slot, and the server accepts it and names both slots.
+    private void placeTheItemBoarDoesNotKnow(Session session, BoarPlayer player, int requestId, int from, ContainerSlotType container, int slot) throws Exception {
+        assertEquals(List.of(), this.violationsOf(player, request(requestId, new PlaceAction(1, slotData(from, 20), containerSlot(container, slot)))));
+        ItemStackResponsePacket placed = new ItemStackResponsePacket();
+        placed.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, requestId, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(new ItemStackResponseSlot(from, from, 0, 0, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null)),
+                new ItemStackResponseContainer(container, List.of(new ItemStackResponseSlot(slot, slot, 1, 20, "", 0, "")), new FullContainerName(container, null)))));
+        this.server.send(placed);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+    }
+
+    // The player has a trident in inventory slot 3 and takes the cartography table's result into slot 2. Boar sends the client its copy of slot 2, which it does not know,
+    // and then its copy of slot 3: the client gets only the trident.
+    @Test
+    void sendsTheClientNoItemBoarDoesNotKnow() throws Exception {
+        this.server.items = itemsWith(TRIDENT);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 3, item(TRIDENT, 1, 9));
+        this.takeTheCartographyTablesResult(session, player, 2);
+        this.client.received.clear();
+
+        onLoop(session, () -> {
+            player.getInventoryAccessor().updateSlot(2);
+            player.getInventoryAccessor().updateSlot(3);
+            return null;
+        });
+        InventorySlotPacket slot = this.client.await(InventorySlotPacket.class);
+        assertEquals(List.of(3, "minecraft:trident"), List.of(slot.getSlot(), slot.getItem().getDefinition().getIdentifier()));
+        this.assertNothingFailed();
+    }
+
+    // The player stands on a stone floor with a hole east of its feet and holds the cartography table's result in hotbar slot 0. With mitigations off, the client places a ladder
+    // from that slot into the hole, on the side of the floor block under its feet: a ladder does not move a player as stone does, so Boar places nothing.
+    @Test
+    void placesNoLadderThatAnItemBoarDoesNotKnowClaims() throws Exception {
+        this.server.items = itemsWith(LADDER);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standByAHoleHoldingAnItemBoarDoesNotKnow(session, player);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int tick = 1; tick <= 5; tick++) {
+                this.answerLatency();
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(eyes(feet));
+                input.setDelta(Vector3f.from(0, -0.0784F, 0));
+                input.setTick(tick);
+                this.client.session.get().sendPacket(input);
+                Thread.sleep(50);
+            }
+            InventoryTransactionPacket place = place(feet.sub(0, 1, 0), eyes(feet), item(LADDER, 1, 20));
+            place.setBlockFace(5);
+            place.setClickPosition(Vector3f.from(1, 0.5F, 0.5F));
+            this.client.session.get().sendPacket(place);
+            awaitOnLoop(session, () -> RECORDER.received.contains(InventoryTransactionPacket.class));
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(feet.add(1, -1, 0), 0).isAir()));
+        this.assertNothingFailed();
+    }
+
+    // Stands the player on a stone floor with a hole east of its feet, holding in hotbar slot 0 the cartography table's result, and gives its feet.
+    private Vector3i standByAHoleHoldingAnItemBoarDoesNotKnow(Session session, BoarPlayer player) throws Exception {
+        this.readItemsOnTheClient();
+        this.takeTheCartographyTablesResult(session, player, 0);
+        ContainerClosePacket close = new ContainerClosePacket();
+        close.setId((byte) 1);
+        close.setType(ContainerType.CARTOGRAPHY);
+        this.client.session.get().sendPacket(close);
+
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        Vector3i feet = Vector3i.from((chunkX << 4) + 3, 1, (chunkZ << 4) + 5);
+        Vector3i hole = feet.add(1, -1, 0);
+        int[] blocks = new int[4096];
+        Arrays.fill(blocks, this.airRuntimeId);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                blocks[x << 8 | z << 4] = this.stoneRuntimeId;
+            }
+        }
+        blocks[(hole.getX() & 15) << 8 | (hole.getZ() & 15) << 4] = this.airRuntimeId;
+        this.sendChunk(chunkX, chunkZ, subChunk(0, blocks));
+        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir());
+        this.client.session.get().sendPacket(hold(0));
+        awaitOnLoop(session, () -> player.getInventoryAccessor().heldItemSlot() == 0);
+        return feet;
+    }
+
+    // The player stands on a stone floor with a hole east of its feet and takes the cartography table's result into hotbar slot 0, which it holds. The client places a stone
+    // from that slot into the hole and walks east over it before the server sends the block: Boar places the stone the client names.
+    @Test
+    void bridgesFromAnItemBoarDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standByAHoleHoldingAnItemBoarDoesNotKnow(session, player);
+        Vector3i hole = feet.add(1, -1, 0);
+
+        List<String> violations = this.violationsWhile(player, () -> {
+            int tick = 1;
+            for (; tick <= 5; tick++) {
+                this.answerLatency();
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(eyes(feet));
+                input.setDelta(Vector3f.from(0, -0.0784F, 0));
+                input.setTick(tick);
+                this.client.session.get().sendPacket(input);
+                Thread.sleep(50);
+            }
+
+            // A click on the east face of the floor under the player's feet fills the hole.
+            InventoryTransactionPacket place = place(feet.sub(0, 1, 0), eyes(feet), stones(1, 20));
+            place.setBlockFace(5);
+            place.setClickPosition(Vector3f.from(1, 0.5F, 0.5F));
+            this.client.session.get().sendPacket(place);
+            awaitOnLoop(session, () -> RECORDER.received.contains(InventoryTransactionPacket.class));
+            assertEquals(this.stoneRuntimeId, onLoop(session, () -> player.mappingInfo.fromIntermediary().applyAsInt(player.compensatedWorld.getBlockState(hole, 0).intermediaryId())));
+
+            // Walks east for 15 ticks, then stops with its whole width over the placed block.
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+            int last = tick + 15 + 20;
+            for (int walked = 0; tick < last; tick++, walked++) {
+                boolean walking = walked < 15;
+                if (walking) {
+                    velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.3F * 0.98F), 0.1F, -90));
+                }
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.answerLatency();
+                PlayerAuthInputPacket input = authInput();
+                input.setRotation(Vector3f.from(0, -90, -90));
+                input.setPosition(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F));
+                if (walking) {
+                    input.getInputData().add(PlayerAuthInputData.UP);
+                    input.setMotion(Vector2f.from(0, 0.3F));
+                    input.setRawMoveVector(Vector2f.from(0, 0.3F));
+                    input.setAnalogMoveVector(Vector2f.from(0, 0.3F));
+                }
+                input.setDelta(Vector3f.from(velocity.x, -0.0784F, 0));
+                input.setTick(tick);
+                this.client.session.get().sendPacket(input);
+                Thread.sleep(50);
+            }
+            awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 35);
+            assertTrue(x - 0.3F > hole.getX() && x + 0.3F < hole.getX() + 1, "x " + x);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(onLoop(session, () -> player.onGround));
+        this.assertNothingFailed();
+    }
+
+    // The server accepts this request, and names only this slot of this container, which holds this many items of this stack network ID. The client answers.
+    private void accept(Session session, BoarPlayer player, int requestId, ContainerSlotType container, int slot, int count, int netId) throws Exception {
+        ItemStackResponsePacket accepted = new ItemStackResponsePacket();
+        accepted.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, requestId, List.of(new ItemStackResponseContainer(container,
+                List.of(new ItemStackResponseSlot(slot, slot, count, netId, "", 0, "")), new FullContainerName(container, null)))));
+        this.server.send(accepted);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+    }
+
+    // The player has a lab table open with 2 stone in its first input slot.
+    // With mitigations off, the client first takes a stone from the created output after it combines, then combines as the client does: it destroys the inputs and gets nothing.
+    @Test
+    void combinesInTheLabTable() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.openWith(session, player, ContainerType.LAB_TABLE, 1, Map.of(0, this.stones(2, 5)));
+
+        ItemStackRequestAction destroy = new DestroyAction(2, containerSlot(ContainerSlotType.LAB_TABLE_INPUT, 0));
+        this.assertForged(session, player, request(-21, new LabTableCombineAction(), destroy, new TakeAction(1, CREATED_OUTPUT, slotData(2, 0))));
+        assertEquals(List.of(), this.violationsOf(player, request(-23, new LabTableCombineAction(), destroy)));
+        assertTrue(onLoop(session, () -> player.compensatedInventory.openContainer.get(0).isEmpty()));
+        this.assertNothingFailed();
+    }
+
+    // Boar flags this forged request, and the server rejects it, which the client answers.
+    private void assertForged(Session session, BoarPlayer player, ItemStackRequestPacket request) throws Exception {
+        List<String> violations = this.violationsOf(player, request);
+        assertTrue(violations.size() == 1 && violations.getFirst().startsWith("Inventory "), violations.toString());
+        ItemStackResponsePacket rejected = new ItemStackResponsePacket();
+        rejected.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.ERROR, request.getRequests().getFirst().getRequestId(), List.of()));
+        this.server.send(rejected);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+    }
+
+    // An item with this stack network ID
+    private static ItemData item(ItemDefinition definition, int count, int netId) {
+        return ItemData.builder().definition(definition).count(count).usingNetId(netId != 0).netId(netId).build();
+    }
+
+    // This item with these enchantments, given as pairs of ID and level
+    private static ItemData enchanted(ItemData item, int... enchantments) {
+        List<NbtMap> list = new ArrayList<>();
+        for (int i = 0; i < enchantments.length; i += 2) {
+            list.add(NbtMap.builder().putShort("id", (short) enchantments[i]).putShort("lvl", (short) enchantments[i + 1]).build());
+        }
+        return item.toBuilder().tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, list).build()).build();
+    }
+
+    // The item, its count and its enchantments as ID:level, sorted
+    private static String describeWithEnchantments(ItemData item) {
+        List<NbtMap> enchantments = item.getTag() == null ? List.of() : item.getTag().getList("ench", NbtType.COMPOUND, List.of());
+        return describe(item) + " " + enchantments.stream().map(enchantment -> enchantment.getShort("id") + ":" + enchantment.getShort("lvl")).sorted().toList();
+    }
+
+    private static ItemDescriptorWithCount ingredient(ItemDefinition definition) {
+        return new ItemDescriptorWithCount(new DefaultDescriptor(definition, 0), 1);
+    }
+
+    // The created output as the client names it in a request
+    private static final ItemStackRequestSlotData CREATED_OUTPUT = new ItemStackRequestSlotData(ContainerSlotType.CREATED_OUTPUT, 50, 0, new FullContainerName(ContainerSlotType.CREATED_OUTPUT, null));
+
+    // Opens this screen, or the player's inventory, puts these items in these slots of the UI container and turns the player's mitigations off, and the client answers.
+    private void openWith(Session session, BoarPlayer player, ContainerType screen, Map<Integer, ItemData> uiItems) throws Exception {
+        this.openWith(session, player, screen, ContainerId.UI, uiItems);
+    }
+
+    // Opens this screen, or the player's inventory, with ID 1, puts these items in these slots of the container with this ID and turns the player's mitigations off, and the client answers.
+    private void openWith(Session session, BoarPlayer player, ContainerType screen, int containerId, Map<Integer, ItemData> items) throws Exception {
+        this.readItemsOnTheClient();
+        if (screen == ContainerType.INVENTORY) {
+            this.openTheInventory(session, player);
+        } else {
+            ContainerOpenPacket open = new ContainerOpenPacket();
+            open.setId((byte) 1);
+            open.setType(screen);
+            open.setBlockPosition(this.startGame.getPlayerPosition().toInt());
+            open.setUniqueEntityId(-1);
+            this.server.send(open);
+        }
+        this.putIn(session, player, screen, containerId, items);
+    }
+
+    // Opens a trade with these offers, puts these items in these slots of the UI container and turns the player's mitigations off, and the client answers.
+    private void openTheTrade(Session session, BoarPlayer player, NbtMap offers, Map<Integer, ItemData> uiItems) throws Exception {
+        this.readItemsOnTheClient();
+        UpdateTradePacket trade = new UpdateTradePacket();
+        trade.setContainerId(1);
+        trade.setContainerType(ContainerType.TRADE);
+        trade.setPlayerUniqueEntityId(this.startGame.getUniqueEntityId());
+        trade.setDisplayName("");
+        trade.setNewTradingUi(true);
+        trade.setOffers(offers);
+        this.server.send(trade);
+        this.putIn(session, player, ContainerType.TRADE, ContainerId.UI, uiItems);
+    }
+
+    private void putIn(Session session, BoarPlayer player, ContainerType screen, int containerId, Map<Integer, ItemData> items) throws Exception {
+        for (Map.Entry<Integer, ItemData> item : items.entrySet()) {
+            this.server.send(slot(containerId, item.getKey(), item.getValue(), ItemData.AIR));
+        }
+        this.server.send(new Flush());
+        if (!items.isEmpty()) {
+            this.answerLatencyAfter(InventorySlotPacket.class);
+        } else if (screen != ContainerType.INVENTORY) {
+            this.answerLatencyAfter(ContainerOpenPacket.class);
+        }
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && player.compensatedInventory.openContainer.getType() == screen
+                && items.keySet().stream().noneMatch(slot -> (containerId == ContainerId.UI ? player.compensatedInventory.playerUIContainer : player.compensatedInventory.openContainer).get(slot).isEmpty()));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+    }
+
+    // The violations Boar flags for this request, which the client sends before its MobEquipment of the tick.
+    private List<String> violationsOf(BoarPlayer player, ItemStackRequestPacket request) throws Exception {
+        return this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request);
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+    }
+
+    private static String describe(ItemData item) {
+        return item.getDefinition().getIdentifier() + " x" + item.getCount();
     }
 
     // The player has its inventory open, and the server puts 5 stone on its cursor, slot 0 of the UI container, and a stone in slot 51, the smithing table's input, and the client answers.

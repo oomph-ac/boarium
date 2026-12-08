@@ -1,5 +1,6 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.data.inventory.UnknownItem;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.oomph.boarium.session.Session;
@@ -68,6 +69,10 @@ final class InventoryTracker implements InventoryAccessor {
         if (serverItem != null && serverItem.getNetId() == boarItem.getNetId() && serverItem.equals(boarItem, false, true, true)) {
             this.serverItems[slot] = null;
             serverItem = null;
+        }
+        // The client has the server's item, which Boar does not know.
+        if (serverItem == null && UnknownItem.is(boarItem)) {
+            return;
         }
         InventorySlotPacket packet = new InventorySlotPacket();
         packet.setContainerId(ContainerId.INVENTORY);
