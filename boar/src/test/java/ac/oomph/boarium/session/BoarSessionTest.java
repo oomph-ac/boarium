@@ -1,5 +1,6 @@
 package ac.oomph.boarium.session;
 
+import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
@@ -1861,7 +1862,7 @@ class BoarSessionTest extends BoarSessionBase {
             // The player crossed several fences, and Boar predicted every step there.
             assertTrue(x > fence.getX() + 3, "x " + x);
             assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-            assertTrue(onLoop(session, () -> player.onGround));
+            assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
             assertEquals(List.of(), violations.stream().map(violation -> violation.check().getClass().getSimpleName() + " " + violation.verbose()).toList());
         } finally {
             Boar.getInstance().getViolationRegistry().unregister(listener);
@@ -1908,7 +1909,7 @@ class BoarSessionTest extends BoarSessionBase {
         });
         assertTrue(highest[0] > 1.2F, "jumped " + highest[0]);
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         this.assertNothingFailed();
     }
@@ -5572,7 +5573,7 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertEquals(List.of(), violations);
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         this.assertNothingFailed();
     }
 
@@ -7078,7 +7079,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:stone", floorState.block().toString());
         assertEquals(stone, floorState.definition(player).getRuntimeId());
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         this.assertNothingFailed();
     }
@@ -7102,7 +7103,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:stone", floorState.block().toString());
         assertEquals(stone, floorState.definition(player).getRuntimeId());
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         this.assertNothingFailed();
     }
@@ -7127,7 +7128,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(stone, floorState.definition(player).getRuntimeId());
         assertFalse(BedrockPalette.runtimeIdsUnknown(player.mappingInfo));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         this.assertNothingFailed();
     }
@@ -7142,7 +7143,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, this.airRuntimeId, tiles, 20));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains("cubecraft:tiles"), log);
@@ -7160,7 +7161,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, this.airRuntimeId, shelfId, 20, 0.5F));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains("cubecraft:shelf"), log);
@@ -7357,7 +7358,7 @@ class BoarSessionTest extends BoarSessionBase {
         // The player's whole width went past the wall, and Boar predicted every step.
         assertTrue(walk.x() - 0.3F > wallPos.getX() + 1, "x " + walk.x());
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), walk.violations());
         this.assertNothingFailed();
         return wallPos.add(12 - WALL_X, 0, 2 - FENCE_Z);
@@ -7649,7 +7650,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(), violations);
         assertEquals(friction, onLoop(session, () -> player.compensatedWorld.getBlockState(feet[0].sub(0, 1, 0), 0).getFriction()));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         this.assertNothingFailed();
     }
 
@@ -7736,7 +7737,7 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         assertEquals("cubecraft:tiles", onLoop(session, () -> player.compensatedWorld.getBlockState(hole, 0).block().toString()));
         this.assertNothingFailed();
@@ -8390,7 +8391,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, air, unknown, 20));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
 
         // Boar's undo of the floor sends the client the same block.
@@ -8433,7 +8434,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:stone", floorState.block().toString());
         assertEquals(stone + 1, floorState.definition(player).getRuntimeId());
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-        assertTrue(onLoop(session, () -> player.onGround));
+        assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
         this.assertNothingFailed();
     }

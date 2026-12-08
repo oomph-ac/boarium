@@ -1,5 +1,6 @@
 package ac.oomph.boarium.session;
 
+import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.player.BoarPlayer;
@@ -219,7 +220,7 @@ class CheckedVersionsTest {
             }
             assertTrue(x > origin.getX() + 4.5F, "x " + x);
             assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
-            assertTrue(onLoop(session, () -> player.onGround));
+            assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
             assertEquals(List.of(), violations.stream().map(violation -> violation.check().getClass().getSimpleName() + " " + violation.verbose()).toList());
             eyes = Vector3f.from(x, 1 + 1.62001F, z);
         } finally {
