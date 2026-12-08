@@ -2917,6 +2917,78 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player wears boots with Depth Strider, and clicks the air with leather boots in a click that lists no action and no legacy slot. Boar's feet slot then has the leather
+    // boots and the hand the Depth Strider boots.
+    @Test
+    void wearsBootsForAClickOnTheAirWithNoLegacySlot() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = ItemData.builder().definition(LEATHER_BOOTS).count(1).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, depthStriderBoots(), boots, boots);
+        assertEquals(List.of(LEATHER_BOOTS.getIdentifier(), LEATHER_BOOTS.getIdentifier()), after.stream().map(item -> item.getDefinition().getIdentifier()).toList());
+        assertEquals(List.of(false, true), after.stream().map(item -> item.getTag() != null).toList());
+        this.assertNothingFailed();
+    }
+
+    // As above, but Boar does not know the item in the hand. The server wears it if it is the leather boots the client claims, so Boar knows neither the feet slot nor the hand,
+    // and reads no Depth Strider from them.
+    @Test
+    void wearsNothingKnownForAClickOnTheAirWithAnItemBoarDoesNotKnow() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData boots = ItemData.builder().definition(LEATHER_BOOTS).count(1).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, depthStriderBoots(), UnknownItem.of(1), boots);
+        assertTrue(after.stream().allMatch(UnknownItem::is), after.toString());
+        this.assertNothingFailed();
+    }
+
+    // As above, but the claimed leather boots are locked in their slot, so the server does not wear them, and Boar keeps the Depth Strider boots on the feet.
+    @Test
+    void wearsNothingForAClickOnTheAirWithAnItemBoarDoesNotKnowThatIsLocked() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData locked = ItemData.builder().definition(LEATHER_BOOTS).count(1).tag(NbtMap.builder().putByte("minecraft:item_lock", (byte) 1).build()).build();
+        List<ItemData> after = this.clickTheAirWithBoots(session, player, depthStriderBoots(), UnknownItem.of(1), locked);
+        assertEquals(List.of(false, true), after.stream().map(UnknownItem::is).toList());
+        assertEquals(depthStriderBoots().getTag(), after.getFirst().getTag());
+        this.assertNothingFailed();
+    }
+
+    private static ItemData depthStriderBoots() {
+        NbtMap depthStrider = NbtMap.builder().putShort("id", (short) DEPTH_STRIDER).putShort("lvl", (short) 3).build();
+        return ItemData.builder().definition(LEATHER_BOOTS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, depthStrider).build()).build();
+    }
+
+    // The player wears this on its feet and holds this in hotbar slot 0, and the client clicks the air claiming this item, in a click that lists no action and no legacy slot.
+    // Returns Boar's feet slot and hand after the click.
+    private List<ItemData> clickTheAirWithBoots(Session session, BoarPlayer player, ItemData worn, ItemData held, ItemData claimed) throws Exception {
+        this.readItemsOnTheClient();
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, worn));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedInventory.armorContainer.get(3).isEmpty());
+        this.giveAndAcknowledge(session, player, 0, UnknownItem.is(held) ? claimed : held);
+        if (UnknownItem.is(held)) {
+            onLoop(session, () -> {
+                player.compensatedInventory.inventoryContainer.set(0, held);
+                return null;
+            });
+        }
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+        this.client.session.get().sendPacket(this.clickAir(0, claimed));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The click.
+        }
+        return onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(3).getData(), player.compensatedInventory.inventoryContainer.get(0).getData()));
+    }
+
     // Gives the player this item in hotbar slot 0, which the client holds, and has the client click the air with it, naming this armor slot as the slot it puts the item in.
     private void wearByAClickOnTheAir(Session session, BoarPlayer player, ItemData item, int armorSlot) throws Exception {
         this.giveAndAcknowledge(session, player, 0, item);
