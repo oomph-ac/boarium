@@ -7846,6 +7846,119 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // With mitigations off, the player on a stone floor claims a move of a block east at each of 10 inputs, with a velocity of a block a tick at the end of each. Boar flags the
+    // first, and starts the next tick from its own velocity, not the claimed one, so it flags every move: one flag, and 9 more in the flag's cooldown.
+    @Test
+    void flagsEachFastMoveWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
+        List<String> violations = this.violationsWhile(player, () -> {
+            long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+            for (int move = 1; move <= 10; move++) {
+                this.answerLatency();
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(eyes(feet).add(move, 0, 0));
+                input.setDelta(Vector3f.from(1, -0.0784F, 0));
+                input.setTick(12 + move);
+                this.client.session.get().sendPacket(input);
+                Thread.sleep(50);
+            }
+            awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 10);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        Prediction prediction = (Prediction) player.getCheckHolder().get(Prediction.class);
+        Field suppressed = Prediction.class.getDeclaredField("suppressedFails");
+        suppressed.setAccessible(true);
+        assertEquals(9, onLoop(session, () -> suppressed.getInt(prediction)));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, the player on a stone floor moves 0.3 east with a velocity of 0.1638 at an input Boar does not flag, 3 inputs after a loading screen, and then
+    // 0.1638 east with a velocity of 0.0894. Boar took the claimed velocity at the input it does not flag, so the next move passes.
+    @Test
+    void passesAMoveAfterAnUncheckedOneWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
+        List<String> violations = this.violationsWhile(player, () -> {
+            onLoop(session, () -> player.sinceLoadingScreen = 3);
+            this.claimEast(session, feet, 0.3F, 0.1638F, 13);
+            onLoop(session, () -> player.sinceLoadingScreen = 10);
+            this.claimEast(session, feet, 0.3F + 0.1638F, 0.0894F, 14);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, Boar takes the player on a stone floor to move half a block east this tick, but the client is slower, as in a cobweb Boar did not see: it moves
+    // 0.05 with a velocity of 0.0273, and then 0.0273. Boar flags the first move and takes the slower velocity, so the second passes.
+    @Test
+    void takesTheVelocityOfAClientSlowerThanBoarAfterAFlagWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
+        List<String> violations = this.violationsWhile(player, () -> {
+            onLoop(session, () -> player.velocity = new Vec3(0.5F, -0.0784F, 0));
+            this.claimEast(session, feet, 0.05F, 0.0273F, 13);
+            this.claimEast(session, feet, 0.05F + 0.0273F, 0.0149F, 14);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        Prediction prediction = (Prediction) player.getCheckHolder().get(Prediction.class);
+        Field suppressed = Prediction.class.getDeclaredField("suppressedFails");
+        suppressed.setAccessible(true);
+        assertEquals(0, onLoop(session, () -> suppressed.getInt(prediction)));
+        this.assertNothingFailed();
+    }
+
+    // With Prediction in disabled-checks and mitigations off, the player on a stone floor moves half a block east. Boar has no Prediction check to ask, and takes the claim.
+    @Test
+    void takesTheClaimWithThePredictionCheckDisabledAndMitigationsOff() throws Exception {
+        Boar.getConfig().disabledChecks().add("Prediction");
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            onLoop(session, () -> {
+                player.setDisableMitigations(true);
+                return null;
+            });
+            Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
+            this.claimEast(session, feet, 0.5F, 0.1F, 13);
+            assertEquals(eyes(feet).add(0.5F, 0, 0).getX(), onLoop(session, () -> player.position.x));
+            this.assertNothingFailed();
+        } finally {
+            Boar.getConfig().disabledChecks().remove("Prediction");
+        }
+    }
+
+    // An input of the player standing this far east of these feet on the floor, with this velocity east at the end of the tick
+    private void claimEast(Session session, Vector3i feet, float east, float velocity, int tick) throws Exception {
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        this.answerLatency();
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(eyes(feet).add(east, 0, 0));
+        input.setDelta(Vector3f.from(velocity, -0.0784F, 0));
+        input.setTick(tick);
+        this.client.session.get().sendPacket(input);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 1);
+        Thread.sleep(50);
+    }
+
     // Boar forgets a column the server sent once it is more than 7 chunks past the view from the player, as the client has dropped it too, and keeps a column within
     // that. With a radius of 9 Boar's view is 10 chunks, so it forgets a column 19 chunks away and keeps one 17 away.
     @Test

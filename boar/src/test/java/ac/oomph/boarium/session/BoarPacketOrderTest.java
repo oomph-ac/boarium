@@ -4056,6 +4056,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.setDisableMitigations(false);
             // Boar does not report a flag within its cooldown after the last one.
             player.tick += 1000;
+            // The test's inputs claim no velocity, which Boar takes at each input that passes. After the flagged one it kept its own fall, as the claim of none is above it.
+            player.velocity = Vec3.ZERO.clone();
             return null;
         });
         // Boar took the client's position, where the player now stands.
