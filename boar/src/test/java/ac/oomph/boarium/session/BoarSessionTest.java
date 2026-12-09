@@ -9324,6 +9324,91 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A click on the top of a stone at 43, 0, -43, whose coordinates add up to 0, far from the player. Boar places nothing there and the server does not get it.
+    @Test
+    void placesNoBlockAt43And0AndMinus43FromFarAway() throws Exception {
+        Vector3i clicked = Vector3i.from(43, 0, -43);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        assertTrue(onLoop(session, () -> player.stateVector.position.distanceTo(new Vec3(clicked)) > 20));
+        this.sendChunk(43 >> 4, -43 >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(43 >> 4, -43 >> 4) != null);
+
+        assertEquals(List.of(1), this.placeAndClickAir(session, clicked));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.up(), 0).isAir()));
+        this.assertNothingFailed();
+    }
+
+    // The player stands 2 blocks from the stone at 1, 0, -1, whose coordinates add up to 0, and places a block on its top: Boar places it and the server gets the click.
+    @Test
+    void placesABlockNearTheOriginWhoseCoordinatesAddUpToZero() throws Exception {
+        Vector3i clicked = Vector3i.from(1, 0, -1);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        onLoop(session, () -> {
+            player.setPos(new Vec3(3.5F, 1, -0.5F));
+            return null;
+        });
+        this.sendChunk(0, -1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(0, -1) != null);
+
+        assertEquals(List.of(0, 1), this.placeAndClickAir(session, clicked));
+        assertEquals("minecraft:stone", onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.up(), 0).block().toString()));
+        this.assertNothingFailed();
+    }
+
+    // The server measures a click's reach from the player's eyes (ItemUseInventoryTransaction::handle). Feet 12.5 blocks under the clicked stone are 12.5 blocks from it, but the eyes
+    // are 10.9 blocks away, so Boar places the block.
+    @Test
+    void placesABlockInReachOfTheEyesButNotOfTheFeet() throws Exception {
+        assertEquals(List.of(List.of(0, 1), List.of("minecraft:stone")), this.placeFromFeetAt(-12.5F));
+    }
+
+    // Feet 11 blocks above the clicked stone are 11 blocks from it, but the eyes are 12.6 blocks away, so Boar places nothing and the server does not get the click.
+    @Test
+    void placesNoBlockInReachOfTheFeetButNotOfTheEyes() throws Exception {
+        assertEquals(List.of(List.of(1), List.of("minecraft:air")), this.placeFromFeetAt(11));
+    }
+
+    // The action types of the transactions the server gets when the player, with feet at this height over the middle of a stone 3 chunks east, clicks the stone's top and then
+    // the air, and the block Boar then has on the stone.
+    private List<List<?>> placeFromFeetAt(float feetY) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        int x = ((this.startGame.getPlayerPosition().getFloorX() >> 4) + 3) * 16 + 5;
+        int z = this.startGame.getPlayerPosition().getFloorZ();
+        Vector3i clicked = Vector3i.from(x, 0, z);
+        onLoop(session, () -> {
+            player.setPos(new Vec3(x + 0.5F, feetY, z + 0.5F));
+            return null;
+        });
+        this.sendChunk(x >> 4, z >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(x >> 4, z >> 4) != null);
+
+        List<Integer> toServer = this.placeAndClickAir(session, clicked);
+        List<String> placed = List.of(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.up(), 0).block().toString()));
+        this.assertNothingFailed();
+        return List.of(toServer, placed);
+    }
+
+    // Clicks the top of this block with the stone in hotbar slot 0, then the air, and returns the action types of the transactions the server gets.
+    private List<Integer> placeAndClickAir(Session session, Vector3i clicked) throws Exception {
+        this.client.session.get().sendPacket(this.place(clicked, this.startGame.getPlayerPosition(), stones()));
+        this.client.session.get().sendPacket(this.clickAir(0, stones()));
+        this.client.session.get().sendPacket(hold(0));
+        List<Integer> toServer = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            if (packet instanceof InventoryTransactionPacket transaction) {
+                toServer.add(transaction.getActionType());
+            }
+        }
+        onLoop(session, () -> null);
+        return toServer;
+    }
+
     // A spear jab is an ITEM_USE of action 3 at 0, 0, 0 (GameMode::baseUseItemAsAttack), whose reach the server does not check (ItemUseInventoryTransaction::handle). The player stands more than 12
     // blocks from 0, 0, 0, and the jab reaches the server with no violation, with mitigations on and off.
     @Test

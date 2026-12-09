@@ -4062,6 +4062,21 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The break check measures every break, also one at 43, 0, -43, whose coordinates add up to 0, far from the player.
+    @Test
+    void filtersABreakFarAwayWhoseCoordinatesAddUpToZero() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        Vector3i far = Vector3i.from(43, 0, -43);
+        assertTrue(onLoop(session, () -> player.stateVector.position.distanceTo(new Vec3(far)) > 20));
+
+        PlayerAuthInputPacket emptied = this.forward(blockActions(1, PlayerActionType.START_BREAK, far));
+        assertEquals(List.of(), emptied.getPlayerActions());
+        assertFalse(emptied.getInputData().contains(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS));
+        this.assertNothingFailed();
+    }
+
     @Test
     void flagsButNeitherKicksNorCancelsAPitchPastStraightDownWithMitigationsOff() throws Exception {
         Session session = this.spawn();
