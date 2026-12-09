@@ -9494,11 +9494,36 @@ class BoarSessionTest extends BoarSessionBase {
         return Vector3i.from(floor.getX(), (int) Math.floor(feetY), floor.getZ());
     }
 
-    // The action types of the transactions the server gets when the player, with feet at this height over the middle of a stone 3 chunks east, clicks the stone's top and then
-    // the air, and the block Boar then has on the stone.
+    // The server allows a creative player's click getMaxPickRange (12) plus 0.5 blocks from the player's position to the block's corner. A creative player 12.3 blocks
+    // from the clicked stone places the block.
+    @Test
+    void placesABlockOfACreativePlayer12Point3BlocksAway() throws Exception {
+        assertEquals(List.of(List.of(0, 1), List.of("minecraft:stone")), this.placeFromFeetAt(10.66F, GameType.CREATIVE));
+    }
+
+    // Outside creative Boar still allows 12 blocks, and refuses the same click.
+    @Test
+    void placesNoBlockOfASurvivalPlayer12Point3BlocksAway() throws Exception {
+        assertEquals(List.of(List.of(1), List.of("minecraft:air")), this.placeFromFeetAt(10.66F, GameType.SURVIVAL));
+    }
+
     private List<List<?>> placeFromFeetAt(float feetY) throws Exception {
+        return this.placeFromFeetAt(feetY, GameType.SURVIVAL);
+    }
+
+    // The action types of the transactions the server gets when the player, in this game mode with feet at this height over the middle of a stone 3 chunks east, clicks the
+    // stone's top and then the air, and the block Boar then has on the stone.
+    private List<List<?>> placeFromFeetAt(float feetY, GameType gameType) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
+        if (gameType != GameType.SURVIVAL) {
+            SetPlayerGameTypePacket mode = new SetPlayerGameTypePacket();
+            mode.setGamemode(gameType.ordinal());
+            this.server.send(mode);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+            awaitOnLoop(session, () -> player.actorGameType.gameType == gameType);
+        }
         this.holdStones(session, player, 0);
         int x = ((this.startGame.getPlayerPosition().getFloorX() >> 4) + 3) * 16 + 5;
         int z = this.startGame.getPlayerPosition().getFloorZ();
