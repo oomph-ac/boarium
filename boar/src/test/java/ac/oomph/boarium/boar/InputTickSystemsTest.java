@@ -1,0 +1,44 @@
+package ac.oomph.boarium.boar;
+
+import ac.boar.anticheat.packets.input.AuthInputPackets;
+import ac.boar.anticheat.prediction.TickSystems;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+// The tick of one input runs the steps of the table in MOVEMENT_TICK_SYSTEMS.md, in its order, and the retries run again only the steps it marks R.
+class InputTickSystemsTest {
+    @Test
+    void runsTheStepsOfTheTableInItsOrder() throws Exception {
+        TickSystems<?> systems = systems();
+        assertEquals(List.of(
+                "Boar: ItemInUse.preTick",
+                "MovementInputSystems",
+                "Boar: ack debug",
+                "InitialTickFilterSystem::ValidChunkFilter",
+                "Boar: MovementTrace.begin",
+                "Boar: Reach.validatePending",
+                "Boar: BoarPlayer.tick, with TickMobEffectsSystem",
+                "VehicleManagementSystems",
+                "Boar: follower histories",
+                "Boar: path of the input",
+                "Boar: start velocity",
+                "ActorNormalTickSystems",
+                "Boar: prediction result",
+                "Boar: CollisionRetry",
+                "Boar: BoatTopRetry",
+                "Boar: Prediction.onPredictedInput",
+                "Boar: chunks after the move",
+                "TickMovementEffectsSystem, then Boar: the judge"), systems.names());
+        assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
+    }
+
+    private static TickSystems<?> systems() throws ReflectiveOperationException {
+        Field field = AuthInputPackets.class.getDeclaredField("systems");
+        field.setAccessible(true);
+        return (TickSystems<?>) field.get(new AuthInputPackets());
+    }
+}
