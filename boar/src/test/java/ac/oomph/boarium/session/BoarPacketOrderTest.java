@@ -4205,6 +4205,65 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(firstRun, refusedRetry);
     }
 
+    // The player falls beside a wall, and the client's last position is nearer the wall than Boar's, so in this tick the client hits the wall and Boar's own run does not.
+    // The client claims that collision and the fall from Boar's start velocity. Boar runs the tick again from the client's position, keeps that run and ends where the client is.
+    @Test
+    void keepsACollisionRetryThatFindsTheCollisionTheClientClaims() throws Exception {
+        float maxOffset = Boar.getConfig().retryMaxOffset();
+        boolean debug = Boar.getConfig().debugMode();
+        float alertThreshold = Boar.getConfig().alertThreshold();
+        float driftAmount = Boar.getConfig().positionDriftAmount();
+        Boar.getConfig().setRetryMaxOffset(0.5F);
+        Boar.getConfig().setDebugMode(true);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            this.readItemsOnTheClient();
+            int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+            int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+            this.sendChunk(chunkX, chunkZ, this.wallAndWater());
+            awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
+            // In the air, away from the water: the player's box ends 0.35 blocks before the wall at X 12, whose top is at Y 3.
+            Vec3 feet = new Vec3((chunkX << 4) + 11.35F, 2, (chunkZ << 4) + 4.5F);
+            float yOffset = this.settleAt(session, player, feet);
+            // Below the alert threshold and with no drift, Boar keeps its own position. The box of a client 0.34 blocks further on X ends 0.01 blocks from the wall.
+            Boar.getConfig().setAlertThreshold(1);
+            Boar.getConfig().setPositionDriftAmount(0);
+            this.forward(inTheAir(feet.add(0.34F, yOffset, 0), Vector2f.ZERO, false, 4));
+            Boar.getConfig().setAlertThreshold(alertThreshold);
+            Boar.getConfig().setPositionDriftAmount(driftAmount);
+
+            // Forward, which is +X at yaw -90: the client's box stops at the wall, and it falls by Boar's start velocity.
+            float fall = onLoop(session, () -> player.stateVector.velocity.y);
+            Vec3 claimed = new Vec3(feet.x + 0.35F, feet.y + fall, feet.z);
+            int logStart = this.logged.size();
+            this.forward(inTheAir(claimed.add(0, yOffset, 0), Vector2f.from(0, 1), true, 5));
+            String log;
+            synchronized (this.logged) {
+                log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
+            }
+            assertTrue(log.contains("collision retry passed") && log.contains("first=Outcome[collidedX=false") && log.contains("retry=Outcome[collidedX=true"), log);
+            Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
+            assertTrue(position.distanceTo(claimed) < 1e-4F, "expected " + claimed + ", got " + position);
+        } finally {
+            Boar.getConfig().setRetryMaxOffset(maxOffset);
+            Boar.getConfig().setDebugMode(debug);
+            Boar.getConfig().setAlertThreshold(alertThreshold);
+            Boar.getConfig().setPositionDriftAmount(driftAmount);
+        }
+        this.assertNothingFailed();
+    }
+
+    // An input at yaw -90 that claims these eyes in the air, with a horizontal collision or not, and this move vector.
+    private static PlayerAuthInputPacket inTheAir(Vec3 eyes, Vector2f move, boolean horizontal, long tick) {
+        PlayerAuthInputPacket input = claimAt(eyes, move, tick);
+        input.getInputData().remove(PlayerAuthInputData.VERTICAL_COLLISION);
+        if (horizontal) {
+            input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+        }
+        return input;
+    }
+
     // Walks the player one tick at a wall, from behind where the client was, and returns the state that MovementSnapshotComponent restores.
     private String walkAtAWall(boolean retry) throws Exception {
         float maxOffset = Boar.getConfig().retryMaxOffset();
