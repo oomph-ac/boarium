@@ -1,6 +1,8 @@
 package ac.oomph.boarium.boar.entity;
 
 import ac.boar.anticheat.entity.CopyableComponent;
+import ac.boar.anticheat.entity.component.AABBShapeComponent;
+import ac.boar.anticheat.entity.component.ActorRotationComponent;
 import ac.boar.anticheat.prediction.MovementSnapshotComponent;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
@@ -10,6 +12,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -20,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 // Each component that MovementSnapshotComponent keeps copies every one of its fields, so a new field that copyFrom misses fails here.
@@ -28,6 +32,21 @@ class CopyableComponentTest {
     void copiesEveryFieldOfTheSnapshotComponents() throws Exception {
         List<Class<?>> types = snapshotComponents();
         assertFalse(types.isEmpty());
+        for (Class<?> type : types) {
+            copiesEveryField(type);
+        }
+    }
+
+    // Each component that BoatTicker's state for a boat takeover run keeps copies every one of its fields.
+    @Test
+    void copiesEveryFieldOfTheBoatTickStateComponents() throws Exception {
+        List<Class<?>> types = new ArrayList<>();
+        for (RecordComponent component : Class.forName("ac.boar.anticheat.prediction.vehicle.impl.BoatTicker$BoatTickState").getRecordComponents()) {
+            if (CopyableComponent.class.isAssignableFrom(component.getType())) {
+                types.add(component.getType());
+            }
+        }
+        assertTrue(types.containsAll(List.of(AABBShapeComponent.class, ActorRotationComponent.class)), types.toString());
         for (Class<?> type : types) {
             copiesEveryField(type);
         }

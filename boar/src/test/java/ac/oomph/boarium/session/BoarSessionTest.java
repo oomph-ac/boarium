@@ -1,5 +1,6 @@
 package ac.oomph.boarium.session;
 
+import ac.boar.anticheat.entity.component.ActorRotationComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
@@ -9,6 +10,7 @@ import ac.boar.anticheat.check.impl.prediction.Prediction;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.compensated.world.base.CompensatedWorld.SpawnSource;
+import ac.boar.anticheat.entity.component.AABBShapeComponent;
 import ac.boar.anticheat.data.PlayerItemInUse;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
@@ -22,6 +24,7 @@ import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.fault.LogFaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.PlayerData;
+import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.MathUtil;
@@ -2147,6 +2150,120 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The boat the player rides is a second entity in the player's registry, with the vehicle's rotation, until the server ends the ride. Another ride replaces it.
+    @Test
+    void keepsTheRiddenVehicleAsItsOwnEntity() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        assertEquals(List.of(player.entityContext), onLoop(session, () -> List.copyOf(player.entityRegistry.getEntities())));
+        this.server.send(addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        VehicleData boat = onLoop(session, () -> player.getVehicleData());
+        assertEquals(List.of(player.entityContext, boat.entity), onLoop(session, () -> List.copyOf(player.entityRegistry.getEntities())));
+        assertSame(boat.actorRotation, onLoop(session, () -> boat.entity.getComponent(ActorRotationComponent.TYPE)));
+
+        this.server.send(addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse"));
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData() != boat);
+        VehicleData horse = onLoop(session, () -> player.getVehicleData());
+        assertEquals(List.of(player.entityContext, horse.entity), onLoop(session, () -> List.copyOf(player.entityRegistry.getEntities())));
+
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() == null);
+        assertEquals(List.of(player.entityContext), onLoop(session, () -> List.copyOf(player.entityRegistry.getEntities())));
+        this.assertNothingFailed();
+    }
+
+    // BoatTicker's state for a rerun holds its own copy of each field it saves. A change after the extract does not reach the state, and the unpack puts every field back.
+    @Test
+    void restoresEveryFieldOfTheBoatTickState() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        Class<?> state = Class.forName("ac.boar.anticheat.prediction.vehicle.impl.BoatTicker$BoatTickState");
+        Method extract = state.getDeclaredMethod("extract", BoarPlayer.class, EntityCache.class);
+        Method unpack = state.getDeclaredMethod("unpack", BoarPlayer.class, EntityCache.class);
+        extract.setAccessible(true);
+        unpack.setAccessible(true);
+        List<List<Object>> states = onLoop(session, () -> {
+            EntityCache cache = player.compensatedWorld.getEntity(BOAT_RUNTIME_ID);
+            VehicleData boat = player.getVehicleData();
+            setBoatState(boat, cache, 1);
+            List<Object> saved = boatState(boat, cache);
+            Object tickState = extract.invoke(null, player, cache);
+            setBoatState(boat, cache, 2);
+            List<Object> changed = boatState(boat, cache);
+            unpack.invoke(tickState, player, cache);
+            return List.of(saved, changed, boatState(boat, cache));
+        });
+        for (int i = 0; i < states.get(0).size(); i++) {
+            assertNotEquals(states.get(0).get(i), states.get(1).get(i), "field " + i + " did not change");
+        }
+        assertEquals(states.get(0), states.get(2));
+
+        // Without a box, the vehicle has no AABBShapeComponent, and the unpack takes away a box set after the extract.
+        List<Boolean> noBox = onLoop(session, () -> {
+            EntityCache cache = player.compensatedWorld.getEntity(BOAT_RUNTIME_ID);
+            VehicleData boat = player.getVehicleData();
+            boat.setBox(null);
+            boolean removed = boat.box() == null && !boat.entity.hasComponent(AABBShapeComponent.TYPE);
+            Object tickState = extract.invoke(null, player, cache);
+            boat.setActorBox(new Box(3, 3, 3, 4.375F, 3.5625F, 4.375F), cache.getDimensions());
+            boolean set = boat.box() != null && boat.entity.hasComponent(AABBShapeComponent.TYPE);
+            unpack.invoke(tickState, player, cache);
+            return List.of(removed, set, boat.box() == null && !boat.entity.hasComponent(AABBShapeComponent.TYPE));
+        });
+        assertEquals(List.of(true, true, true), noBox);
+        this.assertNothingFailed();
+    }
+
+    // Gives each field that BoatTicker's state saves a value from n.
+    private static void setBoatState(VehicleData boat, EntityCache cache, int n) throws Exception {
+        boat.setActorBox(new Box(n, n, n, n + 1.375F, n + 0.5625F, n + 1.375F), cache.getDimensions());
+        boat.actorRotation.yaw = n * 10;
+        boat.actorRotation.pitch = n * 2;
+        boat.actorRotation.prevYaw = n * 10 + 1;
+        boat.actorRotation.prevPitch = n * 2 + 1;
+        boat.setOnGround(n % 2 == 1);
+        boat.yawVelocity = n * 0.5F;
+        boat.paddleTick = n * 3;
+        boat.firstPaddle.rowStart = n * 5;
+        boat.firstPaddle.lastRowStart = n * 5 + 1;
+        boat.firstPaddle.speed = n * 0.25F;
+        boat.secondPaddle.rowStart = n * 7;
+        boat.secondPaddle.lastRowStart = n * 7 + 1;
+        boat.secondPaddle.speed = n * 0.75F;
+        boat.slowdown = new Vec3(n * 0.1F, n * 0.2F, n * 0.3F);
+        Object depenetration = cache.getDepenetration();
+        Field flags = depenetration.getClass().getDeclaredField("flags");
+        Field sum = depenetration.getClass().getDeclaredField("lastPenetrationSum");
+        flags.setAccessible(true);
+        sum.setAccessible(true);
+        flags.setInt(depenetration, n);
+        sum.setFloat(depenetration, n * 0.5F);
+    }
+
+    // The values of the fields that setBoatState sets.
+    private static List<Object> boatState(VehicleData boat, EntityCache cache) {
+        Box box = boat.box();
+        return List.of(List.of(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ),
+                boat.actorRotation.yaw, boat.actorRotation.pitch, boat.actorRotation.prevYaw, boat.actorRotation.prevPitch, boat.isOnGround(), boat.yawVelocity,
+                boat.paddleTick, List.of(boat.firstPaddle.rowStart, boat.firstPaddle.lastRowStart, boat.firstPaddle.speed),
+                List.of(boat.secondPaddle.rowStart, boat.secondPaddle.lastRowStart, boat.secondPaddle.speed),
+                List.of(boat.slowdown.x, boat.slowdown.y, boat.slowdown.z), cache.getDepenetration().flags(), cache.getDepenetration().lastPenetrationSum());
+    }
+
     @Test
     void ridesTheBoatThePlayerIsLinkedTo() throws Exception {
         Session session = this.spawn();
@@ -2607,7 +2724,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(ride);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.vehicleData != null);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
         SetEntityDataPacket half = new SetEntityDataPacket();
         half.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         half.getMetadata().put(EntityDataTypes.SCALE, 0.5F);
@@ -2656,7 +2773,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(ride);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.vehicleData != null);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
         boolean inTheBoat = onLoop(session, player::isInWaterOrRain);
         if (claim != null) {
             this.inputs(session, claim.apply(feet), 6, 1);
@@ -2666,7 +2783,7 @@ class BoarSessionTest extends BoarSessionBase {
         leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
         leave.setMousePosition(Vector3f.ZERO);
         this.client.session.get().sendPacket(leave);
-        awaitOnLoop(session, () -> player.vehicleData != null && player.vehicleData.pendingLeave);
+        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
         boolean afterTheLeave = onLoop(session, player::isInWaterOrRain);
         this.assertNothingFailed();
         return List.of(inTheBoat, afterTheLeave);
@@ -3530,10 +3647,10 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(ride);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.vehicleData != null);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
         this.sendUnanswered(flagsWithoutUsing());
         onLoop(session, () -> {
-            player.vehicleData = null;
+            player.setVehicleData(null);
             return null;
         });
         this.client.session.get().sendPacket(hold(0));
@@ -3891,7 +4008,7 @@ class BoarSessionTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(session, () -> player.vehicleData != null);
+            awaitOnLoop(session, () -> player.getVehicleData() != null);
             for (int tick = 10; tick < 14; tick++) {
                 // The input of a client in a boat claims the boat's position.
                 PlayerAuthInputPacket ride = authInput();
