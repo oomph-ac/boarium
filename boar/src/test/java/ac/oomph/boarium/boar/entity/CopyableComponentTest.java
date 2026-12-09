@@ -3,6 +3,7 @@ package ac.oomph.boarium.boar.entity;
 import ac.boar.anticheat.entity.CopyableComponent;
 import ac.boar.anticheat.entity.component.AABBShapeComponent;
 import ac.boar.anticheat.entity.component.ActorRotationComponent;
+import ac.boar.anticheat.entity.component.BoatPaddleComponent;
 import ac.boar.anticheat.prediction.MovementSnapshotComponent;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
@@ -46,7 +47,7 @@ class CopyableComponentTest {
                 types.add(component.getType());
             }
         }
-        assertTrue(types.containsAll(List.of(AABBShapeComponent.class, ActorRotationComponent.class)), types.toString());
+        assertTrue(types.containsAll(List.of(AABBShapeComponent.class, ActorRotationComponent.class, BoatPaddleComponent.class)), types.toString());
         for (Class<?> type : types) {
             copiesEveryField(type);
         }
@@ -128,6 +129,11 @@ class CopyableComponentTest {
             field.set(component, new Vec3(n, n + 0.25F, n + 0.5F));
         } else if (type == Box.class) {
             field.set(component, box(n));
+        } else if (isNested(field)) {
+            List<Field> nested = fields(type);
+            for (int i = 0; i < nested.size(); i++) {
+                fill(field.get(component), nested.get(i), n * 10 + i, second);
+            }
         } else if (Collection.class.isAssignableFrom(type) && Modifier.isFinal(field.getModifiers())) {
             Class<?> element = (Class<?>) ((ParameterizedType) field.getGenericType()).getActualTypeArguments()[0];
             Collection<Object> collection = (Collection<Object>) field.get(component);
@@ -149,7 +155,7 @@ class CopyableComponentTest {
             Object expected = field.get(source), actual = field.get(copy);
             String name = field.getDeclaringClass().getSimpleName() + "." + field.getName();
             assertEquals(describe(expected), describe(actual), name);
-            if (expected instanceof Vec3 || expected instanceof Collection<?>) {
+            if (expected instanceof Vec3 || expected instanceof Collection<?> || isNested(field)) {
                 assertNotSame(expected, actual, name + " is shared");
             }
         }
@@ -163,6 +169,17 @@ class CopyableComponentTest {
         if (value instanceof Box box) {
             return List.of(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
         }
+        if (value != null && value.getClass().getName().startsWith("ac.boar.") && value.getClass().getDeclaringClass() != null) {
+            List<Object> fields = new ArrayList<>();
+            for (Field field : fields(value.getClass())) {
+                try {
+                    fields.add(describe(field.get(value)));
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            return fields;
+        }
         if (value instanceof Collection<?> collection) {
             List<Object> elements = new ArrayList<>();
             for (Object element : collection) {
@@ -171,6 +188,11 @@ class CopyableComponentTest {
             return elements;
         }
         return value;
+    }
+
+    // A final field that holds an object of a class nested in the component, such as a paddle of BoatPaddleComponent.
+    private static boolean isNested(Field field) {
+        return Modifier.isFinal(field.getModifiers()) && field.getType().getDeclaringClass() == field.getDeclaringClass();
     }
 
     private static Box box(int n) {

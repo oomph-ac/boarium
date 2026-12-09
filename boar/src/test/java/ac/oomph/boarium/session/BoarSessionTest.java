@@ -2,6 +2,7 @@ package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.entity.component.ActorRotationComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
+import ac.boar.anticheat.entity.component.BoatPaddleComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
@@ -2237,13 +2238,14 @@ class BoarSessionTest extends BoarSessionBase {
         boat.actorRotation.prevPitch = n * 2 + 1;
         boat.setOnGround(n % 2 == 1);
         boat.yawVelocity = n * 0.5F;
-        boat.paddleTick = n * 3;
-        boat.firstPaddle.rowStart = n * 5;
-        boat.firstPaddle.lastRowStart = n * 5 + 1;
-        boat.firstPaddle.speed = n * 0.25F;
-        boat.secondPaddle.rowStart = n * 7;
-        boat.secondPaddle.lastRowStart = n * 7 + 1;
-        boat.secondPaddle.speed = n * 0.75F;
+        BoatPaddleComponent paddles = boat.boatPaddle();
+        paddles.tick = n * 3;
+        paddles.first.rowStart = n * 5;
+        paddles.first.lastRowStart = n * 5 + 1;
+        paddles.first.speed = n * 0.25F;
+        paddles.second.rowStart = n * 7;
+        paddles.second.lastRowStart = n * 7 + 1;
+        paddles.second.speed = n * 0.75F;
         boat.slowdown = new Vec3(n * 0.1F, n * 0.2F, n * 0.3F);
         Object depenetration = cache.getDepenetration();
         Field flags = depenetration.getClass().getDeclaredField("flags");
@@ -2257,10 +2259,11 @@ class BoarSessionTest extends BoarSessionBase {
     // The values of the fields that setBoatState sets.
     private static List<Object> boatState(VehicleData boat, EntityCache cache) {
         Box box = boat.box();
+        BoatPaddleComponent paddles = boat.boatPaddle();
         return List.of(List.of(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ),
                 boat.actorRotation.yaw, boat.actorRotation.pitch, boat.actorRotation.prevYaw, boat.actorRotation.prevPitch, boat.isOnGround(), boat.yawVelocity,
-                boat.paddleTick, List.of(boat.firstPaddle.rowStart, boat.firstPaddle.lastRowStart, boat.firstPaddle.speed),
-                List.of(boat.secondPaddle.rowStart, boat.secondPaddle.lastRowStart, boat.secondPaddle.speed),
+                paddles.tick, List.of(paddles.first.rowStart, paddles.first.lastRowStart, paddles.first.speed),
+                List.of(paddles.second.rowStart, paddles.second.lastRowStart, paddles.second.speed),
                 List.of(boat.slowdown.x, boat.slowdown.y, boat.slowdown.z), cache.getDepenetration().flags(), cache.getDepenetration().lastPenetrationSum());
     }
 
