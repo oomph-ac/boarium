@@ -9496,6 +9496,18 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(List.of(0, 1), "minecraft:scaffolding"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(1, 1, 0), Vector3i.from(2, 1, 0)), Vector3i.from(2, 1, 0), 5, Vector3i.from(3, 1, 0)));
     }
 
+    // A cheat clicks the air beside a lone scaffolding. A Bedrock server would put the scaffolding against the air, so Boar drops the click.
+    @Test
+    void dropsAClickOnTheAirWithScaffoldingAheadOfIt() throws Exception {
+        assertEquals(List.of(List.of(1), "minecraft:air"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(2, 1, 0)), null, Vector3i.from(1, 1, 0), 5, Vector3i.from(1, 1, 0)));
+    }
+
+    // A click on short grass with scaffolding ahead of the clicked face places the scaffolding in the grass's spot (BlockItem::_calculatePlacePos), so Boar has it there.
+    @Test
+    void placesScaffoldingInShortGrassWithScaffoldingAheadOfIt() throws Exception {
+        assertEquals(List.of(List.of(0, 1), "minecraft:scaffolding"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(2, 1, 0)), Vector3i.from(1, 1, 0), Vector3i.from(1, 1, 0), 5, Vector3i.from(1, 1, 0)));
+    }
+
     // A stack of scaffolding
     private ItemData scaffoldingInHand() {
         return ItemData.builder().definition(SCAFFOLDING).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(this.table().defaultIndex("minecraft:scaffolding"))).build();
@@ -9504,6 +9516,11 @@ class BoarSessionTest extends BoarSessionBase {
     // The action types of the transactions the server gets when the player, on floorEast with scaffolding at these offsets from the floor, clicks this face of the block at
     // this offset with this item in hand and then the air, and the block Boar then has at the checked offset.
     private List<Object> scaffoldingClick(ItemData held, List<Vector3i> scaffolds, Vector3i clickedOffset, int face, Vector3i checkedOffset) throws Exception {
+        return this.scaffoldingClick(held, scaffolds, null, clickedOffset, face, checkedOffset);
+    }
+
+    // As above, with short grass at this offset, or none for null
+    private List<Object> scaffoldingClick(ItemData held, List<Vector3i> scaffolds, Vector3i grassOffset, Vector3i clickedOffset, int face, Vector3i checkedOffset) throws Exception {
         this.server.items = itemsWith(SCAFFOLDING);
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
@@ -9518,6 +9535,10 @@ class BoarSessionTest extends BoarSessionBase {
         for (Vector3i offset : scaffolds) {
             Vector3i at = floor.add(offset);
             blocks[(at.getX() & 15) << 8 | (at.getZ() & 15) << 4 | at.getY()] = scaffolding;
+        }
+        if (grassOffset != null) {
+            Vector3i at = floor.add(grassOffset);
+            blocks[(at.getX() & 15) << 8 | (at.getZ() & 15) << 4 | at.getY()] = this.table().defaultIndex("minecraft:short_grass");
         }
         this.standEast(session, player, 1, subChunk(0, blocks));
         awaitOnLoop(session, () -> player.compensatedWorld.getBlockState(floor.add(scaffolds.getFirst()), 0).is(Blocks.SCAFFOLDING));
