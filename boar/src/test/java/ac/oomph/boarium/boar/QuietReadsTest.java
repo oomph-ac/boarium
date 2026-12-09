@@ -6,7 +6,7 @@ import ac.boar.anticheat.data.block.BoarBlockStateDelegate;
 import ac.boar.anticheat.data.block.VanillaBoarBlockState;
 import ac.boar.anticheat.prediction.vehicle.impl.BoatTicker;
 import ac.boar.anticheat.util.block.BlockUtil;
-import ac.boar.anticheat.validator.inventory.ItemTransactionValidator;
+import ac.boar.anticheat.validator.place.BlockPlace;
 import ac.boar.mappings.block.Block;
 import ac.boar.mappings.block.Blocks;
 import ac.boar.mappings.block.Properties;
@@ -42,7 +42,7 @@ class QuietReadsTest {
 
     @Test
     void readsNoPropertyOfABlockWithoutItForAPlacement() throws Exception {
-        Method getOrNull = ItemTransactionValidator.class.getDeclaredMethod("getOrNull", BoarBlockState.class, Property.class);
+        Method getOrNull = BlockPlace.class.getDeclaredMethod("getOrNull", BoarBlockState.class, Property.class);
         getOrNull.setAccessible(true);
         assertNull(getOrNull.invoke(null, withoutProperties(Blocks.WATER.find().orElseThrow()), Properties.WATERLOGGED));
     }
