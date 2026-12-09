@@ -17,6 +17,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -126,7 +127,7 @@ class BedrockBlockUnionTest {
         Arrays.fill(names, "minecraft:oak_stairs");
         int[] hashes = new int[size];
         Arrays.setAll(hashes, i -> i);
-        BedrockBlockTable own = new BedrockBlockTable(1, "test", 1, new float[][]{new float[0]}, names, stairs.toArray(NbtMap[]::new), hashes, new char[size], new byte[size], new float[size], new float[size], new int[]{0});
+        BedrockBlockTable own = new BedrockBlockTable(1, "test", 1, new float[][]{new float[0]}, names, stairs.toArray(NbtMap[]::new), hashes, new char[size], new byte[size], new float[size], new float[size], new int[]{0}, new String[][]{{}});
 
         NbtMap newDirection = NbtMap.builder().putByte("upside_down_bit", (byte) 1).putInt("weirdo_direction", 4).build();
         int projected = BedrockBlockUnion.project(own, "minecraft:oak_stairs", newDirection, BedrockBlockUnion.values(own, "minecraft:oak_stairs"));
@@ -175,6 +176,16 @@ class BedrockBlockUnionTest {
             assertEquals(built.hardness(id), shared.hardness(id));
             assertEquals(built.friction(id), shared.friction(id));
             assertEquals(built.defaultIndex(built.name(id)), shared.defaultIndex(shared.name(id)));
+        }
+
+        // Tags change between versions, so only each protocol's own table has them.
+        assertThrows(IllegalStateException.class, () -> built.tags(0));
+        assertThrows(IllegalStateException.class, () -> shared.tags(0));
+        for (int protocol : PROTOCOLS) {
+            BedrockBlockTable table = BedrockBlockTable.forProtocol(protocol);
+            for (int i = 0; i < table.paletteSize(); i++) {
+                assertNotNull(table.tags(i), table.name(i));
+            }
         }
     }
 
