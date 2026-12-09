@@ -370,7 +370,7 @@ public final class BedrockPalette {
     }
 
     static BlockDefinition definition(BoarPlayer player, int id) {
-        return definition(player.mappingInfo, id);
+        return definition(player.gameContent.blocks(), id);
     }
 
     // The definition of an intermediary ID in a mapping, or UNKNOWN_DEFINITION when the mapping has no runtime ID for it

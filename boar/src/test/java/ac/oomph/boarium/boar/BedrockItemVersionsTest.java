@@ -125,7 +125,7 @@ class BedrockItemVersionsTest {
     @Test
     void version1_26_30IsBoarsItems() {
         BedrockItems.Version items = BedrockItems.forProtocol(1001);
-        BoariumPlayerManager.BoariumNetworkSession session = new BoariumPlayerManager.BoariumNetworkSession(null, 0, new BedrockItems.SessionItems(items, Definitions.items(List.of()), null));
+        BoariumPlayerManager.BoariumNetworkSession session = new BoariumPlayerManager.BoariumNetworkSession(null, 0, new BedrockItems.SessionItems(items, Definitions.items(List.of()), Definitions.ANY_BLOCK, null));
         for (String name : items.names) {
             assertSame(BoarItemStack.of(session, ItemData.builder().definition(new SimpleItemDefinition(name, 0, false)).count(1).build()).item(), items.items.get(name), name);
         }

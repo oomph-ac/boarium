@@ -3,6 +3,7 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
 import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
+import ac.boar.anticheat.content.GameContent;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
@@ -12,14 +13,13 @@ import ac.boar.anticheat.player.BoarPlayerManager;
 import ac.boar.anticheat.player.accessor.EntityAccessor;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.boar.anticheat.player.accessor.WorldAccessor;
-import ac.boar.anticheat.player.data.BlockMappingInfo;
 import ac.boar.api.anticheat.model.NetworkSession;
 import ac.boar.mappings.entity.Entity;
 import ac.boar.protocol.BoarBatchAcknowledger;
 import ac.boar.protocol.BoarConnection;
-import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
+import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.session.Session;
 import io.netty.channel.Channel;
 import io.netty.util.ReferenceCountUtil;
@@ -52,8 +52,8 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     private static final Logger LOG = LoggerFactory.getLogger(BoariumPlayerManager.class);
     private static final Set<List<String>> LOGGED_MISSING_ITEMS = ConcurrentHashMap.newKeySet();
 
-    // The block mapping of each player being added, which Boar asks for while it makes the player.
-    private final Map<Session, BlockMappingInfo> adding = new ConcurrentHashMap<>();
+    // The content of each player being added, which Boar asks for while it makes the player.
+    private final Map<Session, GameContent> adding = new ConcurrentHashMap<>();
     final ConsoleAlerts alerts;
 
     BoariumPlayerManager(int alertLimit) {
@@ -67,20 +67,20 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         if (!missing.isEmpty() && LOGGED_MISSING_ITEMS.add(missing)) {
             LOG.warn("The server of {} lacks Boar's items {}", session.client().identity().displayName(), missing);
         }
-        BlockMappingInfo mappingInfo = BedrockPalette.mappingInfo(BedrockBlockTable.forProtocol(session.codec().getProtocolVersion()), startGame);
+        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(session.codec().getProtocolVersion(), startGame));
         // Boar would read every block, even air, as a full cube.
-        if (BedrockPalette.runtimeIdsUnknown(mappingInfo)) {
+        if (BedrockPalette.runtimeIdsUnknown(content.blocks())) {
             LOG.warn("Boar does not check {}, since it does not know the client's block runtime IDs", session.client().identity().displayName());
-            BedrockPalette.release(mappingInfo);
+            BedrockPalette.release(content.blocks());
             return null;
         }
-        this.adding.put(session, mappingInfo);
+        this.adding.put(session, content);
         try {
             return this.add(session);
         } catch (Throwable e) {
-            // A player that Boar added before it failed keeps its mapping until BoarProcessor.disconnect removes the player.
+            // A player that Boar added before it failed holds its content until it disconnects.
             if (!this.containsKey(session)) {
-                BedrockPalette.release(mappingInfo);
+                BedrockPalette.release(content.blocks());
             }
             throw e;
         } finally {
@@ -100,7 +100,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
 
     @Override
     protected NetworkSession createNetworkSession(Session session) {
-        return new BoariumNetworkSession(session, deviceOs(session.client().clientData()), new BedrockItems.SessionItems(BedrockItems.forProtocol(session.codec().getProtocolVersion()), session.itemDefinitions(), this.getMappingInfo(session)));
+        return new BoariumNetworkSession(session, deviceOs(session.client().clientData()), new BedrockItems.SessionItems(BedrockItems.forProtocol(session.codec().getProtocolVersion()), session.itemDefinitions(), Definitions.ANY_BLOCK, this.getGameContent(session).blocks()));
     }
 
     @Override
@@ -114,12 +114,12 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     }
 
     @Override
-    protected BlockMappingInfo getMappingInfo(Session session) {
-        BlockMappingInfo mappingInfo = this.adding.get(session);
-        if (mappingInfo == null) {
+    protected GameContent getGameContent(Session session) {
+        GameContent content = this.adding.get(session);
+        if (content == null) {
             throw new IllegalStateException("A player is added only with its StartGame");
         }
-        return mappingInfo;
+        return content;
     }
 
     @Override
@@ -189,7 +189,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         return session.client().session().getPeer().getChannel();
     }
 
-    record BoariumNetworkSession(Session session, int deviceOs, BedrockItems.SessionItems items) implements NetworkSession {
+    record BoariumNetworkSession(Session session, int deviceOs, BedrockItems.SessionItems items) implements NetworkSession, BedrockItems.ItemSession {
         @Override
         public String name() {
             return this.session.client().identity().displayName();

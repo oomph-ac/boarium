@@ -1766,14 +1766,14 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:stone", floor.block().toString());
         assertEquals(stone, floor.definition(player).getRuntimeId());
         assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(x, 1, z, 0).isAir()));
-        assertEquals(air, player.mappingInfo.airId());
+        assertEquals(air, player.gameContent.blocks().airId());
         // Without custom blocks, stone has another ID.
-        assertNotEquals(floor.intermediaryId(), player.mappingInfo.toIntermediary().applyAsInt(this.stoneRuntimeId));
+        assertNotEquals(floor.intermediaryId(), player.gameContent.blocks().toIntermediary().applyAsInt(this.stoneRuntimeId));
 
         // The pipe's states are full cubes with IDs of their own, which Boar sends back as the pipe.
         int pipes = 0;
         for (int runtimeId = 0; runtimeId < this.airRuntimeId + 2; runtimeId++) {
-            int id = player.mappingInfo.toIntermediary().applyAsInt(runtimeId);
+            int id = player.gameContent.blocks().toIntermediary().applyAsInt(runtimeId);
             BoarBlockState state = BoarBlockState.create(id, Vector3i.ZERO, 0);
             if (id >= BedrockBlockUnion.get().table().paletteSize()) {
                 assertFalse(state.isAir());
@@ -1967,7 +1967,7 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
         int stairs = this.table().defaultIndex("minecraft:oak_stairs");
-        int water = player.mappingInfo.waterId();
+        int water = player.gameContent.blocks().waterId();
 
         // The block undoOutOfReach clicks
         Vector3i clicked = this.startGame.getPlayerPosition().toInt().add(30, -2, 0);
@@ -6539,7 +6539,7 @@ class BoarSessionTest extends BoarSessionBase {
             place.setClickPosition(Vector3f.from(1, 0.5F, 0.5F));
             this.client.session.get().sendPacket(place);
             awaitOnLoop(session, () -> RECORDER.received.contains(InventoryTransactionPacket.class));
-            assertEquals(this.stoneRuntimeId, onLoop(session, () -> player.mappingInfo.fromIntermediary().applyAsInt(player.compensatedWorld.getBlockState(hole, 0).intermediaryId())));
+            assertEquals(this.stoneRuntimeId, onLoop(session, () -> player.gameContent.blocks().fromIntermediary().applyAsInt(player.compensatedWorld.getBlockState(hole, 0).intermediaryId())));
 
             // Walks east for 15 ticks, then stops with its whole width over the placed block.
             float x = feet.getX() + 0.5F;
@@ -8071,7 +8071,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 2;
         int stone = this.stoneRuntimeId + 2;
-        assertEquals(air, player.mappingInfo.airId());
+        assertEquals(air, player.gameContent.blocks().airId());
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, air, stone, 20));
         Vector3i floor = Vector3i.from((this.startGame.getPlayerPosition().getFloorX() & ~15) + 3, 0, (this.startGame.getPlayerPosition().getFloorZ() & ~15) + 5);
@@ -8095,7 +8095,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 2;
         int stone = this.stoneRuntimeId + 2;
-        assertEquals(air, player.mappingInfo.airId());
+        assertEquals(air, player.gameContent.blocks().airId());
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, air, stone, 20));
         Vector3i floor = Vector3i.from((this.startGame.getPlayerPosition().getFloorX() & ~15) + 3, 0, (this.startGame.getPlayerPosition().getFloorZ() & ~15) + 5);
@@ -8119,14 +8119,14 @@ class BoarSessionTest extends BoarSessionBase {
         this.readItemsOnTheClient();
         int air = this.airRuntimeId + 4;
         int stone = this.stoneRuntimeId + 4;
-        assertEquals(air, player.mappingInfo.airId());
+        assertEquals(air, player.gameContent.blocks().airId());
 
         List<String> violations = this.violationsWhile(player, () -> this.standOnAFloor(session, air, stone, 20));
         Vector3i floor = Vector3i.from((this.startGame.getPlayerPosition().getFloorX() & ~15) + 3, 0, (this.startGame.getPlayerPosition().getFloorZ() & ~15) + 5);
         BoarBlockState floorState = onLoop(session, () -> player.compensatedWorld.getBlockState(floor, 0));
         assertEquals("minecraft:stone", floorState.block().toString());
         assertEquals(stone, floorState.definition(player).getRuntimeId());
-        assertFalse(BedrockPalette.runtimeIdsUnknown(player.mappingInfo));
+        assertFalse(BedrockPalette.runtimeIdsUnknown(player.gameContent.blocks()));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
         assertTrue(onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         assertEquals(List.of(), violations);
@@ -8179,7 +8179,7 @@ class BoarSessionTest extends BoarSessionBase {
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
             session.transfer(next.address()).get(10, TimeUnit.SECONDS);
             assertSame(player, Boar.getInstance().getPlayerManager().get(session));
-            assertFalse(BedrockPalette.released(player.mappingInfo));
+            assertFalse(BedrockPalette.released(player.gameContent.blocks()));
 
             // The next server sends the chunks now, and tearDown closes the first.
             FakeSpectrumServer first = this.server;
@@ -8194,7 +8194,7 @@ class BoarSessionTest extends BoarSessionBase {
             while (Boar.getInstance().getPlayerManager().containsKey(session) && System.nanoTime() < deadline) {
                 Thread.sleep(20);
             }
-            assertTrue(BedrockPalette.released(player.mappingInfo));
+            assertTrue(BedrockPalette.released(player.gameContent.blocks()));
             this.assertNothingFailed();
         } finally {
             next.close();
@@ -8703,7 +8703,7 @@ class BoarSessionTest extends BoarSessionBase {
             this.client.session.get().sendPacket(place);
             awaitOnLoop(session, () -> RECORDER.received.contains(InventoryTransactionPacket.class));
             assertEquals("cubecraft:tiles", onLoop(session, () -> player.compensatedWorld.getBlockState(hole, 0).block().toString()));
-            assertEquals(tiles, onLoop(session, () -> player.mappingInfo.fromIntermediary().applyAsInt(player.compensatedWorld.getBlockState(hole, 0).intermediaryId())));
+            assertEquals(tiles, onLoop(session, () -> player.gameContent.blocks().fromIntermediary().applyAsInt(player.compensatedWorld.getBlockState(hole, 0).intermediaryId())));
 
             // Walks east for 15 ticks, as the client moves on stone, then stops with its whole width over the placed block. The server never sends the block.
             float x = feet.getX() + 0.5F;
@@ -10247,7 +10247,7 @@ class BoarSessionTest extends BoarSessionBase {
     private int customRuntimeId(Session session, BoarPlayer player) throws Exception {
         return onLoop(session, () -> {
             for (int runtimeId = 0; ; runtimeId++) {
-                if (player.mappingInfo.toIntermediary().applyAsInt(runtimeId) >= BedrockBlockUnion.get().table().paletteSize()) {
+                if (player.gameContent.blocks().toIntermediary().applyAsInt(runtimeId) >= BedrockBlockUnion.get().table().paletteSize()) {
                     return runtimeId;
                 }
             }

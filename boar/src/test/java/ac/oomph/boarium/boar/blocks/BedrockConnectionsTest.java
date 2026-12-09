@@ -1,6 +1,7 @@
 package ac.oomph.boarium.boar.blocks;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.content.GameContent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.BlockMappingInfo;
 import ac.boar.anticheat.util.Dimension;
@@ -66,7 +67,7 @@ class BedrockConnectionsTest {
     void world() {
         int airIndex = table.firstIndex("minecraft:air");
         SimpleBlockDefinition air = new SimpleBlockDefinition("minecraft:air", SharedIds.shared(airIndex), table.states(airIndex));
-        this.player = new BoarPlayer(new Offline(), null, null, new BlockMappingInfo(air, air, air, air, IntList.of(air.getRuntimeId()), definition -> false, id -> id, id -> id), null, null, null, Map.of(), false);
+        this.player = new BoarPlayer(new Offline(), null, null, new GameContent(new BlockMappingInfo(air, air, air, air, IntList.of(air.getRuntimeId()), definition -> false, id -> id, id -> id)), null, null, null, Map.of(), false);
         this.player.compensatedWorld.setDimension(Dimension.OVERWORLD);
         // Boar holds a block update back until its sub-chunk is there, so the chunk starts with every sub-chunk.
         BoarChunkSection[] sections = new BoarChunkSection[24];

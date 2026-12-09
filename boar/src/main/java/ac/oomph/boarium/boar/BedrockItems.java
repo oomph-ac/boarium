@@ -13,9 +13,9 @@ import ac.boar.mappings.item.Items;
 import ac.oomph.boarium.boar.blocks.BedrockBlock;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
-import ac.oomph.boarium.protocol.Definitions;
 import org.cloudburstmc.nbt.NbtList;
 import org.cloudburstmc.nbt.NbtMap;
+import org.cloudburstmc.protocol.bedrock.data.definitions.BlockDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
@@ -127,7 +127,7 @@ final class BedrockItems implements ItemStackProvider, ItemMappings {
         if (definition == null || data.getCount() <= 0) {
             return EMPTY;
         }
-        BedrockItem item = ((BoariumPlayerManager.BoariumNetworkSession) session).items().item(definition.getIdentifier());
+        BedrockItem item = ((ItemSession) session).items().item(definition.getIdentifier());
         return item == AIR ? EMPTY : item.stack;
     }
 
@@ -278,6 +278,11 @@ final class BedrockItems implements ItemStackProvider, ItemMappings {
         }
     }
 
+    // A player's NetworkSession, which keeps the items of the player's game
+    interface ItemSession {
+        SessionItems items();
+    }
+
     /**
      * The items of one session: its client version's items, the first server's item definitions, and the items of the server's names that its version does not have.
      * Only used on the client's event loop, where Boar runs.
@@ -287,14 +292,17 @@ final class BedrockItems implements ItemStackProvider, ItemMappings {
         static final int OWN_LIMIT = 1024;
 
         final DefinitionRegistry<ItemDefinition> definitions;
+        // The block definitions of the session's codec, which give the block of an item Boar makes
+        final DefinitionRegistry<BlockDefinition> blockDefinitions;
         private final Version version;
         // The client's block mapping, whose palette has the session's custom blocks
         private final BlockMappingInfo blocks;
         private final Map<String, BedrockItem> own = new HashMap<>();
 
-        SessionItems(Version version, DefinitionRegistry<ItemDefinition> definitions, BlockMappingInfo blocks) {
+        SessionItems(Version version, DefinitionRegistry<ItemDefinition> definitions, DefinitionRegistry<BlockDefinition> blockDefinitions, BlockMappingInfo blocks) {
             this.version = version;
             this.definitions = definitions;
+            this.blockDefinitions = blockDefinitions;
             this.blocks = blocks;
         }
 
@@ -396,11 +404,12 @@ final class BedrockItems implements ItemStackProvider, ItemMappings {
         // The item with the client's runtime ID, from the first server's item list, or air when that list has no such item.
         @Override
         public ItemData toItemData(NetworkSession session) {
-            ItemDefinition definition = this.isEmpty() ? null : ((BoariumPlayerManager.BoariumNetworkSession) session).items().definitions.getDefinition(this.item.name);
+            SessionItems items = ((ItemSession) session).items();
+            ItemDefinition definition = this.isEmpty() ? null : items.definitions.getDefinition(this.item.name);
             if (definition == null) {
                 return ItemData.AIR;
             }
-            return ItemData.builder().definition(definition).count(this.amount).blockDefinition(Definitions.ANY_BLOCK.getDefinition(0)).build();
+            return ItemData.builder().definition(definition).count(this.amount).blockDefinition(items.blockDefinitions.getDefinition(0)).build();
         }
     }
 }

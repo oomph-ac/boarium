@@ -324,7 +324,7 @@ class BedrockItemsTest {
 
     // A session of a client on this protocol
     private static BoariumPlayerManager.BoariumNetworkSession session(int protocol, List<ItemDefinition> items, StartGamePacket startGame) {
-        BedrockItems.SessionItems sessionItems = new BedrockItems.SessionItems(BedrockItems.forProtocol(protocol), Definitions.items(items), BedrockPalette.mappingInfo(BedrockBlockTable.forProtocol(protocol), startGame));
+        BedrockItems.SessionItems sessionItems = new BedrockItems.SessionItems(BedrockItems.forProtocol(protocol), Definitions.items(items), Definitions.ANY_BLOCK, BedrockPalette.mappingInfo(BedrockBlockTable.forProtocol(protocol), startGame));
         return new BoariumPlayerManager.BoariumNetworkSession(null, 0, sessionItems);
     }
 

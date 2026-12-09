@@ -221,7 +221,7 @@ final class BoarProcessor implements Processor {
             if (player.future != null) {
                 player.future.cancel(false);
             }
-            BedrockPalette.release(player.mappingInfo);
+            BedrockPalette.release(player.gameContent.blocks());
         }
     }
 
