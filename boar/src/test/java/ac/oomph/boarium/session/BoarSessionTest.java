@@ -246,6 +246,8 @@ class BoarSessionTest extends BoarSessionBase {
     private static final SimpleItemDefinition SHIELD = new SimpleItemDefinition("minecraft:shield", 387, false);
     // A powder snow bucket, with an ID the fake server gives it
     private static final SimpleItemDefinition POWDER_SNOW_BUCKET = new SimpleItemDefinition("minecraft:powder_snow_bucket", 9010, false);
+    // Scaffolding, with an ID the fake server gives it
+    private static final SimpleItemDefinition SCAFFOLDING = new SimpleItemDefinition("minecraft:scaffolding", 9008, false);
     private static final SimpleItemDefinition BUCKET = new SimpleItemDefinition("minecraft:bucket", 392, false);
     private static final SimpleItemDefinition WATER_BUCKET = new SimpleItemDefinition("minecraft:water_bucket", 394, false);
     // The items of the craft tests that the fake server does not have
@@ -9466,6 +9468,66 @@ class BoarSessionTest extends BoarSessionBase {
                 player.compensatedInventory.inventoryContainer.get(0).getData().getDefinition().getIdentifier(), resends));
         this.assertNothingFailed();
         return after;
+    }
+
+    // ScaffoldingBlockItem::_useOn grows a column up for a click on the top of a spot with scaffolding under it. The client places nothing, and the server puts the block on
+    // the column's top and sends it. Here the player clicks the top of a block the server put on the column, which Boar does not have yet: the click reaches the server,
+    // and Boar writes no block of its own.
+    @Test
+    void forwardsAClickOnTheTopOfAScaffoldingColumnBoarDoesNotHaveYet() throws Exception {
+        assertEquals(List.of(List.of(0, 1), "minecraft:air"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(1, 1, 0)), Vector3i.from(1, 2, 0), 1, Vector3i.from(1, 3, 0)));
+    }
+
+    // Only the scaffolding item grows the column. A click on the air over the column with stone in hand is a click on the air, and Boar drops it.
+    @Test
+    void dropsAClickOnTheAirOverAScaffoldingColumnWithStoneInHand() throws Exception {
+        assertEquals(List.of(List.of(1), "minecraft:air"), this.scaffoldingClick(this.stones(), List.of(Vector3i.from(1, 1, 0)), Vector3i.from(1, 2, 0), 1, Vector3i.from(1, 3, 0)));
+    }
+
+    // With no scaffolding under it, a click on the air with scaffolding in hand is still dropped.
+    @Test
+    void dropsAClickOnTheAirWithScaffoldingInHandAndNoColumnUnderIt() throws Exception {
+        assertEquals(List.of(List.of(1), "minecraft:air"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(1, 1, 0)), Vector3i.from(-1, 1, 0), 1, Vector3i.from(-1, 2, 0)));
+    }
+
+    // A click on the side of a scaffolding with scaffolding behind it places the new scaffolding next to it, as the client does, so Boar has it.
+    @Test
+    void placesScaffoldingNextToTheSideOfAScaffoldingWithScaffoldingBehindIt() throws Exception {
+        assertEquals(List.of(List.of(0, 1), "minecraft:scaffolding"), this.scaffoldingClick(this.scaffoldingInHand(), List.of(Vector3i.from(1, 1, 0), Vector3i.from(2, 1, 0)), Vector3i.from(2, 1, 0), 5, Vector3i.from(3, 1, 0)));
+    }
+
+    // A stack of scaffolding
+    private ItemData scaffoldingInHand() {
+        return ItemData.builder().definition(SCAFFOLDING).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(this.table().defaultIndex("minecraft:scaffolding"))).build();
+    }
+
+    // The action types of the transactions the server gets when the player, on floorEast with scaffolding at these offsets from the floor, clicks this face of the block at
+    // this offset with this item in hand and then the air, and the block Boar then has at the checked offset.
+    private List<Object> scaffoldingClick(ItemData held, List<Vector3i> scaffolds, Vector3i clickedOffset, int face, Vector3i checkedOffset) throws Exception {
+        this.server.items = itemsWith(SCAFFOLDING);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        int scaffolding = this.table().defaultIndex("minecraft:scaffolding");
+        this.holdItem(session, player, held);
+        Vector3i floor = this.floorEast();
+        int[] blocks = new int[4096];
+        Arrays.fill(blocks, this.airRuntimeId);
+        for (int i = 0; i < 4096; i += 16) {
+            blocks[i] = this.stoneRuntimeId;
+        }
+        for (Vector3i offset : scaffolds) {
+            Vector3i at = floor.add(offset);
+            blocks[(at.getX() & 15) << 8 | (at.getZ() & 15) << 4 | at.getY()] = scaffolding;
+        }
+        this.standEast(session, player, 1, subChunk(0, blocks));
+        awaitOnLoop(session, () -> player.compensatedWorld.getBlockState(floor.add(scaffolds.getFirst()), 0).is(Blocks.SCAFFOLDING));
+
+        InventoryTransactionPacket click = this.place(floor.add(clickedOffset), this.startGame.getPlayerPosition(), held);
+        click.setBlockFace(face);
+        List<Integer> toServer = this.clickThenClickAir(session, click);
+        String checked = onLoop(session, () -> player.compensatedWorld.getBlockState(floor.add(checkedOffset), 0).block().toString());
+        this.assertNothingFailed();
+        return List.of(toServer, checked);
     }
 
     // Gives the player this item in hotbar slot 0, which the client then holds.
