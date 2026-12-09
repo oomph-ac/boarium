@@ -9797,6 +9797,103 @@ class BoarSessionTest extends BoarSessionBase {
         return blocks;
     }
 
+    // The player stands in a block that slows an entity inside it, and Boar keeps that block's slowdown for the next move (EntityInsideSystem::tickSetEntityInside picks
+    // it by the block's name).
+    @Test
+    void slowsAPlayerInACobweb() throws Exception {
+        assertEquals(List.of(0.25F, 0.05F, 0.25F), this.playerSlowdownIn("minecraft:web"));
+    }
+
+    @Test
+    void slowsAPlayerInASweetBerryBush() throws Exception {
+        assertEquals(List.of(0.8F, 0.75F, 0.8F), this.playerSlowdownIn("minecraft:sweet_berry_bush"));
+    }
+
+    @Test
+    void slowsAPlayerInPowderSnow() throws Exception {
+        assertEquals(List.of(0.9F, 1.5F, 0.9F), this.playerSlowdownIn("minecraft:powder_snow"));
+    }
+
+    // Boar's slowdown for the next move of a player that stands still for one input on the floor in this block
+    private List<Float> playerSlowdownIn(String name) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.putBlock(session, player, feet, this.table().defaultIndex(name));
+        this.standStill(session, eyes(feet), 6, 1);
+        List<Float> slowdown = onLoop(session, () -> {
+            Vec3 stuck = player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier;
+            return List.of(stuck.x, stuck.y, stuck.z);
+        });
+        this.assertNothingFailed();
+        return slowdown;
+    }
+
+    // A horse whose box reaches into a honey block next to it counts the honey, for the honey's slowdown, and sets no slowdown of a cobweb.
+    @Test
+    void countsTheHoneyAHorseIsIn() throws Exception {
+        String trace = this.horseIn("minecraft:honey_block", Vector3i.from(1, 0, 0));
+        assertTrue(trace.matches("(?s).*horse: inside honey=[1-9].*"), trace);
+        assertFalse(trace.contains("next slowdown=Vec3"), trace);
+    }
+
+    // A horse in a bubble column gets the column's push.
+    @Test
+    void pushesAHorseInABubbleColumn() throws Exception {
+        String trace = this.horseIn("minecraft:bubble_column", Vector3i.ZERO);
+        assertTrue(trace.contains("horse: bubble column at"), trace);
+    }
+
+    // The movement trace of 2 inputs on a horse that stands on the floor, with this block at this offset from its feet
+    private String horseIn(String name, Vector3i offset) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        this.putBlock(session, player, feet.add(offset), this.table().defaultIndex(name));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.horseStep(session, player, feet, 6, false, 0, toClient);
+        this.horseStep(session, player, feet, 7, false, 0, toClient);
+        return onLoop(session, () -> player.getMovementTrace().dump(""));
+    }
+
+    // A boat in a lily pad counts it as a lily pad, which halves its velocity and breaks, and not as honey.
+    @Test
+    void countsTheLilyPadABoatIsIn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.putBlock(session, player, feet, this.table().defaultIndex("minecraft:waterlily"));
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + 0.375F, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (int tick = 6; tick < 8; tick++) {
+            PlayerAuthInputPacket ride = authInput();
+            ride.setRotation(Vector3f.from(0, -90, -90));
+            ride.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            ride.setPredictedVehicle(BOAT_UNIQUE_ID);
+            ride.setVehicleRotation(Vector2f.ZERO);
+            ride.setPosition(boatAt);
+            ride.setTick(tick);
+            this.toServer(ride, toClient);
+        }
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(trace.matches("(?s).*boat: inside honey=0 .*lily=[1-9].*"), trace);
+    }
+
+    // Has the server put this block at this spot and waits until Boar has it.
+    private void putBlock(Session session, BoarPlayer player, Vector3i position, int runtimeId) throws Exception {
+        this.readItemsOnTheClient();
+        this.server.send(this.blockUpdate(position, runtimeId));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> !player.compensatedWorld.getBlockState(position, 0).isAir());
+    }
+
     // Gives the player this item in hotbar slot 0, which the client then holds.
     private void holdItem(Session session, BoarPlayer player, ItemData item) throws Exception {
         this.giveAndAcknowledge(session, player, 0, item);
