@@ -80,6 +80,7 @@ class MovementSnapshotComponentTest {
         player.stateVector.prevPosition = new Vec3(9.5F, 64, 19.5F);
         player.aabbShape.boundingBox = BOX;
         player.nativeOriginY = 65.62F;
+        player.boxFromPosition = true;
 
         player.stateVector.velocity = new Vec3(0.1F, -0.08F, 0.2F);
         player.lastTickFinalVelocity = new Vec3(0.3F, -0.1F, 0.4F);
@@ -128,6 +129,7 @@ class MovementSnapshotComponentTest {
         set(player.stateVector.prevPosition, -4, -5, -6);
         player.aabbShape.boundingBox = new Box(0, 0, 0, 0.6F, 1.8F, 0.6F);
         player.nativeOriginY = 0;
+        player.boxFromPosition = false;
 
         set(player.stateVector.velocity, 7, 8, 9);
         set(player.lastTickFinalVelocity, 7, 8, 9);
@@ -176,6 +178,7 @@ class MovementSnapshotComponentTest {
         assertVec(player.stateVector.prevPosition, 9.5F, 64, 19.5F);
         assertBox(BOX, player.aabbShape.boundingBox);
         assertEquals(65.62F, player.nativeOriginY);
+        assertTrue(player.boxFromPosition);
 
         assertVec(player.stateVector.velocity, 0.1F, -0.08F, 0.2F);
         assertVec(player.lastTickFinalVelocity, 0.3F, -0.1F, 0.4F);

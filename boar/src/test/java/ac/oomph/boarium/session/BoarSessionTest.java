@@ -160,6 +160,7 @@ import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
@@ -3981,25 +3982,26 @@ class BoarSessionTest extends BoarSessionBase {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.standsOnTheFloorTop(session, player, feet, 6, toClient);
         this.serverFlags(true, false);
         awaitOnLoop(session, player::isImmobile);
-        List<BedrockPacket> toClient = new ArrayList<>();
         List<Boolean> stops = new ArrayList<>();
         List<String> violations = this.violationsWhile(player, () -> {
-            PlayerAuthInputPacket start = heldSprint(eyes(feet), Vector3f.from(0, -0.0784F, 0), 6);
+            PlayerAuthInputPacket start = heldSprint(eyesOnTheFloorTop(feet), Vector3f.ZERO, 8);
             start.getInputData().add(PlayerAuthInputData.START_SPRINTING);
             stops.add(this.toServer(start, toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
             if (serverSprints) {
                 this.serverFlags(true, true);
             }
-            for (int tick = 7; tick < 10; tick++) {
-                stops.add(this.toServer(heldSprint(eyes(feet), Vector3f.from(0, -0.0784F, 0), tick), toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            for (int tick = 9; tick < 12; tick++) {
+                stops.add(this.toServer(heldSprint(eyesOnTheFloorTop(feet), Vector3f.ZERO, tick), toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
             }
             this.serverFlags(false, serverSprints && !stops.contains(true));
 
             float x = feet.getX() + 0.5F;
             Vec3 velocity = Vec3.ZERO.clone();
-            for (int tick = 10; tick < 30; tick++) {
+            for (int tick = 12; tick < 32; tick++) {
                 velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.13F, -90));
                 x += velocity.x;
                 velocity = velocity.multiply(0.546F, 1, 0.546F);
@@ -4012,6 +4014,424 @@ class BoarSessionTest extends BoarSessionBase {
         assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
         assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
         this.assertNothingFailed();
+    }
+
+    // A player walks east on a stone floor and the server freezes it (NO_AI) mid-walk. The client stops where it is on the first input after the flags, and stands there
+    // while it still holds forward. Then the server frees it and it walks on from rest on the ground. Boar flags nothing and corrects nothing.
+    @Test
+    void standsStillWhenFrozenMidWalk() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.standsOnTheFloorTop(session, player, feet, 6, toClient);
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int tick = 8; tick < 16; tick++) {
+                this.toServer(this.following(session, player, tick, 0.1F), toClient);
+            }
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            Vec3 stop = onLoop(session, () -> player.stateVector.position.clone());
+            assertEquals(feet.getY(), stop.y, 1.0E-6F);
+            float eyes = onLoop(session, player::getPlayerYOffset);
+            for (int tick = 16; tick < 22; tick++) {
+                this.toServer(heldForwardAt(Vector3f.from(stop.x, stop.y + eyes, stop.z), Vector3f.ZERO, tick), toClient);
+                // SetPreviousPositionSystem still runs on a frozen input, so the previous position is where the player stands.
+                assertEquals(onLoop(session, () -> player.stateVector.position.toString()), onLoop(session, () -> player.stateVector.prevPosition.toString()), "previous position " + tick);
+            }
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            float x = stop.x;
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 22; tick < 32; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldForwardAt(Vector3f.from(x, stop.y + eyes, stop.z), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // As above, on a floor whose top is at Y 256. There the eyes the client sends round to a float step, and Boar puts the feet 0.000015 inside the stone. The first move
+    // after the freeze asks for no Y and only lifts the box out of that step, which is no vertical collision: the player keeps the ground. Boar flags nothing and corrects nothing.
+    @Test
+    void keepsTheGroundAfterAFreezeOnAHighFloor() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        float eyes = feet.getY() + 1.62001F;
+        List<String> violations = this.violationsWhile(player, () -> {
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 6; tick < 12; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldForwardAt(Vector3f.from(x, eyes, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
+            }
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            float stop = x;
+            assertTrue(onLoop(session, () -> player.stateVector.position.y) < feet.getY(), "Boar's feet are not inside the floor");
+            for (int tick = 12; tick < 16; tick++) {
+                this.toServer(heldForwardAt(Vector3f.from(stop, eyes, feet.getZ() + 0.5F), Vector3f.ZERO, tick), toClient);
+            }
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            velocity = Vec3.ZERO.clone();
+            for (int tick = 16; tick < 26; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldForwardAt(Vector3f.from(x, eyes, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // A server teleport puts the player on the floor at Y 256. The client builds its box from the position, so its feet are the same float step inside the stone as
+    // Boar's (ActorSetPosSystemImpl::_tickActorUpdatePositionAndAABBSystem2). Its first walking move asks for no Y and lifts the box out of the stone, which is a vertical
+    // collision, so it leaves the ground and walks its second input in the air. Boar flags nothing and corrects nothing.
+    @Test
+    void walksInTheAirAfterATeleportOntoAHighFloor() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        Vector3f target = Vector3f.from(feet.getX() + 0.5F, 257.62F, feet.getZ() + 2.5F);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.teleportsOnto(session, player, target, 6, toClient);
+            this.walksOffTheStoneStep(target, 7, toClient);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // As above, but the server freezes the player (NO_AI) right after the teleport. A frozen client does not move, so its box stays where the teleport put it. When the
+    // server frees it, its first walking move lifts the box out of the stone as above, and it walks its second input in the air. Boar flags nothing and corrects nothing.
+    @Test
+    void walksInTheAirAfterAFreezeThatStartsRightAfterATeleport() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        Vector3f target = Vector3f.from(feet.getX() + 0.5F, 257.62F, feet.getZ() + 2.5F);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.teleportsOnto(session, player, target, 6, toClient);
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            for (int tick = 7; tick < 11; tick++) {
+                this.toServer(heldForwardAt(target, Vector3f.ZERO, tick), toClient);
+            }
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            this.walksOffTheStoneStep(target, 11, toClient);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // As above, but the freeze starts in the first inputs after a dimension change (sinceLoadingScreen 0), as a minigame that changes dimension and freezes its players
+    // for the countdown does. Boar takes those inputs on its exempt path, which comes before the immobile one, but the frozen client still does not move. So its box
+    // still comes from the teleport, and its walk after the freeze leaves the ground. Boar flags nothing and corrects nothing.
+    @Test
+    void walksInTheAirAfterAFreezeThatStartsRightAfterATeleportAndADimensionChange() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        Vector3f target = Vector3f.from(feet.getX() + 0.5F, 257.62F, feet.getZ() + 2.5F);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.teleportsOnto(session, player, target, 6, toClient);
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            onLoop(session, () -> {
+                player.sinceLoadingScreen = 0;
+                return null;
+            });
+            for (int tick = 7; tick < 14; tick++) {
+                this.toServer(heldForwardAt(target, Vector3f.ZERO, tick), toClient);
+            }
+            assertTrue(onLoop(session, () -> player.boxFromPosition), "the frozen exempt inputs cleared boxFromPosition");
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            this.walksOffTheStoneStep(target, 14, toClient);
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // After the teleport above, the player walks off the stone step and on along the floor. Its box now comes from its own moves and stands on the floor, while Boar's
+    // feet are one float step inside it. The server then freezes it and frees it, and it walks on along the ground as in keepsTheGroundAfterAFreezeOnAHighFloor. Boar
+    // flags nothing and corrects nothing.
+    @Test
+    void keepsTheGroundAfterAFreezeThatFollowsAWalkAfterATeleport() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        Vector3f target = Vector3f.from(feet.getX() + 0.5F, 257.62F, feet.getZ() + 2.5F);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.teleportsOnto(session, player, target, 6, toClient);
+            float x = this.walksOffTheStoneStep(target, 7, toClient);
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            for (int tick = 17; tick < 21; tick++) {
+                this.toServer(heldForwardAt(Vector3f.from(x, target.getY(), target.getZ()), Vector3f.ZERO, tick), toClient);
+            }
+            assertTrue(onLoop(session, () -> player.stateVector.position.y) < 256, "Boar's feet are not inside the stone");
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 21; tick < 31; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldForwardAt(Vector3f.from(x, target.getY(), target.getZ()), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // A cheat on the floor at Y 256 sinks its claims 0.000046 into the stone while frozen: 1.5 float steps of its eyes' Y, below the acceptance threshold, so Boar takes them.
+    // The first move after the freeze lifts the box out of more than one float step, which is a vertical collision, so the player is in the air on its next input. The
+    // cheat walks on along the ground, and Boar flags it.
+    @Test
+    void flagsAFrozenPlayerThatSinksMoreThanOneFloatStep() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, toClient);
+        List<String> violations = this.walksOnAfterAFreezeAt(session, player, feet, 257.61996F, 6, toClient);
+        assertTrue(violations.stream().anyMatch(violation -> violation.contains(" o: ")), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // A cheat of box height 2 stands on the floor at Y 256 under a stone roof at Y 258. While frozen it claims to hover 0.00003 over the floor, below the acceptance
+    // threshold, so its box top is that far inside the roof. The first move after the freeze asks for no Y and the roof pushes the box down, which is a vertical
+    // collision, so the player is in the air on its next input. The cheat walks on along the ground, and Boar flags it.
+    @Test
+    void flagsAFrozenPlayerThatARoofPushesDown() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3i feet = this.restsOnAHighFloor(session, player, true, toClient);
+        SetEntityDataPacket tall = new SetEntityDataPacket();
+        tall.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        tall.getMetadata().put(EntityDataTypes.HEIGHT, 2.0F);
+        this.server.send(tall);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, () -> player.dimensions.height() == 2.0F);
+        List<String> violations = this.walksOnAfterAFreezeAt(session, player, feet, 257.62003F, 6, toClient);
+        assertTrue(violations.stream().anyMatch(violation -> violation.contains(" o: ")), violations.toString());
+        this.assertNothingFailed();
+    }
+
+    // Freezes the player, sends 4 frozen inputs with these eyes from this tick, frees it, and walks east along the ground with these eyes for 8 inputs. Returns the
+    // violations.
+    private List<String> walksOnAfterAFreezeAt(Session session, BoarPlayer player, Vector3i feet, float eyes, long tick, List<BedrockPacket> toClient) throws Exception {
+        return this.violationsWhile(player, () -> {
+            long next = tick;
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            float x = feet.getX() + 0.5F;
+            for (int i = 0; i < 4; i++) {
+                this.toServer(heldForwardAt(Vector3f.from(x, eyes, feet.getZ() + 0.5F), Vector3f.ZERO, next++), toClient);
+            }
+            assertEquals(eyes - onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.stateVector.position.y), "Boar took the claims");
+            this.serverFlags(false, false);
+            awaitOnLoop(session, () -> !player.isImmobile());
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int i = 0; i < 8; i++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.toServer(heldForwardAt(Vector3f.from(x, eyes, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), next++), toClient);
+            }
+            return null;
+        });
+    }
+
+    // The floor at Y 256 (floorBelow256) next to the start, and 5 inputs at rest on it with the eyes at the client's offset above the floor top. Returns the feet.
+    private Vector3i restsOnAHighFloor(Session session, BoarPlayer player, List<BedrockPacket> toClient) throws Exception {
+        return this.restsOnAHighFloor(session, player, false, toClient);
+    }
+
+    // As above, with a stone roof whose bottom is at Y 258 if roof is true.
+    private Vector3i restsOnAHighFloor(Session session, BoarPlayer player, boolean roof, List<BedrockPacket> toClient) throws Exception {
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(chunkX);
+        chunk.setChunkZ(chunkZ);
+        chunk.setDimension(0);
+        chunk.setSubChunksLength(roof ? 2 : 1);
+        ByteBuf data = floorBelow256(this.airRuntimeId, this.stoneRuntimeId);
+        if (roof) {
+            // Sub-chunk version 9, one layer, at sub-chunk Y 16, one bit per block: stone at Y 258, bits 2 and 18 of each word
+            data.writeByte(9).writeByte(1).writeByte(16);
+            data.writeByte(1 << 1 | 1);
+            for (int word = 0; word < 4096 / 32; word++) {
+                data.writeIntLE(1 << 2 | 1 << 18);
+            }
+            VarInts.writeInt(data, 2);
+            VarInts.writeInt(data, this.airRuntimeId);
+            VarInts.writeInt(data, this.stoneRuntimeId);
+        }
+        chunk.setData(data);
+        this.server.send(chunk);
+        this.server.send(new Flush());
+        Vector3i feet = Vector3i.from((chunkX << 4) + 3, 256, (chunkZ << 4) + 5);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!onLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir())) {
+            assertTrue(System.nanoTime() < deadline, "no floor within 10 seconds");
+            this.answerLatency();
+            Thread.sleep(20);
+        }
+        for (int tick = 1; tick <= 5; tick++) {
+            PlayerAuthInputPacket rest = authInput();
+            rest.setRotation(Vector3f.from(0, -90, -90));
+            rest.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62001F, feet.getZ() + 0.5F));
+            rest.setDelta(Vector3f.from(0, -0.0784F, 0));
+            rest.setTick(tick);
+            this.toServer(rest, toClient);
+        }
+        return feet;
+    }
+
+    // A server teleport to these eyes, on the ground, and the input that handles it at this tick. The feet of eyes 257.62 are 255.99998, one float step inside the stone.
+    private void teleportsOnto(Session session, BoarPlayer player, Vector3f eyes, long tick, List<BedrockPacket> toClient) throws Exception {
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(eyes);
+        teleport.setRotation(Vector3f.from(0, -90, -90));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        teleport.setOnGround(true);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MovePlayerPacket.class);
+        awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
+        PlayerAuthInputPacket handle = authInput();
+        handle.setRotation(Vector3f.from(0, -90, -90));
+        handle.setPosition(eyes);
+        handle.setDelta(Vector3f.ZERO);
+        handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+        handle.setTick(tick);
+        this.toServer(handle, toClient);
+        assertTrue(onLoop(session, () -> player.stateVector.position.y) < 256, "Boar's feet are not inside the stone");
+    }
+
+    // The client walks east from rest at these eyes, from this tick, with its box one float step inside the stone. The first move asks for no Y, so the lift out of the
+    // stone is a vertical collision and the client leaves the ground: ground speed 0.1 and ground friction for that move, then the second input in the air with air
+    // speed 0.02, which falls back onto the floor. Then 8 more inputs on the ground. Returns the last X.
+    private float walksOffTheStoneStep(Vector3f eyes, long tick, List<BedrockPacket> toClient) throws Exception {
+        float x = eyes.getX();
+        Vec3 velocity = MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90);
+        x += velocity.x;
+        velocity = velocity.multiply(0.546F, 1, 0.546F);
+        this.toServer(heldForwardAt(Vector3f.from(x, eyes.getY(), eyes.getZ()), Vector3f.from(velocity.x, -0.0784F, 0), tick++), toClient);
+        velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.02F, -90));
+        x += velocity.x;
+        velocity = velocity.multiply(0.91F, 1, 0.91F);
+        this.toServer(heldForwardAt(Vector3f.from(x, eyes.getY(), eyes.getZ()), Vector3f.from(velocity.x, -0.0784F, 0), tick++), toClient);
+        for (int i = 0; i < 8; i++) {
+            velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
+            x += velocity.x;
+            velocity = velocity.multiply(0.546F, 1, 0.546F);
+            this.toServer(heldForwardAt(Vector3f.from(x, eyes.getY(), eyes.getZ()), Vector3f.from(velocity.x, -0.0784F, 0), tick++), toClient);
+        }
+        return x;
+    }
+
+    // A stone floor at Y 255, the top block of the sub-chunk at Y 240, with air above it.
+    private static ByteBuf floorBelow256(int air, int stone) {
+        ByteBuf data = Unpooled.buffer();
+        // Sub-chunk version 9, one layer, at sub-chunk Y 15
+        data.writeByte(9).writeByte(1).writeByte(15);
+        // One bit per block, with runtime IDs in the palette
+        data.writeByte(1 << 1 | 1);
+        // Blocks are indexed x << 8 | z << 4 | y, so in each 32-block word the blocks at Y 15 are bits 15 and 31.
+        for (int word = 0; word < 4096 / 32; word++) {
+            data.writeIntLE(1 << 15 | 1 << 31);
+        }
+        VarInts.writeInt(data, 2);
+        VarInts.writeInt(data, air);
+        VarInts.writeInt(data, stone);
+        return data;
+    }
+
+    // As above, but a cheat walks on while frozen. Boar flags it and corrects it.
+    @Test
+    void flagsAFrozenPlayerThatWalks() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.standsOnTheFloorTop(session, player, feet, 6, toClient);
+        List<String> violations = this.violationsWhile(player, () -> {
+            for (int tick = 8; tick < 16; tick++) {
+                this.toServer(this.following(session, player, tick, 0.1F), toClient);
+            }
+            this.serverFlags(true, false);
+            awaitOnLoop(session, player::isImmobile);
+            for (int tick = 16; tick < 22; tick++) {
+                this.toServer(this.following(session, player, tick, 0.1F), toClient);
+            }
+            return null;
+        });
+        assertTrue(violations.stream().anyMatch(violation -> violation.contains(" o: ")), violations.toString());
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // Two inputs at rest with the eyes at the client's offset above the floor top, from this tick. standOnAFloor puts the eyes 1.62 above it, which leaves Boar 0.00001
+    // inside the stone. After these Boar stands on the floor top.
+    private void standsOnTheFloorTop(Session session, BoarPlayer player, Vector3i feet, long tick, List<BedrockPacket> toClient) throws Exception {
+        for (int i = 0; i < 2; i++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(eyesOnTheFloorTop(feet));
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.setTick(tick + i);
+            this.toServer(input, toClient);
+        }
+        assertEquals(feet.getY(), onLoop(session, () -> player.stateVector.position.y), 1.0E-6F);
+    }
+
+    private static Vector3f eyesOnTheFloorTop(Vector3i feet) {
+        return Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62001F, feet.getZ() + 0.5F);
+    }
+
+    // An input of a client that faces east and holds forward, at these eyes with this delta.
+    private static PlayerAuthInputPacket heldForwardAt(Vector3f eyes, Vector3f delta, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(eyes);
+        input.setDelta(delta);
+        input.getInputData().add(PlayerAuthInputData.UP);
+        input.setMotion(Vector2f.from(0, 1));
+        input.setRawMoveVector(Vector2f.from(0, 1));
+        input.setAnalogMoveVector(Vector2f.from(0, 1));
+        input.setTick(tick);
+        return input;
     }
 
     // An input of a sprinting client that faces east and holds forward and the sprint key, at these eyes with this delta.
