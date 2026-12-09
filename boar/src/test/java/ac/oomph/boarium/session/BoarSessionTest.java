@@ -244,6 +244,8 @@ class BoarSessionTest extends BoarSessionBase {
     private static final int BUNDLE_ID = 1;
     // The results of the recipes of the craft test, which are items of the fake server
     private static final SimpleItemDefinition SHIELD = new SimpleItemDefinition("minecraft:shield", 387, false);
+    // A powder snow bucket, with an ID the fake server gives it
+    private static final SimpleItemDefinition POWDER_SNOW_BUCKET = new SimpleItemDefinition("minecraft:powder_snow_bucket", 9010, false);
     private static final SimpleItemDefinition BUCKET = new SimpleItemDefinition("minecraft:bucket", 392, false);
     private static final SimpleItemDefinition WATER_BUCKET = new SimpleItemDefinition("minecraft:water_bucket", 394, false);
     // The items of the craft tests that the fake server does not have
@@ -9402,6 +9404,68 @@ class BoarSessionTest extends BoarSessionBase {
         List<Integer> toServer = this.clickThenClickAir(session, click);
         this.assertNothingFailed();
         return toServer;
+    }
+
+    // BucketItem::_useOn ends a bucket's click with the bucket's own step. Geyser's powder snow bucket is also a block item, whose block step must not place a second time.
+    // On short grass the bucket puts powder snow over the grass, and the hand holds the empty bucket.
+    @Test
+    void putsPowderSnowOnceOverShortGrass() throws Exception {
+        assertEquals(List.of("minecraft:short_grass", "minecraft:powder_snow", "minecraft:bucket", 0), this.powderSnowBucketOn(Vector3i.from(1, 1, 0), 1));
+    }
+
+    // On the stone floor the bucket puts powder snow on it, and Boar sends the client no block, so the powder snow does not flicker.
+    @Test
+    void putsPowderSnowOnTheFloorWithNoResync() throws Exception {
+        assertEquals(List.of("minecraft:stone", "minecraft:powder_snow", "minecraft:bucket", 0), this.powderSnowBucketOn(Vector3i.from(-1, 0, 0), 1));
+    }
+
+    // On the east side of the floor's last stone, next to a chunk the server did not send, Boar's write of the powder snow waits for the chunk. The hand still holds
+    // the empty bucket.
+    @Test
+    void putsPowderSnowOnceInAChunkThatIsNotLoaded() throws Exception {
+        assertEquals(List.of("minecraft:stone", "minecraft:air", "minecraft:bucket", 0), this.powderSnowBucketOn(Vector3i.from(10, 0, 0), 5));
+    }
+
+    // The player, with feet on floorEast, clicks this face of the block at this offset from the floor with a powder snow bucket. The floor holds stone at Y 0, and
+    // short grass at 1, 1, 0 from it. Returns the clicked block, the block next to that face, the item in the hand and the count of the blocks Boar then sends the client
+    // at the spot next to that face.
+    private List<Object> powderSnowBucketOn(Vector3i offset, int face) throws Exception {
+        this.server.items = itemsWith(POWDER_SNOW_BUCKET);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        ItemData bucket = ItemData.builder().definition(POWDER_SNOW_BUCKET).count(1).build();
+        this.holdItem(session, player, bucket);
+        Vector3i floor = this.floorEast();
+        int[] blocks = new int[4096];
+        Arrays.fill(blocks, this.airRuntimeId);
+        for (int i = 0; i < 4096; i += 16) {
+            blocks[i] = this.stoneRuntimeId;
+        }
+        blocks[((floor.getX() + 1) & 15) << 8 | (floor.getZ() & 15) << 4 | 1] = this.table().defaultIndex("minecraft:short_grass");
+        this.standEast(session, player, 1, subChunk(0, blocks));
+        Vector3i clicked = floor.add(offset);
+        Vector3i next = face == 5 ? clicked.add(1, 0, 0) : clicked.up();
+        if (face == 5) {
+            assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoaded(next.getX(), next.getZ())));
+        }
+        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(clicked, 0).isAir());
+
+        this.client.received.clear();
+        InventoryTransactionPacket click = this.place(clicked, this.startGame.getPlayerPosition(), bucket);
+        click.setBlockFace(face);
+        this.clickThenClickAir(session, click);
+        int resent = 0;
+        for (BedrockPacket packet; (packet = this.client.received.poll(500, TimeUnit.MILLISECONDS)) != null; ) {
+            if (packet instanceof UpdateBlockPacket update && update.getBlockPosition().equals(next)) {
+                resent++;
+            }
+        }
+        final int resends = resent;
+        List<Object> after = onLoop(session, () -> List.of(player.compensatedWorld.getBlockState(clicked, 0).block().toString(),
+                player.compensatedWorld.getBlockState(next, 0).block().toString(),
+                player.compensatedInventory.inventoryContainer.get(0).getData().getDefinition().getIdentifier(), resends));
+        this.assertNothingFailed();
+        return after;
     }
 
     // Gives the player this item in hotbar slot 0, which the client then holds.
