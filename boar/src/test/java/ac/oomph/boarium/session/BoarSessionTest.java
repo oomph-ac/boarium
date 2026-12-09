@@ -78,7 +78,9 @@ import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
 import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
+import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
+import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
 import org.cloudburstmc.protocol.bedrock.data.TrimMaterial;
@@ -9548,6 +9550,251 @@ class BoarSessionTest extends BoarSessionBase {
         String checked = onLoop(session, () -> player.compensatedWorld.getBlockState(floor.add(checkedOffset), 0).block().toString());
         this.assertNothingFailed();
         return List.of(toServer, checked);
+    }
+
+    // A block the player places next to a chunk the server did not send waits in Boar's world, so Boar reads air there. The placement is still unanswered, so a click on
+    // its top is no click on the air, and it reaches the server.
+    @Test
+    void forwardsAClickOnAPlacedBlockBoarHasNotWrittenYet() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i edge = this.floorEast().add(10, 0, 0);
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i placed = edge.add(1, 0, 0);
+        InventoryTransactionPacket side = this.place(edge, this.startGame.getPlayerPosition(), stones());
+        side.setBlockFace(5);
+        this.client.session.get().sendPacket(side);
+        assertEquals(List.of(0, 0, 1), this.clickThenClickAir(session, this.place(placed, this.startGame.getPlayerPosition(), stones())));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(placed, 0).isAir() && player.ghostBlocks.isUnansweredPlacement(placed)));
+        this.assertNothingFailed();
+    }
+
+    // With a ghost block chain of 1 allowed, the player places stone on the floor and the server sends back air there: it refused the placement. Before the client has
+    // that air, it clicks the top of its stone. Boar drops the click and writes no block for it. It sends the client the spot over the stone, but not the stone, whose
+    // air is on its way.
+    @Test
+    void dropsAClickOnARefusedPlacement() throws Exception {
+        int chain = Boar.getConfig().maxGhostBlockChain();
+        Boar.getConfig().setMaxGhostBlockChain(1);
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            this.holdStones(session, player, 0);
+            Vector3i floor = this.floorEast();
+            this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+            Vector3i first = floor.add(1, 1, 0);
+            this.client.session.get().sendPacket(this.place(floor.add(1, 0, 0), this.startGame.getPlayerPosition(), stones()));
+            awaitOnLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(first));
+            this.server.send(this.blockUpdate(first, this.airRuntimeId));
+            this.server.send(new Flush());
+            awaitOnLoop(session, () -> player.ghostBlocks.hasPendingServerUpdate(first));
+            this.client.received.clear();
+
+            assertEquals(List.of(0, 1), this.clickThenClickAir(session, this.place(first, this.startGame.getPlayerPosition(), stones())));
+            assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(first.up(), 0).isAir()));
+            List<UpdateBlockPacket> resent = this.blocksTheClientGets();
+            assertTrue(resent.stream().anyMatch(update -> update.getBlockPosition().equals(first.up())), resent.toString());
+            assertTrue(resent.stream().noneMatch(update -> update.getBlockPosition().equals(first) && update.getDefinition().getRuntimeId() == this.stoneRuntimeId), resent.toString());
+            this.assertNothingFailed();
+        } finally {
+            Boar.getConfig().setMaxGhostBlockChain(chain);
+        }
+    }
+
+    // A click on the top of the air over the floor is dropped, and Boar sends the client the air it clicked and the spot over it.
+    @Test
+    void resyncsTheSpotsOfADroppedClickOnTheAir() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i clicked = this.floorEast().add(1, 1, 0);
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.client.received.clear();
+        assertEquals(List.of(1), this.clickThenClickAir(session, this.place(clicked, this.startGame.getPlayerPosition(), stones())));
+        List<Vector3i> resent = this.blocksTheClientGets().stream().map(UpdateBlockPacket::getBlockPosition).toList();
+        assertTrue(resent.containsAll(List.of(clicked, clicked.up())), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // A block placed in the player's own spot is refused. The click still reaches the server, Boar writes no block and sends the client the spot.
+    @Test
+    void resyncsTheSpotOfAPlacementInsideThePlayer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i floor = this.floorEast();
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.client.received.clear();
+        assertEquals(List.of(0, 1), this.clickThenClickAir(session, this.place(floor, this.startGame.getPlayerPosition(), stones())));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(floor.up(), 0).isAir()));
+        List<Vector3i> resent = this.blocksTheClientGets().stream().map(UpdateBlockPacket::getBlockPosition).toList();
+        assertTrue(resent.contains(floor.up()), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // A click on a stone 16 blocks away is out of reach and does not reach the server. Boar sends the client the stone and the spot on its top, where the client may have put a block.
+    @Test
+    void resyncsTheSpotsOfAClickOutOfReach() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i floor = this.floorEast();
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.sendChunk((floor.getX() >> 4) + 1, floor.getZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk((floor.getX() >> 4) + 1, floor.getZ() >> 4) != null);
+        Vector3i clicked = floor.add(16, 0, 0);
+        this.client.received.clear();
+        assertEquals(List.of(1), this.clickThenClickAir(session, this.place(clicked, this.startGame.getPlayerPosition(), stones())));
+        List<Vector3i> resent = this.blocksTheClientGets().stream().map(UpdateBlockPacket::getBlockPosition).toList();
+        assertTrue(resent.containsAll(List.of(clicked, clicked.up())), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // A break click with a hotbar slot past 8 is refused. The server does not get it and so never sends the block back, so Boar sends the client the clicked block and the spot on its face.
+    @Test
+    void resyncsTheSpotsOfARefusedBreakClick() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i clicked = this.floorEast().add(1, 0, 0);
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        InventoryTransactionPacket click = this.place(clicked, this.startGame.getPlayerPosition(), stones());
+        click.setActionType(2);
+        click.setHotbarSlot(9);
+        this.client.received.clear();
+        this.client.session.get().sendPacket(click);
+        this.client.session.get().sendPacket(hold(0));
+        List<BedrockPacket> toServer = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
+            toServer.add(packet);
+        }
+        assertTrue(toServer.stream().noneMatch(InventoryTransactionPacket.class::isInstance), toServer.toString());
+        List<Vector3i> resent = this.blocksTheClientGets().stream().map(UpdateBlockPacket::getBlockPosition).toList();
+        assertTrue(resent.containsAll(List.of(clicked, clicked.up())), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // A break of a block 13 blocks above the feet is out of reach. Boar takes it from the input and sends the client that block, which the server never sends back.
+    @Test
+    void resendsABlockOutOfReachOfABreak() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i far = feet.add(0, 13, 0);
+        List<Vector3i> resent = this.blocksAfterBreakActions(feet, PlayerActionType.START_BREAK, far);
+        assertTrue(resent.contains(far), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // A break that moves to another block before the first one breaks. Boar sends the client the first block, which the client may have cracked or broken.
+    @Test
+    void resendsTheFirstBlockWhenABreakMovesToAnother() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i floor = this.floorEast();
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        List<Vector3i> resent = this.blocksAfterBreakActions(feet, PlayerActionType.START_BREAK, floor.add(1, 0, 0), PlayerActionType.BLOCK_CONTINUE_DESTROY, floor.add(2, 0, 0));
+        assertTrue(resent.contains(floor.add(1, 0, 0)), resent.toString());
+        this.assertNothingFailed();
+    }
+
+    // Sends an input of a player standing in this block with these block actions, all at the face up, and returns the spots of the blocks the client gets after it.
+    private List<Vector3i> blocksAfterBreakActions(Vector3i feet, Object... actionsAndPositions) throws Exception {
+        this.readItemsOnTheClient();
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(eyes(feet));
+        input.setDelta(Vector3f.from(0, -0.0784F, 0));
+        input.setTick(1);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS);
+        for (int i = 0; i < actionsAndPositions.length; i += 2) {
+            PlayerBlockActionData action = new PlayerBlockActionData();
+            action.setAction((PlayerActionType) actionsAndPositions[i]);
+            action.setBlockPosition((Vector3i) actionsAndPositions[i + 1]);
+            action.setFace(1);
+            input.getPlayerActions().add(action);
+        }
+        this.client.received.clear();
+        this.client.session.get().sendPacket(input);
+        return this.blocksTheClientGets().stream().map(UpdateBlockPacket::getBlockPosition).toList();
+    }
+
+    // Once the client has the server's answer to a placement, Boar no longer marks the spot as unanswered or as waiting for a server block.
+    @Test
+    void clearsThePlacementMarksAtTheServersAnswer() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i floor = this.floorEast();
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i placed = floor.add(1, 1, 0);
+        this.client.session.get().sendPacket(this.place(floor.add(1, 0, 0), this.startGame.getPlayerPosition(), stones()));
+        awaitOnLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed));
+        this.server.send(this.blockUpdate(placed, this.stoneRuntimeId));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateBlockPacket.class);
+        awaitOnLoop(session, () -> !player.ghostBlocks.isUnansweredPlacement(placed) && !player.ghostBlocks.hasPendingServerUpdate(placed));
+        this.assertNothingFailed();
+    }
+
+    // A placement the server never answers is no longer unanswered after 200 of the player's ticks.
+    @Test
+    void forgetsAnUnansweredPlacementAfter200Ticks() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i floor = this.floorEast();
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i placed = floor.add(1, 1, 0);
+        this.client.session.get().sendPacket(this.place(floor.add(1, 0, 0), this.startGame.getPlayerPosition(), stones()));
+        awaitOnLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed));
+        this.standStill(session, eyes(feet), 1, 205);
+        assertFalse(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
+        this.assertNothingFailed();
+    }
+
+    // A change of dimension forgets the placements of the old dimension once the client has it.
+    @Test
+    void forgetsThePlacementsAtAChangeOfDimension() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        Vector3i floor = this.floorEast();
+        this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i placed = floor.add(1, 1, 0);
+        this.client.session.get().sendPacket(this.place(floor.add(1, 0, 0), this.startGame.getPlayerPosition(), stones()));
+        awaitOnLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed));
+        ChangeDimensionPacket change = new ChangeDimensionPacket();
+        change.setDimension(1);
+        change.setPosition(this.startGame.getPlayerPosition());
+        change.setLoadingScreenId(3);
+        this.server.send(change);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ChangeDimensionPacket.class);
+        awaitOnLoop(session, () -> player.inLoadingScreen);
+        assertFalse(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
+        this.assertNothingFailed();
+    }
+
+    // The server's block at this spot, on layer 0
+    private UpdateBlockPacket blockUpdate(Vector3i position, int runtimeId) {
+        UpdateBlockPacket update = new UpdateBlockPacket();
+        update.setBlockPosition(position);
+        update.setDataLayer(0);
+        update.setDefinition(Definitions.ANY_BLOCK.getDefinition(runtimeId));
+        update.getFlags().addAll(UpdateBlockPacket.FLAG_ALL_PRIORITY);
+        return update;
+    }
+
+    // The blocks the client gets in the next half second
+    private List<UpdateBlockPacket> blocksTheClientGets() throws Exception {
+        List<UpdateBlockPacket> blocks = new ArrayList<>();
+        for (BedrockPacket packet; (packet = this.client.received.poll(500, TimeUnit.MILLISECONDS)) != null; ) {
+            if (packet instanceof UpdateBlockPacket update) {
+                blocks.add(update);
+            }
+        }
+        return blocks;
     }
 
     // Gives the player this item in hotbar slot 0, which the client then holds.

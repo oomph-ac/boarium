@@ -4183,6 +4183,25 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A set-back also sends the client the blocks at the player's feet, once the chunk there is older than the 200 ticks Boar waits for after a chunk loads.
+    @Test
+    void sendsTheBlocksAtTheFeetWithASetBack() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.onAStoneFloorPastTheExemptInputs(session);
+        onLoop(session, () -> {
+            player.tick += 1000;
+            return null;
+        });
+        this.toClientUntilAFence();
+        List<String> violations = this.violationsWhile(player, () -> this.sendAndForward(this.startGame.getPlayerPosition().add(5, 0, 0), 4));
+        assertTrue(violations.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), violations.toString());
+        Vector3i feet = onLoop(session, () -> player.stateVector.position.toVector3i());
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertTrue(toClient.stream().anyMatch(packet -> packet instanceof UpdateBlockPacket update && update.getBlockPosition().equals(feet)), toClient.toString());
+        this.assertNothingFailed();
+    }
+
     // The player sits on a static seat and the client claims a place half a block next to it, with mitigations on and then off.
     @Test
     void holdsThePlayerOnItsStaticSeatOnlyWithMitigationsOn() throws Exception {
