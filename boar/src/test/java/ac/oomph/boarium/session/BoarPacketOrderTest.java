@@ -229,13 +229,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(List.of(), passed);
         assertEquals(5, violations.size(), violations.toString());
         assertTrue(violations.stream().allMatch(violation -> violation.startsWith("Timer balance=")), violations.toString());
-        assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        assertTrue(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
 
         creditTimer(session, player);
         assertEquals(List.of(6L), this.sendInputsAndMarker(6, 6));
-        assertTrue(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        assertTrue(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
         assertEquals(List.of(7L), this.sendInputsAndMarker(7, 7));
-        assertFalse(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        assertFalse(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
         this.assertNothingFailed();
     }
 
@@ -252,7 +252,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(List.of(1L, 2L), passed);
         assertEquals(2, violations.size(), violations.toString());
         assertTrue(violations.stream().allMatch(violation -> violation.startsWith("Timer balance=")), violations.toString());
-        assertFalse(onLoop(session, () -> player.blockPlacements.isUnansweredPlacement(placed)));
+        assertFalse(onLoop(session, () -> player.ghostBlocks.isUnansweredPlacement(placed)));
         this.assertNothingFailed();
     }
 
@@ -3788,7 +3788,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
         assertTrue(toClient(session, player, block).cancelled());
         assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on UpdateBlockPacket to the client").action());
-        assertFalse(onLoop(session, () -> player.blockPlacements.hasPendingServerUpdate(position)));
+        assertFalse(onLoop(session, () -> player.ghostBlocks.hasPendingServerUpdate(position)));
         this.assertNothingFailed();
     }
 
@@ -4954,22 +4954,22 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
         boolean got = toServer.stream().anyMatch(packet -> packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick());
         return onLoop(session, () -> new InputRun(got, player.tick != before[0], player.acceptedInputCount != before[1], player.movementEffects.glideBoostTicks != 10,
-                !player.blockPlacements.isUnansweredPlacement(placed), player.abilities.isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
+                !player.ghostBlocks.isUnansweredPlacement(placed), player.abilities.isWasFlying(), !player.dirtyRiptide && !player.thisTickSpinAttack && !player.doingInventoryAction));
     }
 
     // A placement the server never answers, this many ticks before Boar forgets it. Boar's lifetime of a placement is measured with another placement first.
     private static Vector3i placementWithTicksLeft(BoarPlayer player, int ticksLeft) {
         Vector3i measured = Vector3i.from(0, 300, 0);
         Vector3i placed = Vector3i.from(1, 300, 0);
-        player.blockPlacements.onClientPlace(measured, measured.down(), Direction.UP, 0);
+        player.ghostBlocks.onClientPlace(measured, measured.down(), Direction.UP, 0);
         int lifetime = 0;
-        while (player.blockPlacements.isUnansweredPlacement(measured)) {
-            player.blockPlacements.tick();
+        while (player.ghostBlocks.isUnansweredPlacement(measured)) {
+            player.ghostBlocks.tick();
             lifetime++;
         }
-        player.blockPlacements.onClientPlace(placed, placed.down(), Direction.UP, 0);
+        player.ghostBlocks.onClientPlace(placed, placed.down(), Direction.UP, 0);
         for (int tick = ticksLeft; tick < lifetime; tick++) {
-            player.blockPlacements.tick();
+            player.ghostBlocks.tick();
         }
         return placed;
     }

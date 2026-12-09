@@ -31,7 +31,6 @@ import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.MathUtil;
-import ac.boar.anticheat.util.block.BlockUtil;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.violation.Violation;
@@ -8055,7 +8054,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i floor = this.standOnAFloor(session, table.networkHash(table.firstIndex("minecraft:air")), unread, 1).sub(0, 1, 0);
         this.client.received.clear();
         onLoop(session, () -> {
-            BlockUtil.syncBlock(player, floor);
+            player.ghostBlocks.syncBlock(floor);
             return null;
         });
         assertEquals(unread, this.resentLayerZero(floor).getDefinition().getRuntimeId());
@@ -9713,7 +9712,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i floor = Vector3i.from((this.startGame.getPlayerPosition().getFloorX() & ~15) + 3, 0, (this.startGame.getPlayerPosition().getFloorZ() & ~15) + 5);
         this.client.received.clear();
         onLoop(session, () -> {
-            BlockUtil.syncBlock(player, floor);
+            player.ghostBlocks.syncBlock(floor);
             return null;
         });
         assertEquals(unknown, this.resentLayerZero(floor).getDefinition().getRuntimeId());
@@ -9764,8 +9763,8 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i stone = unknown.add(1, 0, 0);
         this.client.received.clear();
         onLoop(session, () -> {
-            BlockUtil.syncBlock(player, unknown, BoarBlockState.create(BedrockPalette.UNKNOWN_ID, unknown, 0));
-            BlockUtil.syncBlock(player, stone, BoarBlockState.create(BedrockBlockUnion.get().table().firstIndex("minecraft:stone"), stone, 0));
+            player.ghostBlocks.syncBlock(unknown, BoarBlockState.create(BedrockPalette.UNKNOWN_ID, unknown, 0));
+            player.ghostBlocks.syncBlock(stone, BoarBlockState.create(BedrockBlockUnion.get().table().firstIndex("minecraft:stone"), stone, 0));
             return null;
         });
         // Boar writes the client both blocks in order, so every packet before the stone's is kept.
