@@ -16,8 +16,6 @@ gson = "2.3.1"
 jackson = "2.15.2"
 junit = "5.13.4"
 snakeyaml = "2.3"
-# Same NBT library the protocol library pulls in.
-nbt = "3.1.0.Final"
 # libdatachannel logs through the slf4j 2 API.
 slf4j = "2.0.20"
 
@@ -32,9 +30,9 @@ libdatachannel = { module = "dev.opencollab:libdatachannel-java", version.ref = 
 libdatachannel-natives = { module = "dev.opencollab:libdatachannel-java-arch-detect", version.ref = "libdatachannel" }
 boar = { module = "ac.boar:common", version.ref = "boar" }
 boar-api = { module = "ac.boar:api", version.ref = "boar" }
+boar-bedrock = { module = "ac.boar:bedrock", version.ref = "boar" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
-nbt = { module = "org.cloudburstmc:nbt", version.ref = "nbt" }
 jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
 aircompressor = { module = "io.airlift:aircompressor", version.ref = "aircompressor" }
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }

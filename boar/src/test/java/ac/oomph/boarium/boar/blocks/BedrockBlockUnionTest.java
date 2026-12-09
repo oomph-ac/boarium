@@ -160,7 +160,7 @@ class BedrockBlockUnionTest {
         assertThrows(IllegalArgumentException.class, () -> union.fromShared(1000, 0));
     }
 
-    // The resource must be what build makes from the tables beside it: ./gradlew :boar:generateBedrockBlockUnion writes it.
+    // The resource must be what build makes from the tables beside it: ./gradlew :bedrock:generateBedrockBlockUnion in Boar writes it.
     @Test
     void resourceIsTheBuiltTable() {
         BedrockBlockTable built = BedrockBlockUnion.build();

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,10 +29,9 @@ class BedrockBlockTablesTest {
     private static final int STONE_HASH = -2144268767;
 
     /**
-     * @param fingerprint {@link BedrockBlockTableTest#fingerprint} of Geyser's palette
      * @param block a block that is new in this version, or one that is in every version for 26.0, with the runtime ID (sorted, then hashed) of its first state
      */
-    record Version(int protocol, String source, int size, String fingerprint, int air, int stone, String block, int blockIndex, int blockHash) {
+    record Version(int protocol, String source, int size, int air, int stone, String block, int blockIndex, int blockHash) {
         @Override
         public String toString() {
             return this.source;
@@ -42,23 +40,22 @@ class BedrockBlockTablesTest {
 
     static List<Version> versions() {
         return List.of(
-                new Version(924, "1.26.0.2", 15845, "707f83339b775bbcfbb3b68f4cc6a05332f6700c53882fdf90d99dbd82d81b03", 12530, 2532, "minecraft:oak_stairs", 1357, -1054044407),
-                new Version(944, "1.26.12.2", 15846, "1a2f804173003f00c8c5c2e3722812adbb0189ba7f62f00e7c0460676aace48d", 12531, 2533, "minecraft:golden_dandelion", 1704, -758812583),
-                new Version(975, "1.26.20.4", 16899, "fca5d0dcf1d4a439aa04acbb80e889397632c851a0fe4e39be6f6cd1a571e79c", 13080, 2696, "minecraft:sulfur_wall", 7087, 1535325837),
-                new Version(1001, "1.26.33.1", 16913, "966564b76e8d97da64e7bae92473b79c7c435924659a76c38a341fb0d6bc49ea", 13094, 2706, "minecraft:sulfur_spike", 1533, -278983287),
-                new Version(2168, "1.26.40.8", 17499, "42aa612a5fce3723e23e98820a80b84a97595c6599a5eb91b0509677719c0db3", 13629, 2736, "minecraft:yellow_poplar_leaves", 15940, -700046363),
-                new Version(2193, "1.26.50.5", 22091, "066dbc28219ef2ccc8c7cf47bcfa090c52cc8e6f317c7163dcb2fe5faa13aab3", 17025, 3317, "minecraft:yellow_wool_stairs", 7155, -829473644),
-                new Version(2225, "1.26.60.6", 23960, "85d576052589510e387b55b038165ae272d3fc49248549c5c9728af13a5e0eb2", 18894, 3317, "minecraft:icicle", 6673, -849936457));
+                new Version(924, "1.26.0.2", 15845, 12530, 2532, "minecraft:oak_stairs", 1357, -1054044407),
+                new Version(944, "1.26.12.2", 15846, 12531, 2533, "minecraft:golden_dandelion", 1704, -758812583),
+                new Version(975, "1.26.20.4", 16899, 13080, 2696, "minecraft:sulfur_wall", 7087, 1535325837),
+                new Version(1001, "1.26.33.1", 16913, 13094, 2706, "minecraft:sulfur_spike", 1533, -278983287),
+                new Version(2168, "1.26.40.8", 17499, 13629, 2736, "minecraft:yellow_poplar_leaves", 15940, -700046363),
+                new Version(2193, "1.26.50.5", 22091, 17025, 3317, "minecraft:yellow_wool_stairs", 7155, -829473644),
+                new Version(2225, "1.26.60.6", 23960, 18894, 3317, "minecraft:icicle", 6673, -849936457));
     }
 
     @ParameterizedTest
     @MethodSource("versions")
-    void tableIsGeysers(Version version) throws NoSuchAlgorithmException {
+    void tableIsGeysers(Version version) {
         BedrockBlockTable table = BedrockBlockTable.forProtocol(version.protocol());
         assertEquals(version.protocol(), table.protocol());
         assertEquals(version.source(), table.sourceVersion());
         assertEquals(version.size(), table.paletteSize());
-        assertEquals(version.fingerprint(), BedrockBlockTableTest.fingerprint(table.paletteSize(), table::name, table::states, table::networkHash));
         assertEquals(version.air(), table.firstIndex("minecraft:air"));
         assertEquals(AIR_HASH, table.networkHash(version.air()));
         assertEquals(version.stone(), table.firstIndex("minecraft:stone"));
