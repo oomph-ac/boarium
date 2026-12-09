@@ -145,6 +145,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerClosePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ContainerOpenPacket;
+import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
@@ -204,6 +205,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -3789,6 +3791,206 @@ class BoarSessionTest extends BoarSessionBase {
             assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: prediction"));
             return null;
         });
+    }
+
+    // A player on a stone floor that faces east sprints for 4 inputs, then stops moving for 3 inputs with the sprint key still held, so Boar stops its sprint. Then it
+    // moves forward again for 8 inputs at sprint speed without a new sprint start, which Prediction flags.
+    @Test
+    void flagsTheSprintSpeedOfAPlayerWhoseSprintBoarStopped() throws Exception {
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<Violation> violations = this.movesOnAfterBoarStopsTheSprint(true, toClient);
+        assertFalse(violations.isEmpty(), toClient.toString());
+        Field correction = Prediction.class.getDeclaredField("correction");
+        correction.setAccessible(true);
+        for (Violation violation : violations) {
+            assertSame(correction.get(violation.player().getCheckHolder().get(Prediction.class)), violation.check(), violation.verbose());
+        }
+    }
+
+    // As above, but the player moves forward again at walk speed without the sprint key, as a client whose sprint stopped. Boar flags nothing and corrects nothing.
+    @Test
+    void letsAPlayerWalkAfterBoarStopsItsSprint() throws Exception {
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<Violation> violations = this.movesOnAfterBoarStopsTheSprint(false, toClient);
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // Sprints east for 4 inputs, stops moving for 3 with the sprint key held, then moves forward for 8 at sprint speed with the key, or at walk speed without it, and
+    // returns the violations. Boar stops the sprint at the first input without forward.
+    private List<Violation> movesOnAfterBoarStopsTheSprint(boolean sprintSpeed, List<BedrockPacket> toClient) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        List<Boolean> stops = new ArrayList<>();
+        List<Violation> violations = this.violationsOf(player, () -> {
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 6; tick < 21; tick++) {
+                boolean still = tick >= 10 && tick < 13;
+                if (!still) {
+                    velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), tick < 10 || sprintSpeed ? 0.13F : 0.1F, -90));
+                }
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                PlayerAuthInputPacket input = heldSprint(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick);
+                if (tick == 6) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                if (still) {
+                    input.getInputData().remove(PlayerAuthInputData.UP);
+                    input.setMotion(Vector2f.ZERO);
+                    input.setRawMoveVector(Vector2f.ZERO);
+                    input.setAnalogMoveVector(Vector2f.ZERO);
+                }
+                if (tick >= 13 && !sprintSpeed) {
+                    input.getInputData().remove(PlayerAuthInputData.SPRINT_DOWN);
+                    input.getInputData().remove(PlayerAuthInputData.SPRINTING);
+                }
+                PlayerAuthInputPacket sent = this.toServer(input, toClient);
+                if (still) {
+                    stops.add(sent.getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(true, false, false), stops);
+        return violations;
+    }
+
+    // A player on a stone floor that faces east sprints for 4 inputs. Then the server puts it in a boat, where it holds no move key for 4 inputs and sends no stop. The
+    // client stops the sprint there (SprintTriggerSystem::doIntentTick 104c98224 has no riding check, and doActionTick 104c9a350 runs for a passenger), and so does Boar.
+    // Then the server takes it out of the boat, and it stands for 4 inputs and walks forward for 5. Boar flags nothing and corrects nothing.
+    @Test
+    void letsAPlayerWalkAfterItsSprintStopsInABoat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<Boolean> stops = new ArrayList<>();
+        List<Violation> violations = this.violationsOf(player, () -> {
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            for (int tick = 6; tick < 10; tick++) {
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.13F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                PlayerAuthInputPacket input = heldSprint(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick);
+                if (tick == 6) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                this.toServer(input, toClient);
+            }
+            // The boat's box is 0.375 blocks below its position, so it rests on the floor.
+            Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + 0.375F, feet.getZ() + 0.5F);
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(boatAt);
+            this.server.send(boat);
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(session, () -> player.vehicleData != null);
+            for (int tick = 10; tick < 14; tick++) {
+                // The input of a client in a boat claims the boat's position.
+                PlayerAuthInputPacket ride = authInput();
+                ride.setRotation(Vector3f.from(0, -90, -90));
+                ride.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+                ride.getInputData().add(PlayerAuthInputData.SPRINT_DOWN);
+                ride.setPredictedVehicle(BOAT_UNIQUE_ID);
+                ride.setVehicleRotation(Vector2f.ZERO);
+                ride.setPosition(boatAt);
+                ride.setTick(tick);
+                stops.add(this.toServer(ride, toClient).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            }
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            for (int tick = 14; tick < 23; tick++) {
+                this.toServer(this.following(session, player, tick, tick < 18 ? 0 : 0.1F), toClient);
+            }
+            return null;
+        });
+        assertEquals(List.of(true, false, false, false), stops);
+        assertEquals(List.of(), violations);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // The violations of this player while this runs.
+    private List<Violation> violationsOf(BoarPlayer player, Callable<?> run) throws Exception {
+        List<Violation> violations = new CopyOnWriteArrayList<>();
+        ViolationListener listener = violation -> {
+            if (violation.player() == player) {
+                violations.add(violation);
+            }
+        };
+        Boar.getInstance().getViolationRegistry().register(listener);
+        try {
+            run.call();
+        } finally {
+            Boar.getInstance().getViolationRegistry().unregister(listener);
+        }
+        return violations;
+    }
+
+    // An input of a client that faces east and claims where Boar puts the player: Boar's position and velocity, and the push of forward at this speed, or of no key at
+    // speed 0, with these flags.
+    private PlayerAuthInputPacket following(Session session, BoarPlayer player, long tick, float speed, PlayerAuthInputData... data) throws Exception {
+        Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
+        Vec3 velocity = onLoop(session, () -> player.stateVector.velocity.clone());
+        boolean onGround = onLoop(session, () -> player.entityContext.hasComponent(OnGroundFlagComponent.TYPE));
+        float eyes = onLoop(session, player::getPlayerYOffset);
+        Vec3 moved = speed == 0 ? velocity : velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), speed, -90));
+        float y = onGround && moved.y <= 0 ? position.y : position.y + moved.y;
+        float friction = onGround ? 0.546F : 0.91F;
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(Vector3f.from(position.x + moved.x, y + eyes, position.z + moved.z));
+        input.setDelta(onGround ? Vector3f.from(moved.x * friction, -0.0784F, moved.z * friction) : Vector3f.from(moved.x * friction, (moved.y - 0.08F) * 0.98F, moved.z * friction));
+        Vector2f move = speed == 0 ? Vector2f.ZERO : Vector2f.from(0, 1);
+        input.setMotion(move);
+        input.setRawMoveVector(move);
+        input.setAnalogMoveVector(move);
+        if (speed != 0) {
+            input.getInputData().add(PlayerAuthInputData.UP);
+        }
+        input.getInputData().addAll(List.of(data));
+        input.setTick(tick);
+        return input;
+    }
+
+    // An input of a sprinting client that faces east and holds forward and the sprint key, at these eyes with this delta.
+    private static PlayerAuthInputPacket heldSprint(Vector3f eyes, Vector3f delta, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(eyes);
+        input.setDelta(delta);
+        input.getInputData().add(PlayerAuthInputData.UP);
+        input.getInputData().add(PlayerAuthInputData.SPRINT_DOWN);
+        input.getInputData().add(PlayerAuthInputData.SPRINTING);
+        input.setMotion(Vector2f.from(0, 1));
+        input.setRawMoveVector(Vector2f.from(0, 1));
+        input.setAnalogMoveVector(Vector2f.from(0, 1));
+        input.setTick(tick);
+        return input;
+    }
+
+    // Answers the latency packets the client has, keeping what the client got in toClient, sends this input a tick later and returns it as the server gets it.
+    private PlayerAuthInputPacket toServer(PlayerAuthInputPacket input, List<BedrockPacket> toClient) throws Exception {
+        for (BedrockPacket packet; (packet = this.client.received.poll()) != null; ) {
+            toClient.add(packet);
+            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                this.answer(latency);
+            }
+        }
+        Thread.sleep(50);
+        this.client.session.get().sendPacket(input);
+        BedrockPacket packet;
+        do {
+            packet = this.server.await();
+        } while (!(packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick()));
+        return (PlayerAuthInputPacket) packet;
     }
 
     // The server opens a trade, whose two ingredients the client keeps in slots 4 and 5 of its UI container, and the client answers. Then the server sets slots 0 to 7 of the trade to stone, and the client answers.
