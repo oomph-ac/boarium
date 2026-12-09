@@ -9372,6 +9372,64 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(List.of(1), List.of("minecraft:air")), this.placeFromFeetAt(11));
     }
 
+    // A cheat holds stone and clicks the air over the floor with a FAILURE prediction and no block in the click's item.
+    // The server does not read the prediction, so it would place the stone against the air.
+    // Boar drops the click, as it does when the item names its block, and the server gets only the click on the air.
+    @Test
+    void dropsAFailureClickOnTheAirWithStoneInHandAndNoBlockInTheItem() throws Exception {
+        ItemData noBlock = stones().toBuilder().blockDefinition(null).build();
+        assertEquals(List.of(1), this.failureClick(stones(), noBlock, Vector3i.from(1, 0, 0)));
+    }
+
+    // A FAILURE click on the floor with a shield, which places no block, still reaches the server.
+    @Test
+    void forwardsAFailureClickWithAnItemThatPlacesNoBlock() throws Exception {
+        ItemData shield = ItemData.builder().definition(SHIELD).count(1).build();
+        assertEquals(List.of(0, 1), this.failureClick(shield, shield, Vector3i.from(1, -1, 0)));
+    }
+
+    // The action types of the transactions the server gets when the player, holding this item and standing on a stone floor 3 chunks east, clicks the top of the block at
+    // this offset from its feet with this item in the click and a FAILURE prediction, and then the air.
+    private List<Integer> failureClick(ItemData held, ItemData inHand, Vector3i offset) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdItem(session, player, held);
+        Vector3i floor = this.floorEast();
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        assertEquals(floor.up(), feet);
+        InventoryTransactionPacket click = this.place(feet.add(offset), this.startGame.getPlayerPosition(), inHand);
+        click.setClientInteractPrediction(ItemUseTransaction.PredictedResult.FAILURE);
+        List<Integer> toServer = this.clickThenClickAir(session, click);
+        this.assertNothingFailed();
+        return toServer;
+    }
+
+    // Gives the player this item in hotbar slot 0, which the client then holds.
+    private void holdItem(Session session, BoarPlayer player, ItemData item) throws Exception {
+        this.giveAndAcknowledge(session, player, 0, item);
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The client's other packets.
+        }
+    }
+
+    // The block of a stone floor at Y 0, 3 chunks east of the spawn, that the player stands over in standEast.
+    private Vector3i floorEast() {
+        return Vector3i.from(((this.startGame.getPlayerPosition().getFloorX() >> 4) + 3) * 16 + 5, 0, this.startGame.getPlayerPosition().getFloorZ());
+    }
+
+    // Puts the player's feet at this height over the middle of floorEast, has the server send the chunk there with this sub-chunk at Y 0 to 15, and returns the feet's block.
+    private Vector3i standEast(Session session, BoarPlayer player, float feetY, ByteBuf subChunk) throws Exception {
+        Vector3i floor = this.floorEast();
+        onLoop(session, () -> {
+            player.setPos(new Vec3(floor.getX() + 0.5F, feetY, floor.getZ() + 0.5F));
+            return null;
+        });
+        this.sendChunk(floor.getX() >> 4, floor.getZ() >> 4, subChunk);
+        awaitOnLoop(session, () -> player.compensatedWorld.getChunk(floor.getX() >> 4, floor.getZ() >> 4) != null);
+        return Vector3i.from(floor.getX(), (int) Math.floor(feetY), floor.getZ());
+    }
+
     // The action types of the transactions the server gets when the player, with feet at this height over the middle of a stone 3 chunks east, clicks the stone's top and then
     // the air, and the block Boar then has on the stone.
     private List<List<?>> placeFromFeetAt(float feetY) throws Exception {
@@ -9396,8 +9454,13 @@ class BoarSessionTest extends BoarSessionBase {
 
     // Clicks the top of this block with the stone in hotbar slot 0, then the air, and returns the action types of the transactions the server gets.
     private List<Integer> placeAndClickAir(Session session, Vector3i clicked) throws Exception {
-        this.client.session.get().sendPacket(this.place(clicked, this.startGame.getPlayerPosition(), stones()));
-        this.client.session.get().sendPacket(this.clickAir(0, stones()));
+        return this.clickThenClickAir(session, this.place(clicked, this.startGame.getPlayerPosition(), stones()));
+    }
+
+    // Sends this click, then a click on the air with the same item, and returns the action types of the transactions the server gets.
+    private List<Integer> clickThenClickAir(Session session, InventoryTransactionPacket click) throws Exception {
+        this.client.session.get().sendPacket(click);
+        this.client.session.get().sendPacket(this.clickAir(click.getHotbarSlot(), click.getItemInHand()));
         this.client.session.get().sendPacket(hold(0));
         List<Integer> toServer = new ArrayList<>();
         for (BedrockPacket packet; !((packet = this.server.await()) instanceof MobEquipmentPacket); ) {
