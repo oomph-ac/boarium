@@ -1,6 +1,7 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.entity.component.ActorRotationComponent;
+import ac.boar.anticheat.entity.component.JumpPendingScaleComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.BoatPaddleComponent;
 import ac.boar.anticheat.Boar;
@@ -24,6 +25,7 @@ import ac.boar.anticheat.fault.BoarFaultRegistry;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.fault.LogFaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.HorseGround;
 import ac.boar.anticheat.player.data.PlayerData;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
@@ -164,6 +166,7 @@ import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MotionPredictionHintsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
@@ -2151,7 +2154,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The boat the player rides is a second entity in the player's registry, with the vehicle's rotation, until the server ends the ride. Another ride replaces it.
+    // The ridden vehicle is a second entity in the player's registry, with its rotation and jump power, until the server ends the ride. Another ride replaces it.
     @Test
     void keepsTheRiddenVehicleAsItsOwnEntity() throws Exception {
         Session session = this.spawn();
@@ -2173,6 +2176,8 @@ class BoarSessionTest extends BoarSessionBase {
         awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData() != boat);
         VehicleData horse = onLoop(session, () -> player.getVehicleData());
         assertEquals(List.of(player.entityContext, horse.entity), onLoop(session, () -> List.copyOf(player.entityRegistry.getEntities())));
+        assertSame(horse.jumpPendingScale, onLoop(session, () -> horse.entity.getComponent(JumpPendingScaleComponent.TYPE)));
+        assertFalse(onLoop(session, horse::isMobJumping));
 
         this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
@@ -2265,6 +2270,189 @@ class BoarSessionTest extends BoarSessionBase {
                 paddles.tick, List.of(paddles.first.rowStart, paddles.first.lastRowStart, paddles.first.speed),
                 List.of(paddles.second.rowStart, paddles.second.lastRowStart, paddles.second.speed),
                 List.of(boat.slowdown.x, boat.slowdown.y, boat.slowdown.z), cache.getDepenetration().flags(), cache.getDepenetration().lastPenetrationSum());
+    }
+
+    // A steered horse jumps. Jump held for 8 inputs and let go sets the pending jump power, and the launch uses it up and marks the horse as jumping. A release in the air
+    // sets a new power, and the landing clears both, so the horse does not jump again. A release on the ground then launches it again.
+    @Test
+    void keepsTheHorseJumpStateThroughALaunchAndALanding() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = this.launchTheHorse(session, player, feet, toClient);
+
+        tick = this.releaseInTheAir(session, player, feet, tick, toClient);
+        // The first input that is not jumping is the landing, and it clears the pending power too.
+        String state;
+        int falls = 0;
+        do {
+            state = this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        } while (state.endsWith("true") && ++falls < 30);
+        assertEquals("0.0 false", state, "landing");
+        for (int i = 0; i < 5; i++) {
+            assertEquals("0.0 false", this.horseStep(session, player, feet, tick++, false, 0, toClient), "after the landing " + i);
+        }
+
+        // Back on the ground, with the jump bar known, a new release launches the horse with the power Boar worked out.
+        for (int i = 0; i < 8; i++) {
+            this.horseStep(session, player, feet, tick++, true, 0, toClient);
+        }
+        assertEquals("0.0 true", this.horseStep(session, player, feet, tick++, false, 0, toClient), "launch with a known power");
+        this.assertNothingFailed();
+    }
+
+    // The horse is in the air with a new pending power when a server teleport puts it on the ground. The ground is then known, but the horse did not land, so it is
+    // still jumping, and the client does not launch it again: the pending power stays.
+    @Test
+    void keepsThePendingPowerOfAJumpingHorseThatTheServerPutsOnTheGround() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = this.launchTheHorse(session, player, feet, toClient);
+        tick = this.releaseInTheAir(session, player, feet, tick, toClient);
+        String pending = onLoop(session, () -> player.getVehicleData().jumpPendingScale.scale + " " + player.getVehicleData().isMobJumping());
+
+        Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
+        float actorOffset = onLoop(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getYOffset());
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        move.setPosition(Vector3f.from(position.x, position.y + actorOffset, position.z));
+        move.setRotation(Vector3f.ZERO);
+        move.setTeleported(true);
+        move.setOnGround(true);
+        this.server.send(move);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getHorseGround().state() == HorseGround.State.TRUE);
+
+        assertEquals(pending, this.horseStep(session, player, feet, tick, false, 0, toClient), "no launch while the horse is jumping");
+        this.assertNothingFailed();
+    }
+
+    // A restart of the ride's simulation (here the ridden horse's actor is replaced by one Boar cannot simulate) starts the ride again like a mount, so the horse is
+    // no longer jumping.
+    @Test
+    void clearsTheHorseJumpOnARestartOfTheRide() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = this.launchTheHorse(session, player, feet, toClient);
+
+        AddEntityPacket replacement = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        replacement.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        this.server.send(replacement);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> !player.getVehicleData().isMountedEntity(player.compensatedWorld.getEntity(HORSE_RUNTIME_ID)));
+        this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        assertTrue(onLoop(session, () -> player.getVehicleData().needsVehicleRestart), "restart requested");
+        assertTrue(onLoop(session, () -> player.getVehicleData().isMobJumping()), "still jumping before the restart");
+
+        this.horseStep(session, player, feet, tick, false, 0, toClient);
+        assertFalse(onLoop(session, () -> player.getVehicleData().isMobJumping()), "jumping after the restart");
+        this.assertNothingFailed();
+    }
+
+    // The server gives the steering seat to another seat while the horse is in the air. The client then follows the horse like after a new mount, so the horse is
+    // no longer jumping.
+    @Test
+    void clearsTheHorseJumpWhenThePlayerStopsSteering() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.launchTheHorse(session, player, feet, toClient);
+
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 1);
+        this.server.send(seat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, () -> !player.getVehicleData().driver);
+        assertFalse(onLoop(session, () -> player.getVehicleData().isMobJumping()));
+        this.assertNothingFailed();
+    }
+
+    // Puts the player on a tamed, saddled horse that can jump, on a stone floor, and returns the feet position.
+    private Vector3i rideAHorse(Session session, BoarPlayer player) throws Exception {
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        // The horse's ground is known only when each block its move reads is known, and the move reads the blocks below the floor too.
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(feet.getX() >> 4);
+        chunk.setChunkZ(feet.getZ() >> 4);
+        chunk.setDimension(0);
+        chunk.setSubChunksLength(2);
+        ByteBuf data = Unpooled.buffer();
+        // Sub-chunk version 9, one layer, at sub-chunk Y -1, all air
+        data.writeByte(9).writeByte(1).writeByte(-1).writeByte(1);
+        VarInts.writeInt(data, this.airRuntimeId);
+        data.writeBytes(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        chunk.setData(data);
+        this.server.send(chunk);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        horse.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            horse.getMetadata().setFlag(flag, true);
+        }
+        horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F));
+        horse.getAttributes().add(new AttributeData("minecraft:horse.jump_strength", 0, 2, 0.7F));
+        this.server.send(horse);
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        return feet;
+    }
+
+    // 6 still inputs, then jump held for 8 inputs and let go: the first launch, with a bar Boar does not know yet, so the claim shows it. Returns the next input tick.
+    private long launchTheHorse(Session session, BoarPlayer player, Vector3i feet, List<BedrockPacket> toClient) throws Exception {
+        long tick = 6;
+        for (int i = 0; i < 6; i++) {
+            this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        }
+        for (int i = 0; i < 8; i++) {
+            assertEquals("0.0 false", this.horseStep(session, player, feet, tick++, true, 0, toClient), "jump held " + i);
+        }
+        assertEquals("0.0 true", this.horseStep(session, player, feet, tick++, false, 0.7F, toClient), "launch");
+        return tick;
+    }
+
+    // Jump held for 8 inputs and let go while the horse is in the air: a new pending power, and the horse is still jumping. Returns the next input tick.
+    private long releaseInTheAir(Session session, BoarPlayer player, Vector3i feet, long tick, List<BedrockPacket> toClient) throws Exception {
+        for (int i = 0; i < 8; i++) {
+            this.horseStep(session, player, feet, tick++, true, 0, toClient);
+        }
+        String state = this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        assertTrue(state.endsWith("true") && !state.startsWith("0.0 "), "release in the air: " + state);
+        return tick;
+    }
+
+    // One input on the steered horse, with jump held or not, and the ride's pending jump power and jump flag after it. The input claims where Boar puts the horse with no
+    // key: Boar's position and velocity, with no fall on the ground and none through the floor, or the launch this high.
+    private String horseStep(Session session, BoarPlayer player, Vector3i feet, long tick, boolean jump, float launch, List<BedrockPacket> toClient) throws Exception {
+        Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
+        Vec3 velocity = onLoop(session, () -> player.stateVector.velocity.clone());
+        boolean onGround = onLoop(session, () -> player.getVehicleData().isOnGround());
+        float yOffset = onLoop(session, player::getYOffset);
+        float y = launch > 0 ? position.y + launch : onGround && velocity.y <= 0 ? position.y : Math.max(feet.getY(), position.y + velocity.y);
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(Vector3f.from(position.x + velocity.x, y + yOffset, position.z + velocity.z));
+        input.setDelta(Vector3f.from(velocity.x * 0.546F, onGround ? -0.0784F : (velocity.y - 0.08F) * 0.98F, velocity.z * 0.546F));
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        if (jump) {
+            input.getInputData().add(PlayerAuthInputData.JUMPING);
+            input.getInputData().add(PlayerAuthInputData.JUMP_DOWN);
+        }
+        input.setTick(tick);
+        this.toServer(input, toClient);
+        return onLoop(session, () -> player.getVehicleData().jumpPendingScale.scale + " " + player.getVehicleData().isMobJumping());
     }
 
     @Test
