@@ -2903,6 +2903,18 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client keeps vanilla behaviour for an item of a vanilla name, also one the server marks data-driven without minecraft:food, so its golden apple is still eaten.
+    @Test
+    void usesADataDrivenItemOfAVanillaNameAsTheVanillaItem() throws Exception {
+        SimpleItemDefinition apple = dataDriven("minecraft:golden_apple", 258, NbtMap.EMPTY);
+        this.server.items = itemsWith(apple);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.startUsing(session, player, 2, ItemData.builder().definition(apple).count(5).build());
+        assertEquals(32, onLoop(session, () -> player.getItemInUse().getDuration()));
+        this.assertNothingFailed();
+    }
+
     // The client's schema reader takes movement_modifier only from a float tag, so an int leaves the item's slowdown at 1. A float past the schema's 0 to 1 is kept, as the client does not clamp it.
     @Test
     void readsTheSlowdownOfACustomItemOnlyFromAFloat() throws Exception {
@@ -2935,12 +2947,52 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client starts the use of an item the server added only from the OnUse of minecraft:use_modifiers, minecraft:food, minecraft:throwable or minecraft:shooter.
+    // A use_duration in item_properties, or a minecraft:use_duration, starts none.
+    @Test
+    void startsTheUseOfACustomItemOnlyFromAComponentThatUsesIt() throws Exception {
+        NbtMap tenTicks = NbtMap.builder().putInt("use_duration", 10).build();
+        Map<SimpleItemDefinition, Boolean> uses = new LinkedHashMap<>();
+        uses.put(dataDriven("cubecraft:properties", 5001, NbtMap.builder().putCompound("item_properties", tenTicks).build()), false);
+        uses.put(dataDriven("cubecraft:use_duration", 5002, NbtMap.builder().putCompound("minecraft:use_duration", NbtMap.builder().putFloat("value", 1).build()).build()), false);
+        uses.put(dataDriven("cubecraft:food", 5003, NbtMap.builder().putCompound("item_properties", tenTicks).putCompound("minecraft:food", NbtMap.builder().putByte("can_always_eat", (byte) 1).build()).build()), true);
+        uses.put(dataDriven("cubecraft:throwable", 5004, NbtMap.builder().putCompound("minecraft:throwable", NbtMap.builder().putFloat("max_draw_duration", 1).build()).build()), true);
+        uses.put(dataDriven("cubecraft:shooter", 5005, NbtMap.builder().putCompound("minecraft:shooter", NbtMap.builder().putFloat("max_draw_duration", 1).build()).build()), true);
+        uses.put(withUseModifiers("cubecraft:instant", 5006, NbtMap.builder().putFloat("use_duration", 0).build()), true);
+        this.server.items = itemsWith(uses.keySet().toArray(ItemDefinition[]::new));
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Map<String, Boolean> started = new LinkedHashMap<>();
+        Map<String, Boolean> expected = new LinkedHashMap<>();
+        int tick = 1;
+        for (Map.Entry<SimpleItemDefinition, Boolean> entry : uses.entrySet()) {
+            ItemData item = ItemData.builder().definition(entry.getKey()).count(1).build();
+            this.giveAndAcknowledge(session, player, 1, item);
+            this.client.session.get().sendPacket(hold(1));
+            awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 1 && entry.getKey().getIdentifier().equals(player.compensatedInventory.inventoryContainer.getHeldItemCache().getData().getDefinition().getIdentifier()));
+            this.client.session.get().sendPacket(this.clickAir(1, item));
+            this.inputs(session, tick++, 1);
+            started.put(entry.getKey().getIdentifier(), onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+            expected.put(entry.getKey().getIdentifier(), entry.getValue());
+            InventoryTransactionPacket release = new InventoryTransactionPacket();
+            release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+            release.setActionType(0);
+            release.setHotbarSlot(1);
+            release.setItemInHand(item);
+            release.setHeadPosition(this.startGame.getPlayerPosition());
+            this.client.session.get().sendPacket(release);
+            awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
+        }
+        assertEquals(expected, started);
+        this.assertNothingFailed();
+    }
+
     // minecraft:use_modifiers sets the ticks after item_properties, so it wins. Boar keeps a use without an end for ticks it cannot read and for none above 0, as for an item it does not know.
     @Test
     void takesTheTimeOfACustomItemFromItsComponents() throws Exception {
         NbtMap tenTicks = NbtMap.builder().putInt("use_duration", 10).build();
         Map<SimpleItemDefinition, Integer> ticks = new LinkedHashMap<>();
-        ticks.put(dataDriven("cubecraft:properties", 5003, NbtMap.builder().putCompound("item_properties", tenTicks).build()), 10);
+        ticks.put(dataDriven("cubecraft:properties", 5003, NbtMap.builder().putCompound("item_properties", tenTicks).putCompound("minecraft:food", NbtMap.builder().putByte("can_always_eat", (byte) 1).build()).build()), 10);
         ticks.put(dataDriven("cubecraft:both", 5004, NbtMap.builder().putCompound("item_properties", tenTicks).putCompound("minecraft:use_modifiers", NbtMap.builder().putFloat("use_duration", 0.25F).build()).build()), 5);
         ticks.put(withUseModifiers("cubecraft:instant", 5005, NbtMap.builder().putFloat("use_duration", 0).build()), Integer.MAX_VALUE);
         ticks.put(withUseModifiers("cubecraft:negative", 5006, NbtMap.builder().putFloat("use_duration", -1).build()), Integer.MAX_VALUE);
