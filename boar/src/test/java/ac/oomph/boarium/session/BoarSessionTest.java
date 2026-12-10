@@ -2947,6 +2947,35 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A movement_modifier that is not a finite number would make Boar's position NaN and hold every later input, so Boar takes 1 and the player walks on.
+    @Test
+    void takesASlowdownThatIsNotAFiniteNumberAsNone() throws Exception {
+        SimpleItemDefinition nan = withUseModifiers("cubecraft:nan_wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", Float.NaN).build());
+        SimpleItemDefinition infinite = withUseModifiers("cubecraft:infinite_wand", 5002, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", Float.POSITIVE_INFINITY).build());
+        this.server.items = itemsWith(nan, infinite);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        int tick = 1;
+        for (SimpleItemDefinition wand : List.of(nan, infinite)) {
+            ItemData item = ItemData.builder().definition(wand).count(1).build();
+            this.startUsing(session, player, 1, item);
+            assertEquals(1.0F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()), wand.getIdentifier());
+            this.serverSaysUsing();
+            this.inputs(session, tick, 5);
+            tick += 5;
+            assertTrue(Float.isFinite(onLoop(session, () -> player.stateVector.position.x)), wand.getIdentifier());
+            InventoryTransactionPacket release = new InventoryTransactionPacket();
+            release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+            release.setActionType(0);
+            release.setHotbarSlot(1);
+            release.setItemInHand(item);
+            release.setHeadPosition(this.startGame.getPlayerPosition());
+            this.client.session.get().sendPacket(release);
+            awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
+        }
+        this.assertNothingFailed();
+    }
+
     // The client starts the use of an item the server added only from the OnUse of minecraft:use_modifiers, minecraft:food, minecraft:throwable or minecraft:shooter.
     // A use_duration in item_properties, or a minecraft:use_duration, starts none.
     @Test
