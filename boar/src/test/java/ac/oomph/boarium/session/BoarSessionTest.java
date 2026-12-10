@@ -2903,6 +2903,38 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client's schema reader takes movement_modifier only from a float tag, so an int leaves the item's slowdown at 1. A float past the schema's 0 to 1 is kept, as the client does not clamp it.
+    @Test
+    void readsTheSlowdownOfACustomItemOnlyFromAFloat() throws Exception {
+        Map<SimpleItemDefinition, Float> factors = new LinkedHashMap<>();
+        factors.put(withUseModifiers("cubecraft:int_zero", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).putInt("movement_modifier", 0).build()), 1.0F);
+        factors.put(withUseModifiers("cubecraft:int_one", 5002, NbtMap.builder().putFloat("use_duration", 1.6F).putInt("movement_modifier", 1).build()), 1.0F);
+        factors.put(withUseModifiers("cubecraft:double", 5003, NbtMap.builder().putFloat("use_duration", 1.6F).putDouble("movement_modifier", 0.2).build()), 1.0F);
+        factors.put(withUseModifiers("cubecraft:float_two", 5004, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", 2.0F).build()), 2.0F);
+        factors.put(withUseModifiers("cubecraft:float_half", 5005, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", 0.5F).build()), 0.5F);
+        this.server.items = itemsWith(factors.keySet().toArray(ItemDefinition[]::new));
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Map<String, Float> read = new LinkedHashMap<>();
+        Map<String, Float> expected = new LinkedHashMap<>();
+        for (Map.Entry<SimpleItemDefinition, Float> entry : factors.entrySet()) {
+            ItemData item = ItemData.builder().definition(entry.getKey()).count(1).build();
+            this.startUsing(session, player, 1, item);
+            read.put(entry.getKey().getIdentifier(), onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
+            expected.put(entry.getKey().getIdentifier(), entry.getValue());
+            InventoryTransactionPacket release = new InventoryTransactionPacket();
+            release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+            release.setActionType(0);
+            release.setHotbarSlot(1);
+            release.setItemInHand(item);
+            release.setHeadPosition(this.startGame.getPlayerPosition());
+            this.client.session.get().sendPacket(release);
+            awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
+        }
+        assertEquals(expected, read);
+        this.assertNothingFailed();
+    }
+
     // minecraft:use_modifiers sets the ticks after item_properties, so it wins. Boar keeps a use without an end for ticks it cannot read and for none above 0, as for an item it does not know.
     @Test
     void takesTheTimeOfACustomItemFromItsComponents() throws Exception {
