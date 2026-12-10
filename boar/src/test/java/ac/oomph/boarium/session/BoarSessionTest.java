@@ -2757,6 +2757,190 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A use of an item the server added lasts the ticks its components give it, as the client's Item::getMaxUseDuration gives them, and Player::normalTick ends it when they run out.
+    @Test
+    void stopsUsingACustomItemWhenItsTimeRunsOut() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.startUsing(session, player, 0, ItemData.builder().definition(wand).count(1).build());
+        assertEquals(32, onLoop(session, () -> player.getItemInUse().getDuration()));
+
+        this.inputs(session, 1, 32);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertEquals(1, onLoop(session, () -> player.getItemInUse().getDuration()));
+        assertTrue(onLoop(session, () -> player.getItemInUse().isPastConsumeDuration()));
+        this.inputs(session, 33, 1);
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertSame(ItemData.AIR, onLoop(session, () -> player.getItemInUse().getStack()));
+        this.assertNothingFailed();
+    }
+
+    // The client ends the use of an item that is not food by itself and sends no click for it (Player::completeUsingItem). A click on Boar's last tick of the use is the client's next use, which Boar tracks with its slowdown.
+    @Test
+    void aClickOnTheLastTickOfACustomItemsUseStartsTheNextUse() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        ItemData item = ItemData.builder().definition(wand).count(1).build();
+        this.startUsing(session, player, 0, item);
+        this.inputs(session, 1, 32);
+        assertTrue(onLoop(session, () -> player.getItemInUse().isPastConsumeDuration()));
+
+        long restart = onLoop(session, () -> player.tick);
+        this.client.session.get().sendPacket(this.clickAir(0, item));
+        awaitOnLoop(session, () -> player.getItemInUse().getTransactionStartTick() == restart);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertEquals(32, onLoop(session, () -> player.getItemInUse().getDuration()));
+        this.confirmUse(session, player);
+        this.inputs(session, 33, 10);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertTrue(onLoop(session, () -> player.getItemInUse().isSlowdownCertain()));
+        assertEquals(0.5F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
+        assertEquals(23, onLoop(session, () -> player.getItemInUse().getDuration()));
+        this.assertNothingFailed();
+    }
+
+    // With the use button held, the client clicks on the last tick of each use and starts the next, while the server's flag stays "using" and the server sends no new metadata.
+    // Boar keeps the slowdown of the next use as sure as the first, so an honest chain passes.
+    @Test
+    void keepsTheSlowdownOfAUseRestartedWhileTheServerSaysUsing() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 0.5F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        assertEquals(List.of(), this.walkRestartingUses(session, player, ItemData.builder().definition(wand).count(1).build(), 0));
+        assertTrue(onLoop(session, () -> player.getItemInUse().isSlowdownCertain()));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the client stops slowing itself after the first restart, which Boar catches.
+    @Test
+    void catchesAWalkUnslowedInAUseRestartedWhileTheServerSaysUsing() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 0.5F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        assertNotEquals(List.of(), this.walkRestartingUses(session, player, ItemData.builder().definition(wand).count(1).build(), Integer.MAX_VALUE));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the client walks unslowed only in the first 3 ticks of each restarted use, as the restart changes nothing on either side, which Boar catches too.
+    @Test
+    void catchesAWalkUnslowedInTheFirstTicksOfEachRestartedUse() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 0.5F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        assertNotEquals(List.of(), this.walkRestartingUses(session, player, ItemData.builder().definition(wand).count(1).build(), 3));
+        this.assertNothingFailed();
+    }
+
+    // The server's "using" metadata starts the use of the held item on a client that has none, with no click (ItemInUseComponentRemoveSystem::_tickStartOrStopUsingItemSystem).
+    // After the use of an item the server added ended, Boar starts the next one from the client's answer to that metadata. The client starts it before its slowdown systems run, so Boar is sure of its slowdown at once.
+    @Test
+    void startsTheUseOfACustomItemThatTheServersMetadataStarts() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.startUsing(session, player, 0, ItemData.builder().definition(wand).count(1).build());
+        this.inputs(session, 1, 33);
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+
+        this.serverSaysUsing();
+        this.inputs(session, 34, 1);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertEquals("cubecraft:wand", onLoop(session, () -> player.getItemInUse().getStack().getDefinition().getIdentifier()));
+        assertEquals(0.5F, onLoop(session, () -> player.getItemInUse().getSlowdownFactor()));
+        assertTrue(onLoop(session, () -> player.getItemInUse().isSlowdownCertain()));
+        this.inputs(session, 35, 3);
+        assertTrue(onLoop(session, () -> player.getItemInUse().isSlowdownCertain()));
+        assertEquals(29, onLoop(session, () -> player.getItemInUse().getDuration()));
+        this.assertNothingFailed();
+    }
+
+    // The server ends the use its metadata started, with metadata it sends before the client answered the start. The client applies both in order, so Boar ends the use too,
+    // though the stop was sent before Boar started the use.
+    @Test
+    void endsAUseTheServersMetadataStartedWhenTheServerEndsIt() throws Exception {
+        SimpleItemDefinition wand = withUseModifiers("cubecraft:wand", 5001, NbtMap.builder().putFloat("use_duration", 1.6F).putFloat("movement_modifier", 0.5F).build());
+        this.server.items = itemsWith(wand);
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.startUsing(session, player, 0, ItemData.builder().definition(wand).count(1).build());
+        this.inputs(session, 1, 33);
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+
+        SetEntityDataPacket using = new SetEntityDataPacket();
+        using.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        using.getMetadata().setFlag(EntityFlag.USING_ITEM, true);
+        this.server.send(using);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> start = this.latencyAfter(SetEntityDataPacket.class);
+        SetEntityDataPacket stop = new SetEntityDataPacket();
+        stop.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        stop.getMetadata().setFlag(EntityFlag.USING_ITEM, false);
+        this.server.send(stop);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> end = this.latencyAfter(SetEntityDataPacket.class);
+
+        for (NetworkStackLatencyPacket latency : start) {
+            this.answer(latency);
+        }
+        this.inputs(session, 34, 1);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        for (NetworkStackLatencyPacket latency : end) {
+            this.answer(latency);
+        }
+        this.inputs(session, 35, 6);
+        assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.USING_ITEM)));
+        assertFalse(onLoop(session, () -> player.getItemInUse().isSlowdownCertain()));
+        assertSame(ItemData.AIR, onLoop(session, () -> player.getItemInUse().getStack()));
+        this.assertNothingFailed();
+    }
+
+    // minecraft:use_modifiers sets the ticks after item_properties, so it wins. Boar keeps a use without an end for ticks it cannot read and for none above 0, as for an item it does not know.
+    @Test
+    void takesTheTimeOfACustomItemFromItsComponents() throws Exception {
+        NbtMap tenTicks = NbtMap.builder().putInt("use_duration", 10).build();
+        Map<SimpleItemDefinition, Integer> ticks = new LinkedHashMap<>();
+        ticks.put(dataDriven("cubecraft:properties", 5003, NbtMap.builder().putCompound("item_properties", tenTicks).build()), 10);
+        ticks.put(dataDriven("cubecraft:both", 5004, NbtMap.builder().putCompound("item_properties", tenTicks).putCompound("minecraft:use_modifiers", NbtMap.builder().putFloat("use_duration", 0.25F).build()).build()), 5);
+        ticks.put(withUseModifiers("cubecraft:instant", 5005, NbtMap.builder().putFloat("use_duration", 0).build()), Integer.MAX_VALUE);
+        ticks.put(withUseModifiers("cubecraft:negative", 5006, NbtMap.builder().putFloat("use_duration", -1).build()), Integer.MAX_VALUE);
+        ticks.put(withUseModifiers("cubecraft:nan", 5007, NbtMap.builder().putFloat("use_duration", Float.NaN).build()), Integer.MAX_VALUE);
+        // The client's schema reader takes a float only from a float tag, and Boar has not followed what it does with a double, so the use's time stays unknown.
+        ticks.put(dataDriven("cubecraft:double", 5008, NbtMap.builder().putCompound("item_properties", tenTicks).putCompound("minecraft:use_modifiers", NbtMap.builder().putDouble("use_duration", 1.6).build()).build()), Integer.MAX_VALUE);
+        // Past an int, the client's conversion and Java's cast both give the largest int.
+        ticks.put(withUseModifiers("cubecraft:huge", 5009, NbtMap.builder().putFloat("use_duration", 1e30F).build()), Integer.MAX_VALUE);
+        // An item_properties that is not a compound is no component.
+        ticks.put(dataDriven("cubecraft:wrong_type", 5010, NbtMap.builder().putInt("item_properties", 10).putCompound("minecraft:use_modifiers", NbtMap.builder().putString("use_duration", "1").build()).build()), Integer.MAX_VALUE);
+        this.server.items = itemsWith(ticks.keySet().toArray(ItemDefinition[]::new));
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Map<String, Integer> read = new LinkedHashMap<>();
+        Map<String, Integer> expected = new LinkedHashMap<>();
+        for (Map.Entry<SimpleItemDefinition, Integer> entry : ticks.entrySet()) {
+            ItemData item = ItemData.builder().definition(entry.getKey()).count(1).build();
+            this.startUsing(session, player, 1, item);
+            read.put(entry.getKey().getIdentifier(), onLoop(session, () -> player.getItemInUse().getDuration()));
+            expected.put(entry.getKey().getIdentifier(), entry.getValue());
+            InventoryTransactionPacket release = new InventoryTransactionPacket();
+            release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+            release.setActionType(0);
+            release.setHotbarSlot(1);
+            release.setItemInHand(item);
+            release.setHeadPosition(this.startGame.getPlayerPosition());
+            this.client.session.get().sendPacket(release);
+            awaitOnLoop(session, () -> !player.actorDataFlag.has(EntityFlag.USING_ITEM));
+        }
+        assertEquals(expected, read);
+        this.assertNothingFailed();
+    }
+
     // Boar knows no time for a bow or a shield, so their use lasts until the client lets go.
     @Test
     void usesABowAndAShieldUntilTheClientLetsGo() throws Exception {
@@ -3942,6 +4126,11 @@ class BoarSessionTest extends BoarSessionBase {
         return items;
     }
 
+    // A data-driven item with these components
+    private static SimpleItemDefinition dataDriven(String name, int runtimeId, NbtMap components) {
+        return new SimpleItemDefinition(name, runtimeId, ItemVersion.DATA_DRIVEN, true, NbtMap.builder().putCompound("components", components).build());
+    }
+
     // A component-based item with this minecraft:use_modifiers component
     private static SimpleItemDefinition withUseModifiers(String name, int runtimeId, NbtMap modifiers) {
         NbtMap components = NbtMap.builder().putCompound("components", NbtMap.builder().putCompound("minecraft:use_modifiers", modifiers).build()).build();
@@ -4050,6 +4239,50 @@ class BoarSessionTest extends BoarSessionBase {
         this.startUsing(session, player, 0, item);
         this.confirmUse(session, player);
         return this.walk(session, player, feet, slowdown, true);
+    }
+
+    // Stands on a stone floor, uses this 10-tick item with a movement_modifier of 0.5, which the server confirms once, and walks east for 30 ticks with a click on the last tick
+    // of each use. The client's move vector is slowed to 0.25, except in this many ticks from each restart, where it cheats with no slowdown. Returns the violations of the walk.
+    private List<String> walkRestartingUses(Session session, BoarPlayer player, ItemData item, int unslowedTicks) throws Exception {
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.startUsing(session, player, 0, item);
+        this.confirmUse(session, player);
+        return this.violationsWhile(player, () -> {
+            float x = feet.getX() + 0.5F;
+            Vec3 velocity = Vec3.ZERO.clone();
+            int restarts = 0;
+            int sinceRestart = 0;
+            long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+            for (int tick = 6; tick < 36; tick++) {
+                if (onLoop(session, () -> player.getItemInUse().isPastConsumeDuration())) {
+                    long restart = onLoop(session, () -> player.tick);
+                    this.client.session.get().sendPacket(this.clickAir(0, item));
+                    awaitOnLoop(session, () -> player.getItemInUse().getTransactionStartTick() == restart);
+                    restarts++;
+                    sinceRestart = 0;
+                }
+                float slowdown = restarts > 0 && sinceRestart++ < unslowedTicks ? 1 : 0.25F;
+                velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F * slowdown), 0.1F, -90));
+                x += velocity.x;
+                velocity = velocity.multiply(0.546F, 1, 0.546F);
+                this.answerLatency();
+                PlayerAuthInputPacket input = authInput();
+                input.setRotation(Vector3f.from(0, -90, -90));
+                input.setPosition(Vector3f.from(x, feet.getY() + 1.62001F, feet.getZ() + 0.5F));
+                input.getInputData().add(PlayerAuthInputData.UP);
+                input.setMotion(Vector2f.from(0, slowdown));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                input.setDelta(Vector3f.from(velocity.x, -0.0784F, 0));
+                input.setTick(tick);
+                this.client.session.get().sendPacket(input);
+                Thread.sleep(50);
+                long sent = before + tick - 5;
+                awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= sent);
+            }
+            assertTrue(restarts >= 2, "restarts " + restarts);
+            return null;
+        });
     }
 
     // A player in survival, with arrows in slot 1 or none, stands on a stone floor and clicks the air with this item. The server says it uses the item, and the player walks east

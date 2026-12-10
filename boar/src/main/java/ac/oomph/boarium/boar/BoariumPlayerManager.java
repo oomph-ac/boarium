@@ -67,7 +67,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         if (!missing.isEmpty() && LOGGED_MISSING_ITEMS.add(missing)) {
             LOG.warn("The server of {} lacks Boar's items {}", session.client().identity().displayName(), missing);
         }
-        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(session.codec().getProtocolVersion(), startGame));
+        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(session.codec().getProtocolVersion(), startGame, session.itemDefinitions()));
         // Boar would read every block, even air, as a full cube.
         if (BedrockPalette.runtimeIdsUnknown(content.blocks())) {
             LOG.warn("Boar does not check {}, since it does not know the client's block runtime IDs", session.client().identity().displayName());
