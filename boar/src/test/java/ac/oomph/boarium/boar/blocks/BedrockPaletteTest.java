@@ -387,9 +387,35 @@ class BedrockPaletteTest {
             assertEquals(1 - 0.02F, opened.getFriction());
             assertTrue(opened.isReplaceable(null));
             assertEquals(-1, opened.block().destroyTime());
+            assertEquals(-1, closed.destroyTime());
+            assertEquals(-1, opened.destroyTime());
         }
-        // A state of no custom block has the friction of a block Boar does not know.
+        // A state of no custom block has the friction and destroy time of a block Boar does not know.
         assertEquals(0.6F, BedrockState.FACTORY.create(BedrockPalette.UNKNOWN_ID, null, 0).getFriction());
+        assertEquals(0, BedrockState.FACTORY.create(BedrockPalette.UNKNOWN_ID, null, 0).destroyTime());
+    }
+
+    // Each state has the destroy time its permutations give it, and Boar's block has that of its first state.
+    @Test
+    void customStatesHaveTheirOwnDestroyTime() throws IOException {
+        NbtMap unbreakable = NbtMap.builder().putCompound("minecraft:destructible_by_mining", NbtMap.builder().putFloat("value", -1).build()).build();
+        BlockPropertyData vault = new BlockPropertyData("cubecraft:vault", NbtMap.builder()
+                .putList("properties", NbtType.COMPOUND, property("open", NbtType.BYTE, List.of((byte) 0, (byte) 1)))
+                .putCompound("components", NbtMap.builder().putCompound("minecraft:destructible_by_mining", NbtMap.builder().putFloat("value", 2.5F).build()).build())
+                .putList("permutations", NbtType.COMPOUND, NbtMap.builder().putString("condition", "q.block_state('open')").putCompound("components", unbreakable).build())
+                .putCompound("vanilla_block_data", VANILLA_BLOCK_DATA)
+                .build());
+        for (boolean hashed : new boolean[]{false, true}) {
+            BlockMappingInfo info = BedrockPalette.mappingInfo(startGame(hashed, vault));
+            List<Integer> runtimeIds = hashed
+                    ? List.of(referenceHash("cubecraft:vault", NbtMap.builder().putByte("open", (byte) 0).build()), referenceHash("cubecraft:vault", NbtMap.builder().putByte("open", (byte) 1).build()))
+                    : customRuntimeIds(info);
+            BoarBlockState closed = BedrockState.FACTORY.create(info.toIntermediary().applyAsInt(runtimeIds.get(0)), null, 0);
+            BoarBlockState opened = BedrockState.FACTORY.create(info.toIntermediary().applyAsInt(runtimeIds.get(1)), null, 0);
+            assertEquals(2.5F, closed.destroyTime());
+            assertEquals(-1, opened.destroyTime());
+            assertEquals(2.5F, opened.block().destroyTime());
+        }
     }
 
     @Test
@@ -410,7 +436,7 @@ class BedrockPaletteTest {
             System.setErr(stderr);
         }
         String log = logged.toString(StandardCharsets.UTF_8);
-        String warning = "Boar may not predict the friction, replaceability or destroy time of some states of custom block cubecraft:pipe (Boar cannot read the permutation condition \"q.cardinal_facing == 2\")";
+        String warning = "Boar may not predict the friction, replaceability, mining values or tags of some states, or the interaction, of custom block cubecraft:pipe (Boar cannot read the permutation condition \"q.cardinal_facing == 2\")";
         assertEquals(1, log.split(Pattern.quote(warning), -1).length - 1, log);
         assertFalse(log.contains("shape"), log);
     }

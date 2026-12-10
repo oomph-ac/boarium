@@ -31,6 +31,7 @@ import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.MathUtil;
+import ac.boar.anticheat.util.block.BlockUtil;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.violation.Violation;
@@ -209,6 +210,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -8590,6 +8592,92 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(), violations);
         assertEquals("minecraft:stone", onLoop(session, () -> player.compensatedWorld.getBlockState(clicked, 0).block().toString()));
         assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.add(0, 1, 0), 0).isAir()));
+        this.assertNothingFailed();
+    }
+
+    // A permutation makes the open state of a block of 2.5 seconds unbreakable. The client's progress on that state stays 0 (PlayerDestroy::getDestroyProgress), so Boar drops a survival
+    // player's breaks of it, as it does for bedrock, and still passes the breaks of the closed state.
+    @Test
+    void dropsTheBreaksOfOnlyTheStateAPermutationMakesUnbreakable() throws Exception {
+        NbtMap open = NbtMap.builder().putString("name", "open").putList("enum", NbtType.BYTE, (byte) 0, (byte) 1).build();
+        NbtMap unbreakable = NbtMap.builder().putCompound("minecraft:destructible_by_mining", NbtMap.builder().putFloat("value", -1).build()).build();
+        // cubecraft:strongbox sorts after stone and air by name hash, so it moves neither.
+        BlockPropertyData vault = new BlockPropertyData("cubecraft:strongbox", NbtMap.builder()
+                .putList("properties", NbtType.COMPOUND, open)
+                .putCompound("components", NbtMap.builder().putCompound("minecraft:destructible_by_mining", NbtMap.builder().putFloat("value", 2.5F).build()).build())
+                .putList("permutations", NbtType.COMPOUND, NbtMap.builder().putString("condition", "q.block_state('open')").putCompound("components", unbreakable).build())
+                .putCompound("vanilla_block_data", VANILLA_BLOCK_DATA)
+                .build());
+        Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(vault)));
+        BoarPlayer player = this.inSurvival(session);
+        int first = this.customRuntimeId(session, player);
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        List<Vector3i> spots = List.of(feet.add(1, 0, 0), feet.add(2, 0, 0));
+        for (int state = 0; state < 2; state++) {
+            this.putBlock(session, player, spots.get(state), first + state);
+        }
+        List<Boolean> breakable = onLoop(session, () -> spots.stream().map(spot -> BlockUtil.determineCanBreak(player, player.compensatedWorld.getBlockState(spot, 0))).sorted().toList());
+        assertEquals(List.of(false, true), breakable);
+        this.assertNothingFailed();
+    }
+
+    // PlayerDestroy::getDestroyProgress takes the seconds of the first item_specific_speeds entry that names the held item, else the state's, and gives progress only for seconds of 0 or more.
+    // Boar passes a survival player's breaks by the same rule, with the item in Boar's own hand, and passes every break of a creative player.
+    @Test
+    void breaksACustomBlockByTheSecondsOfTheHeldItem() throws Exception {
+        SimpleItemDefinition pickaxe = new SimpleItemDefinition("cubecraft:pickaxe", 5001, ItemVersion.DATA_DRIVEN, true, NbtMap.EMPTY);
+        SimpleItemDefinition stick = new SimpleItemDefinition("cubecraft:stick", 5002, ItemVersion.DATA_DRIVEN, true, NbtMap.EMPTY);
+        this.server.items = itemsWith(pickaxe, stick);
+        NbtMap kind = NbtMap.builder().putString("name", "kind").putList("enum", NbtType.INT, 0, 1, 2, 3).build();
+        NbtMap pickaxeOnly = NbtMap.builder().putFloat("value", -1).putList("item_specific_speeds", NbtType.COMPOUND,
+                NbtMap.builder().putCompound("item", NbtMap.builder().putString("Name", "cubecraft:pickaxe").build()).putFloat("destroy_speed", 1).build()).build();
+        List<NbtMap> permutations = new ArrayList<>();
+        List<NbtMap> minings = List.of(pickaxeOnly, NbtMap.builder().putFloat("value", Float.NaN).build(), NbtMap.builder().putFloat("value", -2).build());
+        for (int k = 0; k < minings.size(); k++) {
+            permutations.add(NbtMap.builder().putString("condition", "q.block_state('kind') == " + k).putCompound("components", NbtMap.builder().putCompound("minecraft:destructible_by_mining", minings.get(k)).build()).build());
+        }
+        // cubecraft:strongbox sorts after stone and air by name hash, so it moves neither.
+        BlockPropertyData strongbox = new BlockPropertyData("cubecraft:strongbox", NbtMap.builder()
+                .putList("properties", NbtType.COMPOUND, kind)
+                .putCompound("components", NbtMap.builder().putCompound("minecraft:destructible_by_mining", NbtMap.builder().putFloat("value", 2.5F).build()).build())
+                .putList("permutations", NbtType.COMPOUND, permutations)
+                .putCompound("vanilla_block_data", VANILLA_BLOCK_DATA)
+                .build());
+        Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(strongbox)));
+        BoarPlayer player = this.inSurvival(session);
+        int first = this.customRuntimeId(session, player);
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        List<Vector3i> spots = new ArrayList<>();
+        for (int state = 0; state < 4; state++) {
+            spots.add(feet.add(1 + state, 0, 0));
+            this.putBlock(session, player, spots.get(state), first + state);
+        }
+        Map<String, List<Boolean>> breakable = new LinkedHashMap<>();
+        for (SimpleItemDefinition item : List.of(pickaxe, stick)) {
+            this.giveAndAcknowledge(session, player, 0, ItemData.builder().definition(item).count(1).build());
+            this.client.session.get().sendPacket(hold(0));
+            awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0 && item.getIdentifier().equals(player.compensatedInventory.inventoryContainer.getHeldItemCache().getData().getDefinition().getIdentifier()));
+            breakable.put("survival " + item.getIdentifier(), onLoop(session, () -> spots.stream().map(spot -> BlockUtil.determineCanBreak(player, player.compensatedWorld.getBlockState(spot, 0))).toList()));
+        }
+        // A slot Boar has lost track of, which a cheat can cause on purpose, may hold any item, so Boar takes the state's own seconds.
+        onLoop(session, () -> {
+            player.compensatedInventory.inventoryContainer.set(0, UnknownItem.of(1));
+            return null;
+        });
+        breakable.put("survival boar:unknown", onLoop(session, () -> spots.stream().map(spot -> BlockUtil.determineCanBreak(player, player.compensatedWorld.getBlockState(spot, 0))).toList()));
+        SetPlayerGameTypePacket creative = new SetPlayerGameTypePacket();
+        creative.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(creative);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+        awaitOnLoop(session, () -> player.actorGameType.gameType == GameType.CREATIVE);
+        breakable.put("creative", onLoop(session, () -> spots.stream().map(spot -> BlockUtil.determineCanBreak(player, player.compensatedWorld.getBlockState(spot, 0))).toList()));
+        Map<String, List<Boolean>> expected = new LinkedHashMap<>();
+        expected.put("survival cubecraft:pickaxe", List.of(true, false, false, true));
+        expected.put("survival cubecraft:stick", List.of(false, false, false, true));
+        expected.put("survival boar:unknown", List.of(false, false, false, true));
+        expected.put("creative", List.of(true, true, true, true));
+        assertEquals(expected, breakable);
         this.assertNothingFailed();
     }
 
