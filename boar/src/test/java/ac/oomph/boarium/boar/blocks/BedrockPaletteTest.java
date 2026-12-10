@@ -661,6 +661,20 @@ class BedrockPaletteTest {
         assertStatesBeforeStone(new BlockPropertyData("cubecraft:pipe", pipe().getProperties().toBuilder().putCompound("block_archetype", NbtMap.builder().putString("type", "door_block").build()).build()), pipeStates);
     }
 
+    // A StartGame made in the same process can nest NBT far deeper than the protocol library reads. Boar treats its custom blocks as unread instead of overflowing the stack.
+    @Test
+    void aBlockNestedTooDeepIsUnread() throws IOException {
+        NbtMap deep = NbtMap.EMPTY;
+        for (int i = 0; i < 50_000; i++) {
+            deep = NbtMap.builder().putCompound("a", deep).build();
+        }
+        BlockPropertyData deepPipe = new BlockPropertyData("cubecraft:pipe", pipe().getProperties().toBuilder().putCompound("components", NbtMap.builder().putCompound("minecraft:friction", deep).build()).build());
+        assertTrue(BedrockPalette.runtimeIdsUnknown(BedrockPalette.mappingInfo(startGame(false, deepPipe, lamp()))));
+        BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, deepPipe, lamp()));
+        assertTrue(toId(hashed, referenceHash("cubecraft:lamp", state("level", 0))) > BedrockPalette.UNKNOWN_ID);
+        assertTrue(hashed.isKnownRawId(fromId(hashed, SORTED_STONE)));
+    }
+
     @Test
     void warnsOnceOfAnArchetypeBlock() {
         PrintStream stderr = System.err;
