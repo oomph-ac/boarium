@@ -634,6 +634,7 @@ class BedrockPaletteTest {
     }
 
     // The client makes a door archetype block a vanilla door, whose own states come before the pipe's, so Boar cannot read the block.
+    // With sorted IDs it then knows no runtime ID. A hashed ID does not depend on the other blocks, so only the pipe's IDs are unknown, and Boar reads the lamp.
     @Test
     void anArchetypeBlockIsUnread() throws IOException {
         BlockPropertyData door = archetypePipe(NbtMap.builder().putString("type", "door_block").build());
@@ -641,7 +642,9 @@ class BedrockPaletteTest {
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, door, lamp()));
         assertFalse(BedrockPalette.runtimeIdsUnknown(hashed));
         assertTrue(toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build())) > BedrockPalette.UNKNOWN_ID);
-        assertTrue(toId(hashed, referenceHash("cubecraft:lamp", state("level", 0))) > BedrockPalette.UNKNOWN_ID);
+        int lamp = toId(hashed, referenceHash("cubecraft:lamp", state("level", 0)));
+        assertTrue(lamp >= BedrockPalette.FIRST_CUSTOM_ID && lamp < BedrockPalette.UNKNOWN_ID, "lamp " + lamp);
+        assertEquals("cubecraft:lamp", BedrockState.FACTORY.create(lamp, null, 0).block().toString());
         assertTrue(hashed.isKnownRawId(fromId(hashed, SORTED_STONE)));
 
         // The client ignores a type it does not know, such as one of a later version, and a type that is not a string.
@@ -670,6 +673,21 @@ class BedrockPaletteTest {
         }
         String log = logged.toString(StandardCharsets.UTF_8);
         assertEquals(1, log.split("cubecraft:pipe: it has the block archetype stair_block, whose block class Boar does not know", -1).length - 1, log);
+        assertFalse(log.contains("cubecraft:lamp"), log);
+    }
+
+    @Test
+    void warnsOfAnArchetypeBlockWithHashedIds() {
+        PrintStream stderr = System.err;
+        ByteArrayOutputStream logged = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(logged, true, StandardCharsets.UTF_8));
+        try {
+            BedrockPalette.mappingInfo(startGame(true, archetypePipe(NbtMap.builder().putString("type", "stair_block").build()), lamp()));
+        } finally {
+            System.setErr(stderr);
+        }
+        String log = logged.toString(StandardCharsets.UTF_8);
+        assertTrue(log.contains("Custom block cubecraft:pipe has a block archetype, whose block class Boar does not know, so Boar treats its block IDs as unknown"), log);
         assertFalse(log.contains("cubecraft:lamp"), log);
     }
 
