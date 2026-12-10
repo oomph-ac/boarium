@@ -72,6 +72,8 @@ public final class FakeSpectrumServer {
     List<ItemDefinition> items;
     // When set, the StartGame's rain level, with the StartGame encoded by Cloudburst.
     Float rainLevel;
+    // When set, the StartGame's server authoritative block breaking flag, with the StartGame encoded by Cloudburst.
+    Boolean serverAuthoritativeBlockBreaking;
 
     private final BedrockCodec codec;
     private final Channel channel;
@@ -138,13 +140,18 @@ public final class FakeSpectrumServer {
 
     private byte[] startGame() {
         byte[] bytes = this.gophertunnelPacket("StartGame");
-        if (this.rainLevel == null) {
+        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null) {
             return bytes;
         }
         ByteBuf in = Unpooled.wrappedBuffer(bytes);
         int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
         StartGamePacket startGame = (StartGamePacket) this.codec.tryDecode(this.codec.createHelper(), in, id, PacketRecipient.CLIENT);
-        startGame.setRainLevel(this.rainLevel);
+        if (this.rainLevel != null) {
+            startGame.setRainLevel(this.rainLevel);
+        }
+        if (this.serverAuthoritativeBlockBreaking != null) {
+            startGame.setServerAuthoritativeBlockBreaking(this.serverAuthoritativeBlockBreaking);
+        }
         return this.encode(startGame);
     }
 

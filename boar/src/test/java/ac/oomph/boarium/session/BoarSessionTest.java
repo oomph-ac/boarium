@@ -12,6 +12,7 @@ import ac.boar.anticheat.check.impl.prediction.Prediction;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.compensated.world.base.CompensatedWorld.SpawnSource;
+import ac.boar.anticheat.content.GameContent;
 import ac.boar.anticheat.entity.component.AABBShapeComponent;
 import ac.boar.anticheat.data.PlayerItemInUse;
 import ac.boar.anticheat.data.block.BoarBlockState;
@@ -8826,6 +8827,35 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals("minecraft:stone", onLoop(session, () -> player.compensatedWorld.getBlockState(clicked, 0).block().toString()));
         assertTrue(onLoop(session, () -> player.compensatedWorld.getBlockState(clicked.add(0, 1, 0), 0).isAir()));
         this.assertNothingFailed();
+    }
+
+    // Each player keeps the break mode of the StartGame its client was sent, which Boar does not change.
+    @Test
+    void keepsTheBreakModeOfTheClientsStartGame() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        GameContent.BreakMode expected = this.startGame.isServerAuthoritativeBlockBreaking() ? GameContent.BreakMode.SERVER_AUTHORITATIVE : GameContent.BreakMode.LEGACY;
+        assertEquals(expected, player.gameContent.breakMode());
+        this.assertNothingFailed();
+    }
+
+    // A transfer sends the client no StartGame, so the player keeps the break mode of its first server, also when the next server's StartGame has the other one.
+    @Test
+    void keepsTheBreakModeOfTheFirstServerOverATransfer() throws Exception {
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        next.items = ITEMS;
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            boolean first = this.startGame.isServerAuthoritativeBlockBreaking();
+            next.serverAuthoritativeBlockBreaking = !first;
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            assertSame(player, Boar.getInstance().getPlayerManager().get(session));
+            assertEquals(first ? GameContent.BreakMode.SERVER_AUTHORITATIVE : GameContent.BreakMode.LEGACY, onLoop(session, () -> player.gameContent.breakMode()));
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
     }
 
     // A permutation makes the open state of a block of 2.5 seconds unbreakable. The client's progress on that state stays 0 (PlayerDestroy::getDestroyProgress), so Boar drops a survival
