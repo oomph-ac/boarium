@@ -35,6 +35,7 @@ import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetDefaultGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
@@ -105,6 +106,27 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.stand(GameType.CREATIVE);
         Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
         assertEquals(List.of(), this.breakFlagsWhile(() -> this.send(this.input(PlayerActionType.START_BREAK, obsidian, PlayerActionType.BLOCK_PREDICT_DESTROY, obsidian))));
+        assertEquals("minecraft:air", this.blockAt(obsidian));
+        this.assertNothingFailed();
+    }
+
+    // The server sets the player's game type to DEFAULT in a world whose default is creative. The client then plays in creative (Player::getPlayerGameType 0x10946559c),
+    // so it breaks obsidian at once.
+    @Test
+    void breaksObsidianAtOnceWithTheDefaultGameTypeOfACreativeWorld() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetDefaultGameTypePacket world = new SetDefaultGameTypePacket();
+        world.setGamemode(GameType.CREATIVE.ordinal());
+        this.server.send(world);
+        SetPlayerGameTypePacket mode = new SetPlayerGameTypePacket();
+        mode.setGamemode(GameType.DEFAULT.ordinal());
+        this.server.send(mode);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetPlayerGameTypePacket.class);
+        this.idle(2);
+        Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
+        List<String> flags = this.breakFlagsWhile(() -> this.send(this.input(PlayerActionType.START_BREAK, obsidian, PlayerActionType.BLOCK_PREDICT_DESTROY, obsidian)));
+        assertEquals(List.of(), flags);
         assertEquals("minecraft:air", this.blockAt(obsidian));
         this.assertNothingFailed();
     }
