@@ -16,6 +16,7 @@ import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
@@ -235,6 +236,24 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player flies with the flight it started itself, and the server sends it to the Nether. LocalPlayer::changeDimension does not change the abilities, so the
+    // client flies on in the new dimension, and so does Boar.
+    @Test
+    void keepsTheFlightAtAChangeOfDimension() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        this.takeOff();
+        ChangeDimensionPacket change = new ChangeDimensionPacket();
+        change.setDimension(1);
+        change.setPosition(this.startGame.getPlayerPosition());
+        this.server.send(change);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ChangeDimensionPacket.class);
+        awaitOnLoop(this.session, () -> this.player.pendingDimensionSwitches == 0);
+        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
         this.assertNothingFailed();
     }
 
