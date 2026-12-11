@@ -4948,8 +4948,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
             before[0] = player.tick;
             before[1] = player.acceptedInputCount;
             player.movementEffects.glideBoostTicks = 10;
-            player.abilities.flying(false);
-            player.abilities.setFlying(true);
+            player.abilities.setBase(Ability.FLYING, false);
+            player.abilities.tickFlying();
+            player.abilities.setBase(Ability.FLYING, true);
             player.dirtyRiptide = true;
             player.thisTickSpinAttack = true;
             player.doingInventoryAction = true;

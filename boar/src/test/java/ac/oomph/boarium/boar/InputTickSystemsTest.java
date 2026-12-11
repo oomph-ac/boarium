@@ -28,7 +28,6 @@ class InputTickSystemsTest {
                 "Boar: start velocity",
                 "ActorNormalTickSystems",
                 "Boar: prediction result",
-                "Boar: FlightRetry",
                 "Boar: CollisionRetry",
                 "Boar: BoatTopRetry",
                 "LocalPlayer::aiStep, the stop of a flight that landed",
