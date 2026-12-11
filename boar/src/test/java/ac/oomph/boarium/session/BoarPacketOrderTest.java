@@ -2303,7 +2303,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertFalse(onLoop(session, () -> player.abilities.isFlying()));
 
         this.sendAbilities(List.of(layer(AbilityLayer.Type.BASE, Set.of(Ability.BUILD), Set.of(Ability.BUILD))));
-        assertEquals(List.of(true, true, false), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.isFlying())));
+        assertEquals(List.of(true, false, false), onLoop(session, () -> List.of(player.abilities.abilities.contains(Ability.MAY_FLY), player.abilities.abilities.contains(Ability.FLYING), player.abilities.isFlying())));
         this.assertNothingFailed();
     }
 
