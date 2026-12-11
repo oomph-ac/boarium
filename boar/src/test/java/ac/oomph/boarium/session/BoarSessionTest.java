@@ -7402,8 +7402,8 @@ class BoarSessionTest extends BoarSessionBase {
     }
 
     // The player holds 64 stone in slot 2. Each input carries an item use transaction that breaks the block under the player from slot 2, as a client without server-side block breaking sends it, first with the stone and then with a bow.
-    // With mitigations off, only the one with the bow is flagged, and both reach the server. With mitigations on, the input with the bow reaches the server without its transaction, and Boar sends the client back the block it broke,
-    // and the one with the stone reaches the server with its transaction.
+    // With mitigations off, only the one with the bow is flagged, and both reach the server. With mitigations on, the player breaks short grass at its feet: the input with the bow reaches the server without its transaction,
+    // and Boar sends the client back the block it broke, and the one with the stone, which starts the break in the same input, reaches the server with its transaction.
     @Test
     void checksTheItemUseTransactionOfAnInput() throws Exception {
         Session session = this.spawn();
@@ -7428,9 +7428,14 @@ class BoarSessionTest extends BoarSessionBase {
             player.setDisableMitigations(false);
             return null;
         });
-        PlayerAuthInputPacket withBow = this.sendInput(this.breakingInput(3, bow));
-        this.resentLayerZero(this.startGame.getPlayerPosition().toInt().sub(0, 2, 0));
-        PlayerAuthInputPacket withStone = this.sendInput(this.breakingInput(4, stones()));
+        Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.server.send(this.blockUpdate(feet, this.table().firstIndex("minecraft:short_grass")));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateBlockPacket.class);
+        awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(feet, 0).isAir());
+        PlayerAuthInputPacket withBow = this.sendInput(this.startedBreakingInput(3, bow, feet));
+        this.resentLayerZero(feet);
+        PlayerAuthInputPacket withStone = this.sendInput(this.startedBreakingInput(4, stones(), feet));
         assertEquals(3, withBow.getTick());
         assertNull(withBow.getItemUseTransaction());
         assertFalse(withBow.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
@@ -7846,6 +7851,21 @@ class BoarSessionTest extends BoarSessionBase {
         PlayerAuthInputPacket input = this.input(tick);
         input.setItemUseTransaction(use);
         input.getInputData().add(PlayerAuthInputData.PERFORM_ITEM_INTERACTION);
+        return input;
+    }
+
+    // An input with this tick of a player standing in this block, which starts to break it and carries the transaction that breaks it from hotbar slot 2 with this item.
+    private PlayerAuthInputPacket startedBreakingInput(long tick, ItemData inHand, Vector3i block) {
+        PlayerAuthInputPacket input = this.breakingInput(tick, inHand);
+        input.setPosition(eyes(block));
+        input.getItemUseTransaction().setBlockPosition(block);
+        input.getItemUseTransaction().setPlayerPosition(eyes(block));
+        input.getInputData().add(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS);
+        PlayerBlockActionData start = new PlayerBlockActionData();
+        start.setAction(PlayerActionType.START_BREAK);
+        start.setBlockPosition(block);
+        start.setFace(1);
+        input.getPlayerActions().add(start);
         return input;
     }
 

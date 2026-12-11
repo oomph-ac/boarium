@@ -55,6 +55,30 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // Without server authoritative block breaking the client breaks a block with a destroy transaction, here in the input that starts the break. Boar's world loses the block.
+    @Test
+    void breaksTheBlockOfADestroyTransaction() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i grass = this.put(this.feet.add(1, 0, 0), "minecraft:short_grass");
+        PlayerAuthInputPacket sent = this.send(this.destroyInput(grass, PlayerActionType.START_BREAK, grass));
+        assertTrue(sent.getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
+        assertEquals("minecraft:air", this.blockAt(grass));
+        this.assertNothingFailed();
+    }
+
+    // A destroy transaction of a block whose break never started does not reach the server, and the client gets the block back.
+    @Test
+    void dropsADestroyTransactionWithoutAStart() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i grass = this.put(this.feet.add(1, 0, 0), "minecraft:short_grass");
+        this.client.received.clear();
+        PlayerAuthInputPacket sent = this.send(this.destroyInput(grass));
+        assertEquals(null, sent.getItemUseTransaction());
+        assertTrue(this.blocksTheClientGets().contains(grass));
+        assertEquals("minecraft:short_grass", this.blockAt(grass));
+        this.assertNothingFailed();
+    }
+
     // ---- setup ----
 
     // Spawns the player in this game mode, on a stone floor, with the server's items and these.
