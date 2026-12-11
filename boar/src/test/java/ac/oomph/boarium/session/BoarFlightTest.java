@@ -930,9 +930,11 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     // The player stands on a slime block, and claims a fall of 12 there in an exempt input. The client falls at most 0.5 faster than Boar's velocity before the input, so Boar takes no faster fall, and does not bounce the next inputs up from it.
-    @Test
-    void boundsAFallClaimedOnASlimeBlockInAnExemptInput() throws Exception {
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void boundsAFallClaimedOnASlimeBlockInAnExemptInput(boolean off) throws Exception {
         this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
         this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
         Vec3 feet = this.standing();
         onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
@@ -1161,9 +1163,11 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     // The player stands on a slime block, and 5 exempt inputs each claim a fall of 3, then the next claims a bounce of 3. It has not dropped, so Boar takes no fall past the gravity, and no bounce, only a jump's lift.
-    @Test
-    void boundsABounceOnASlimeBlockByTheDropBeforeIt() throws Exception {
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void boundsABounceOnASlimeBlockByTheDropBeforeIt(boolean off) throws Exception {
         this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
         this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
         Vec3 feet = this.standing();
         for (int i = 0; i < 6; i++) {
@@ -1735,6 +1739,159 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // With mitigations off a player on the floor claims a velocity of 2 blocks east in an input 3 after a loading screen, which Boar does not check, and moves by it in the next input. Boar takes the claimed velocity only within what the client can reach this tick, so the move is flagged.
+    @Test
+    void boundsAVelocityClaimedInAnUncheckedInputWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Vec3 feet = this.standing();
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 3);
+        this.send(this.at(feet, new Vec3(2, -0.0784F, 0)));
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.x) < 1);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(feet.add(2, 0, 0), new Vec3(2 * 0.546F, -0.0784F, 0)));
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, four inputs in a row that Boar does not check (3 after a loading screen) each claim 0.49 up over Boar's own velocity. The bound starts from the velocity before the run, so the lift does not add up: Boar's velocity stays at most that plus 0.5.
+    @Test
+    void boundsTheLiftOfARunOfUncheckedInputsWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(true);
+        Vec3 feet = this.standing();
+        for (int i = 0; i < 4; i++) {
+            float y = onLoop(this.session, () -> this.player.stateVector.velocity.y);
+            float claim = i == 0 ? 0.41F : (y - 0.08F) * 0.98F + 0.49F;
+            feet = feet.add(0, Math.max(claim, 0), 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 3);
+            this.send(this.at(feet, new Vec3(0, claim, 0)));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.5F);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off a flying player sprints east at about 0.9 blocks a tick into a change of dimension, and the first input after the loading screen claims 3 blocks east. The teleport of the change leaves the client at rest, so Boar takes at most 0.5 of the claim.
+    @Test
+    void boundsASpeedClaimedAfterAFastFlightIntoALoadingScreenWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(true);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        PlayerAuthInputPacket sprint = mover.fly(true, true);
+        sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        this.send(sprint);
+        for (int i = 0; i < 20; i++) {
+            this.send(mover.fly(true, true));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) > 0.8F);
+        this.changeDimension(mover, mover.feet);
+        this.send(this.at(mover.feet.add(3, 0, 0), new Vec3(3, 0, 0)));
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) <= 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // With Levitation X the player goes to the Nether, and from the end of the loading screen rises toward 0.5 blocks a tick through the inputs Boar does not check, and on. Boar's own velocity for each input is within the bound, so the rise is not cut, and not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void levitatesThroughTheInputsAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.effect(24, 9);
+        awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
+        Mover mover = new Mover(this.standing());
+        this.changeDimension(mover, mover.feet);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                // LevitationSystem: the velocity moves a fifth of the way to 0.05 for each level, then the drag
+                mover.feet = mover.feet.add(0, mover.velocity.y, 0);
+                mover.velocity = new Vec3(0, (mover.velocity.y + (0.5F - mover.velocity.y) * 0.2F) * 0.98F, 0);
+                this.send(this.at(mover.feet, mover.velocity));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off the player stands on a slime block, the server teleports it where it stands, and the input that takes the teleport claims a fall of 12. Boar takes no fall faster than its own by more than the acceptance threshold, so it does not bounce the next inputs up from it.
+    @Test
+    void boundsAFallClaimedInTheInputThatTakesATeleportWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(true);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Vec3 feet = this.standing();
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(Vector3f.from(feet.x, feet.y + EYES, feet.z));
+        teleport.setRotation(Vector3f.from(0, -90, -90));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MovePlayerPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
+        PlayerAuthInputPacket handle = this.at(feet, new Vec3(0, -12, 0));
+        handle.getInputData().addAll(List.of(PlayerAuthInputData.HANDLE_TELEPORT, PlayerAuthInputData.VERTICAL_COLLISION));
+        this.send(handle);
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) > -1);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off the player goes to the Nether onto a slime block, and stays in the loading screen for 40 inputs, then the first input after it claims a bounce of 5 up. The client does not move in the screen, so the run starts at rest after it, and Boar takes at most a bounce from a fall of 0.5.
+    @Test
+    void boundsABounceAfterALongLoadingScreenWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(true);
+        Mover mover = new Mover(this.standing());
+        Vec3 target = this.standing();
+        this.changeDimension(mover, target, 40);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        this.send(this.at(target, new Vec3(0, 5, 0)));
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off the player glides, and while the client holds back the answer to a teleport it claims a dive and a climb of 16 in turn, and 16 east, through 40 inputs Boar does not check. Each input's bound starts from the velocity Boar took in the last, so the velocity stays within a glide's.
+    @Test
+    void boundsAGlideClaimingDivesAndClimbsWhileATeleportWaitsWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(true);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 12; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        Vec3 target = top.add(0, 20, 0);
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(Vector3f.from(target.x, target.y + EYES, target.z));
+        teleport.setRotation(Vector3f.from(0, -90, -90));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        float highest = 0;
+        for (int i = 0; i < 40; i++) {
+            this.sendHolding(this.at(mover.feet, new Vec3(16, i % 2 == 0 ? -16 : 16, 0)));
+            highest = Math.max(highest, onLoop(this.session, () -> this.player.stateVector.velocity.y));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports()) > 0);
+        assertTrue(highest < 0.5F, "highest " + highest);
+        this.assertNothingFailed();
+    }
+
     // ---- the stand ----
 
     // Spawns the player in this game mode on a stone floor, and stands it there for enough inputs that Boar checks its movement.
@@ -1892,8 +2049,12 @@ class BoarFlightTest extends BoarSessionBase {
         return layer;
     }
 
-    // The server sends the player to the Nether with its feet here, over a stone floor. The client sends 3 inputs at rest in the loading screen, then ends it.
+    // The server sends the player to the Nether with its feet here, over a stone floor. The client sends 3 inputs at rest in the loading screen, or this many, then ends it.
     private void changeDimension(Mover mover, Vec3 target) throws Exception {
+        this.changeDimension(mover, target, 3);
+    }
+
+    private void changeDimension(Mover mover, Vec3 target, int inputs) throws Exception {
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(1);
         change.setPosition(Vector3f.from(target.x, target.y + EYES, target.z));
@@ -1918,7 +2079,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.answerLatencyAfter(LevelChunkPacket.class);
         mover.feet = target;
         mover.velocity = new Vec3(0, 0, 0);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < inputs; i++) {
             this.send(this.at(target, Vec3.ZERO));
         }
         ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
@@ -2146,6 +2307,19 @@ class BoarFlightTest extends BoarSessionBase {
             assertTrue(packet != null, "the server got no input " + input.getTick());
             if (packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick()) {
                 return sent;
+            }
+        }
+    }
+
+    // Sends this input 50 ms after the last without answering a latency, so a teleport waits. Returns once the server gets it.
+    private void sendHolding(PlayerAuthInputPacket input) throws Exception {
+        Thread.sleep(50);
+        this.client.session.get().sendPacket(input);
+        while (true) {
+            BedrockPacket packet = this.server.received.poll(10, TimeUnit.SECONDS);
+            assertTrue(packet != null, "the server got no input " + input.getTick());
+            if (packet instanceof PlayerAuthInputPacket sent && sent.getTick() == input.getTick()) {
+                return;
             }
         }
     }
