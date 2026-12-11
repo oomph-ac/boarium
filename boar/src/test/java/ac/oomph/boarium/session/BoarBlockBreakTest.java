@@ -1,6 +1,8 @@
 package ac.oomph.boarium.session;
 
+import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.impl.timer.Timer;
+import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
@@ -54,6 +56,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
     static final SimpleItemDefinition DIAMOND_PICKAXE = new SimpleItemDefinition("minecraft:diamond_pickaxe", 9101, false);
     static final SimpleItemDefinition DIAMOND_SHOVEL = new SimpleItemDefinition("minecraft:diamond_shovel", 9102, false);
     static final SimpleItemDefinition DIAMOND_SWORD = new SimpleItemDefinition("minecraft:diamond_sword", 9104, false);
+    static final SimpleItemDefinition GOLDEN_PICKAXE = new SimpleItemDefinition("minecraft:golden_pickaxe", 9103, false);
     private static final int HASTE = 3, MINING_FATIGUE = 4;
 
     private Session session;
@@ -108,21 +111,8 @@ class BoarBlockBreakTest extends BoarSessionBase {
 
     // ---- cheats ----
 
-    // Obsidian needs a diamond pickaxe; by hand it takes 50 x 100 ticks. A start and a completion in one input are reported and still reach the server, and Boar's world keeps
-    // the block until the server answers.
-    @Test
-    void reportsObsidianBrokenAtOnceWithAnEmptyHand() throws Exception {
-        this.stand(GameType.SURVIVAL);
-        Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
-        List<PlayerAuthInputPacket> sent = new ArrayList<>();
-        List<String> flags = this.breakFlagsWhile(() -> sent.add(this.send(this.input(PlayerActionType.START_BREAK, obsidian, PlayerActionType.BLOCK_PREDICT_DESTROY, obsidian))));
-        assertEquals(1, flags.size(), flags.toString());
-        assertTrue(flags.getFirst().startsWith("BlockBreak BLOCK_PREDICT_DESTROY too early"), flags.toString());
-        assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.getFirst()));
-        assertEquals("minecraft:obsidian", this.blockAt(obsidian));
-        this.assertNothingFailed();
-    }
-
+    // Obsidian needs a diamond pickaxe; by hand it takes 50 x 100 ticks. With mitigations off, a start and a completion in one input are reported and still reach the server,
+    // and Boar's world keeps the block until the server answers.
     @Test
     void reportsObsidianBrokenAtOnceWithMitigationsOff() throws Exception {
         this.stand(GameType.SURVIVAL);
@@ -135,6 +125,8 @@ class BoarBlockBreakTest extends BoarSessionBase {
         List<String> flags = this.breakFlagsWhile(() -> sent.add(this.send(this.input(PlayerActionType.START_BREAK, obsidian, PlayerActionType.BLOCK_PREDICT_DESTROY, obsidian))));
         assertEquals(1, flags.size(), flags.toString());
         assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.getFirst()));
+        // The server gets the break, so Boar's world loses the block until the server answers.
+        assertEquals("minecraft:air", this.blockAt(obsidian));
         this.assertNothingFailed();
     }
 
@@ -177,20 +169,6 @@ class BoarBlockBreakTest extends BoarSessionBase {
             return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
         });
         assertEquals(1, flags.size(), flags.toString());
-        this.assertNothingFailed();
-    }
-
-    // The destroy transaction gets the same rule, whatever break mode the client is in: obsidian broken by hand in the input of its start.
-    @Test
-    void reportsADestroyTransactionOfObsidianAtOnce() throws Exception {
-        this.stand(GameType.SURVIVAL);
-        Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
-        List<PlayerAuthInputPacket> sent = new ArrayList<>();
-        List<String> flags = this.breakFlagsWhile(() -> sent.add(this.send(this.destroyInput(obsidian, PlayerActionType.START_BREAK, obsidian))));
-        assertEquals(1, flags.size(), flags.toString());
-        assertTrue(flags.getFirst().startsWith("BlockBreak destroy transaction too early"), flags.toString());
-        assertTrue(sent.getFirst().getInputData().contains(PlayerAuthInputData.PERFORM_ITEM_INTERACTION));
-        assertEquals("minecraft:obsidian", this.blockAt(obsidian));
         this.assertNothingFailed();
     }
 
@@ -641,6 +619,58 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A click in the delay after a break, on a custom block the stick cannot mine, and the player takes the pickaxe 3 inputs later, before the delay ends. The client's
+    // first step after the delay covers each tick since the click at the pickaxe's rate, so it completes the block 6 ticks after the click, which is not reported.
+    @Test
+    void breaksACustomBlockClickedInTheDelayWithAnItemThatCannotMineIt() throws Exception {
+        SimpleItemDefinition pickaxe = new SimpleItemDefinition("cubecraft:pickaxe", 5001, ItemVersion.DATA_DRIVEN, true, NbtMap.builder().putCompound("components", NbtMap.EMPTY).build());
+        SimpleItemDefinition stick = new SimpleItemDefinition("cubecraft:stick", 5002, ItemVersion.DATA_DRIVEN, true, NbtMap.builder().putCompound("components", NbtMap.EMPTY).build());
+        NbtMap pickaxeOnly = NbtMap.builder().putFloat("value", -1).putList("item_specific_speeds", NbtType.COMPOUND,
+                NbtMap.builder().putCompound("item", NbtMap.builder().putString("Name", "cubecraft:pickaxe").build()).putFloat("destroy_speed", 0.2F).build()).build();
+        BlockPropertyData strongbox = new BlockPropertyData("cubecraft:strongbox", NbtMap.builder()
+                .putCompound("components", NbtMap.builder().putCompound("minecraft:destructible_by_mining", pickaxeOnly).build())
+                .putCompound("vanilla_block_data", NbtMap.builder().putInt("block_id", 0).build())
+                .build());
+        this.stand(GameType.SURVIVAL, login -> new BoarSessionTest.AddsCustomBlocks(processors.apply(login), false, List.of(strongbox)), pickaxe, stick);
+        this.hold(ItemData.builder().definition(stick).count(1).build());
+        Vector3i box = this.putFirstCustomBlock(this.feet.add(1, 0, 0));
+        Vector3i grass = this.put(this.feet.add(-1, 0, 0), "minecraft:short_grass");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.input(PlayerActionType.START_BREAK, grass, PlayerActionType.BLOCK_PREDICT_DESTROY, grass));
+            this.send(this.input(PlayerActionType.START_BREAK, box));
+            this.idle(2);
+            this.hold(ItemData.builder().definition(pickaxe).count(1).build());
+            this.idle(3);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, box, PlayerActionType.BLOCK_PREDICT_DESTROY, box));
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(onLoop(this.session, () -> this.player.compensatedWorld.getBlockState(box, 0).isAir()));
+        this.assertNothingFailed();
+    }
+
+    // The client gets sandstone just before it clicks it with a sword in the delay after a break, and takes a diamond pickaxe as the delay ends. Its first step after the
+    // delay covers each tick since the click at the pickaxe's rate, so it completes the sandstone in that tick. Boar got the sandstone a tick after the click and dropped
+    // the start, and the break covers its ticks at the pickaxe's rate while the client may still wait, so the completion is not reported.
+    @Test
+    void breaksSandstoneClickedInTheDelayBeforeBoarHadItOnceThePlayerTakesAPickaxe() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_PICKAXE, DIAMOND_SWORD);
+        this.hold(ItemData.builder().definition(DIAMOND_SWORD).count(1).build());
+        Vector3i grass = this.put(this.feet.add(-1, 0, 0), "minecraft:short_grass");
+        Vector3i spot = this.feet.add(1, 0, 0);
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.input(PlayerActionType.START_BREAK, grass, PlayerActionType.BLOCK_PREDICT_DESTROY, grass));
+            List<NetworkStackLatencyPacket> latencies = this.sendBlock(spot, "minecraft:sandstone");
+            this.send(this.input(PlayerActionType.START_BREAK, spot));
+            this.answerBlock(spot, "minecraft:sandstone", latencies);
+            this.idle(3);
+            this.hold(ItemData.builder().definition(DIAMOND_PICKAXE).count(1).build());
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, spot, PlayerActionType.BLOCK_PREDICT_DESTROY, spot));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(spot));
+        this.assertNothingFailed();
+    }
+
     // ---- round 14: the ground probe, reach after the move, faces in creative ----
 
     // A cheat never ends the loading screens of two dimension changes, held about 4 blocks above the floor with its box 0.05 into a column of two stone blocks beside it,
@@ -797,8 +827,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A click on the spot of the last break, on a block that came back. With progress 0 the client keeps the time of the last step for a block whose attack fails
-    // (GameMode::startDestroyBlock), so Boar keeps the ticks of the break. A diamond shovel breaks dirt in 2 ticks.
+    // A click on the spot of the last break, on a block that came back, starts the break again from the click. A diamond shovel breaks dirt in 2 ticks.
     @Test
     void breaksABlockThatCameBackClickedInTwoTicks() throws Exception {
         this.stand(GameType.SURVIVAL, DIAMOND_SHOVEL);
@@ -970,6 +999,489 @@ class BoarBlockBreakTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         assertEquals("minecraft:dirt", this.blockAt(dirt));
+        this.assertNothingFailed();
+    }
+
+    // ---- refusals ----
+
+    // With mitigations on, Boar keeps a break completed too early from the server and sends the client the block back.
+    @Test
+    void refusesObsidianBrokenAtOnceWithAnEmptyHand() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
+        this.client.received.clear();
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> sent.add(this.send(this.input(PlayerActionType.START_BREAK, obsidian, PlayerActionType.BLOCK_PREDICT_DESTROY, obsidian))));
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals(List.of(PlayerActionType.START_BREAK), actions(sent.getFirst()));
+        assertTrue(this.blocksTheClientGets().contains(obsidian));
+        assertEquals("minecraft:obsidian", this.blockAt(obsidian));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void refusesADestroyTransactionOfObsidianAtOnce() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i obsidian = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> sent.add(this.send(this.destroyInput(obsidian, PlayerActionType.START_BREAK, obsidian))));
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals(null, sent.getFirst().getItemUseTransaction());
+        assertEquals("minecraft:obsidian", this.blockAt(obsidian));
+        this.assertNothingFailed();
+    }
+
+    // ---- the delay between breaks ----
+
+    // While it holds the button, the client waits 250 ms after a break before it goes on to the next block. Dirt, then the dirt next to it in the next input.
+    @Test
+    void refusesTheNextBreakRightAfterABreak() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second)));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertTrue(flags.getFirst().contains("delay"), flags.toString());
+        assertEquals(List.of(), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // The 3 inputs after a break and the move in the 4th reach Boar at once, and Timer cancels 2 of them. The delay counts each input, also those Timer cancels, and
+    // takes the move in the 4th input, for a client tick that runs early.
+    @Test
+    void takesAMoveInTheFourthInputWhenTimerCancelsTwoInputsBeforeIt() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.sendCancelledNow(this.input());
+            this.sendCancelledNow(this.input());
+            this.timerCredit();
+            this.sendNowAndWait(this.input());
+            PlayerAuthInputPacket move = this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second);
+            this.sendNowAndWait(move);
+            return sent.add(this.awaitInput(move.getTick()));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // The dirt comes back right after the break, and the player is on the ground in the first 2 inputs of the delay, then off it. The client makes no step in the
+    // delay, and its first step after it covers each tick since the break at the rate off the ground, so the dirt completed 5 inputs after the break is early.
+    @Test
+    void reportsABlockThatCameBackCompletedWithTheRateOfTheDelay() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_SHOVEL);
+        this.hold(ItemData.builder().definition(DIAMOND_SHOVEL).count(1).build());
+        Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(dirt, 2);
+            this.put(dirt, "minecraft:dirt");
+            this.timerCredit();
+            this.sendNowAndWait(this.input());
+            this.sendNowAndWait(this.input());
+            for (int i = 0; i < 2; i++) {
+                this.offTheGround();
+                this.sendNowAndWait(this.input());
+            }
+            this.offTheGround();
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off, a lone BLOCK_PREDICT_DESTROY, the same after idle inputs and a lone destroy transaction are reported and reach the server, and Boar's world
+    // loses their blocks.
+    @Test
+    void reportsLoneCompletionsWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:obsidian");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:obsidian");
+        Vector3i third = this.put(this.feet.add(0, 0, 1), "minecraft:obsidian");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            sent.add(this.send(this.input(PlayerActionType.BLOCK_PREDICT_DESTROY, first)));
+            this.idle(30);
+            sent.add(this.send(this.input(PlayerActionType.BLOCK_PREDICT_DESTROY, second)));
+            return sent.add(this.send(this.destroyInput(third)));
+        });
+        assertEquals(3, flags.size(), flags.toString());
+        assertTrue(flags.stream().allMatch(flag -> flag.contains("no break")), flags.toString());
+        assertEquals(List.of(PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.get(0)));
+        assertEquals(List.of(PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.get(1)));
+        assertTrue(sent.get(2).getItemUseTransaction() != null);
+        for (Vector3i block : List.of(first, second, third)) {
+            assertEquals("minecraft:air", this.blockAt(block));
+        }
+        this.assertNothingFailed();
+    }
+
+    // A frame hitch: the client's timer drops all but 0.1 s of a long frame (Timer::advanceTime 0x108c41c1c), so it can move on to the next block 250 ms after a break
+    // with one tick between. On a connection with large jitter the input of that tick can reach Boar right after the break, which the jitter as tolerance allows.
+    @Test
+    void takesTheNextBlockRightAfterABreakAfterAFrameHitchWithLargeJitter() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        Thread.sleep(800);
+        for (int i = 0; i < 15; i++) {
+            this.sendNow(this.input());
+        }
+        this.send(this.input());
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second)));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // After a long stall Timer cancels the inputs of an honest client, also one that moves on to the next block. The server never gets it, so Boar takes the move
+    // without a report.
+    @Test
+    void takesAMoveInTheDelayInAnInputThatTimerCancels() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.sendCancelledNow(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second));
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A click right after a break, off the ground. The client makes no step while it waits, and returns before it sets the time of the last step
+    // (GameMode::continueDestroyBlock), so its first step after the delay covers each tick since the click at the rate of that tick. On the ground by then, it breaks
+    // sandstone with a diamond pickaxe, which takes 3 ticks on the ground, in the 4th tick after the click.
+    @Test
+    void breaksABlockClickedInTheDelayAtTheRateAfterIt() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_PICKAXE);
+        this.hold(ItemData.builder().definition(DIAMOND_PICKAXE).count(1).build());
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:sandstone");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:sandstone");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 3);
+            this.offTheGround();
+            this.send(this.input(PlayerActionType.START_BREAK, second));
+            for (int i = 0; i < 3; i++) {
+                this.offTheGround();
+                this.send(this.input());
+            }
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
+    // A move waits for the end of the delay, so the client makes each step after it at the rate of its own tick. A cheat sends the inputs of the delay at once, moves
+    // off the ground, and completes the sandstone on landing 4 ticks later, within 350 ms of the break. Off the ground a diamond pickaxe is 5 times slower.
+    @Test
+    void reportsABlockReachedByAMoveAndCompletedOnLanding() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_PICKAXE);
+        this.hold(ItemData.builder().definition(DIAMOND_PICKAXE).count(1).build());
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:sandstone");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:sandstone");
+        // Timer's credit for the inputs sent at once
+        Thread.sleep(800);
+        this.send(this.input());
+        List<Long> accepted = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 3);
+            accepted.add(onLoop(this.session, () -> this.player.acceptedInputCount));
+            for (int i = 0; i < 3; i++) {
+                this.sendNowAndWait(this.input());
+            }
+            this.offTheGround();
+            this.sendNowAndWait(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second));
+            for (int i = 0; i < 3; i++) {
+                this.offTheGround();
+                this.sendNowAndWait(this.input());
+            }
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
+        });
+        // Timer took all 8 inputs after the break.
+        assertEquals(accepted.getFirst() + 8, (long) onLoop(this.session, () -> this.player.acceptedInputCount));
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals("minecraft:sandstone", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void reportsTheNextBreakRightAfterABreakWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second)));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // The next block 5 inputs later, 250 ms at 50 ms an input.
+    @Test
+    void takesTheNextBreakAfterTheDelay() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.idle(4);
+            this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second));
+            this.idle(14);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
+    // A lag spike: the 5 inputs of the delay reach Boar in one burst. The client's ticks still count.
+    @Test
+    void takesTheNextBreakAfterTheDelayInABurst() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            List<PlayerAuthInputPacket> burst = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                burst.add(this.input());
+            }
+            burst.add(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second));
+            Thread.sleep(50);
+            burst.forEach(this.client.session.get()::sendPacket);
+            return sent.add(this.awaitInput(burst.getLast().getTick()));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // A late client tick: the client stalls 300 ms after the break, then goes on to the next block in its next tick.
+    @Test
+    void takesTheNextBreakAfterALateTick() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            Thread.sleep(300);
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second)));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // A release (ABORT_BREAK) ends the delay, and a new click starts the next break at once.
+    @Test
+    void takesAClickRightAfterARelease() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:short_grass");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.send(this.input(PlayerActionType.ABORT_BREAK, first));
+            return this.send(this.input(PlayerActionType.START_BREAK, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
+    // Short grass held: the client moves to the next grass, breaks it at a full step in the tick after, sets no delay, and moves to the next grass in the tick after that.
+    @Test
+    void takesInstantBreaksInARowWhileHeld() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        List<Vector3i> blocks = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            blocks.add(this.put(this.feet.add(i + 1, 0, 0), "minecraft:short_grass"));
+        }
+        List<String> flags = this.breakFlagsWhile(() -> {
+            for (Vector3i grass : blocks) {
+                this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, grass));
+                this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, grass, PlayerActionType.BLOCK_PREDICT_DESTROY, grass));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // In legacy mode a move to another block is an ABORT_BREAK at the old block and a START_BREAK at the new one in one input, and it keeps the delay.
+    @Test
+    void refusesALegacyMoveRightAfterABreak() throws Exception {
+        this.server.serverAuthoritativeBlockBreaking = false;
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.input(PlayerActionType.START_BREAK, first));
+            this.idle(14);
+            this.send(this.destroyInput(first));
+            return sent.add(this.send(this.input(PlayerActionType.ABORT_BREAK, first, PlayerActionType.START_BREAK, second)));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertTrue(flags.getFirst().contains("delay"), flags.toString());
+        assertEquals(List.of(PlayerActionType.ABORT_BREAK), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // A server authoritative client moves with BLOCK_CONTINUE_DESTROY, so an ABORT_BREAK and a START_BREAK in one input right after a break are a release and a press,
+    // which the client may make in one tick.
+    @Test
+    void takesAReleaseAndAPressInOneInputRightAfterABreak() throws Exception {
+        this.server.serverAuthoritativeBlockBreaking = true;
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            return sent.add(this.send(this.input(PlayerActionType.ABORT_BREAK, first, PlayerActionType.START_BREAK, second)));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.ABORT_BREAK, PlayerActionType.START_BREAK), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // The dirt comes back right after the break while the button is held, and Boar sees the player off the ground in the 4 ticks of the delay, then on it. The client
+    // makes no step in the delay, and its first step after it covers each tick since the break on the ground, so it breaks the dirt again 15 ticks after the first break.
+    @Test
+    void breaksABlockThatCameBackOnTheGroundAfterTheDelay() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(dirt, 15);
+            this.put(dirt, "minecraft:dirt");
+            for (int i = 0; i < 4; i++) {
+                onLoop(this.session, () -> {
+                    this.player.entityContext.addOrRemoveComponent(OnGroundFlagComponent.TYPE, false);
+                    return null;
+                });
+                this.send(this.input());
+            }
+            this.idle(10);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(dirt));
+        this.assertNothingFailed();
+    }
+
+    // The client ends a break whose block is gone once the delay is over: its ray hits nothing or another block. A cheat that sends no ABORT_BREAK keeps the spot of
+    // the dirt it broke, and the dirt placed there 20 inputs later is a new break that has made no progress.
+    @Test
+    void refusesABlockPlacedOnTheSpotOfAnOldBreakAtOnce() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(dirt, 15);
+            this.idle(20);
+            this.put(dirt, "minecraft:dirt");
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt)));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals(List.of(PlayerActionType.BLOCK_CONTINUE_DESTROY), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // A click does not end the delay: GameMode::startDestroyBlock leaves its end as it is. A move to a third block right after the click is refused.
+    @Test
+    void refusesAMoveRightAfterAClickInTheDelay() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        Vector3i third = this.put(this.feet.add(0, 0, 1), "minecraft:dirt");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.sendNow(this.input(PlayerActionType.START_BREAK, second));
+            return sent.add(this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, third)));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertTrue(flags.getFirst().contains("delay"), flags.toString());
+        assertEquals(List.of(), actions(sent.getFirst()));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off the second completed break of an input reaches the server, so Boar's world loses its block too until the server answers.
+    @Test
+    void takesTheBlockOfTheSecondBreakOfAnInputWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:short_grass");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:short_grass");
+        List<String> flags = this.breakFlagsWhile(() -> this.send(this.input(PlayerActionType.START_BREAK, first, PlayerActionType.BLOCK_PREDICT_DESTROY, first,
+                PlayerActionType.START_BREAK, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second)));
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals("minecraft:air", this.blockAt(first));
+        assertEquals("minecraft:air", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
+    // ---- breaks the server refuses ----
+
+    // The server sends back each block the player breaks, and the client does not get those blocks yet. Once the client shows as many such gaps as the ghost block chain
+    // limit, Boar keeps the next break from the server.
+    @Test
+    void refusesABreakOverTheLimitOfRefusedBreaks() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int limit = Boar.getConfig().maxGhostBlockChain();
+        List<Vector3i> blocks = new ArrayList<>();
+        for (int i = 0; i <= limit; i++) {
+            // Along x at the feet, then over the head.
+            Vector3i offset = i < 10 ? Vector3i.from(i < 5 ? i - 5 : i - 4, 0, 0) : Vector3i.from(0, 2 + i - 10, 0);
+            blocks.add(this.put(this.feet.add(offset), "minecraft:short_grass"));
+        }
+        int grass = this.table().firstIndex("minecraft:short_grass");
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        for (Vector3i block : blocks) {
+            sent.add(this.send(this.input(PlayerActionType.START_BREAK, block, PlayerActionType.BLOCK_PREDICT_DESTROY, block)));
+            UpdateBlockPacket back = new UpdateBlockPacket();
+            back.setBlockPosition(block);
+            back.setDataLayer(0);
+            back.setDefinition(Definitions.ANY_BLOCK.getDefinition(grass));
+            back.getFlags().addAll(UpdateBlockPacket.FLAG_ALL_PRIORITY);
+            this.server.send(back);
+            this.server.send(new Flush());
+            this.client.await(UpdateBlockPacket.class);
+        }
+        for (int i = 0; i < limit; i++) {
+            assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.get(i)), "break " + i);
+        }
+        assertEquals(List.of(PlayerActionType.START_BREAK), actions(sent.getLast()));
         this.assertNothingFailed();
     }
 
@@ -1425,6 +1937,105 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A golden pickaxe breaks stone in 4 ticks. The stone comes back, and a click on it in the 3rd tick after the break sets the time of the last step
+    // (GameMode::startDestroyBlock), so the client's first step after the delay covers each tick since the click, and the client completes the stone in the 4th tick
+    // after it. A completion 2 ticks earlier is reported.
+    @Test
+    void reportsStoneClickedInTheDelayAndCompletedFromTheBreak() throws Exception {
+        this.stand(GameType.SURVIVAL, GOLDEN_PICKAXE);
+        this.hold(ItemData.builder().definition(GOLDEN_PICKAXE).count(1).build());
+        Vector3i stone = this.put(this.feet.add(1, 0, 0), "minecraft:stone");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(stone, 4);
+            this.idle(2);
+            this.put(stone, "minecraft:stone");
+            this.send(this.input(PlayerActionType.START_BREAK, stone));
+            this.idle(1);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, stone, PlayerActionType.BLOCK_PREDICT_DESTROY, stone));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertTrue(flags.getFirst().contains("too early"), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // The same with redstone ore, which a diamond pickaxe breaks in 12 ticks. Its attack fails on a click at a progress of 0 (RedStoneOreBlock::attack), so the client
+    // keeps the time of its last step, the break, and completes the ore in the 12th tick after the break, which is not reported.
+    @Test
+    void breaksRedstoneOreClickedInTheDelayFromTheBreak() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_PICKAXE);
+        this.hold(ItemData.builder().definition(DIAMOND_PICKAXE).count(1).build());
+        Vector3i ore = this.put(this.feet.add(1, 0, 0), "minecraft:redstone_ore");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(ore, 12);
+            this.idle(2);
+            this.put(ore, "minecraft:redstone_ore");
+            this.send(this.input(PlayerActionType.START_BREAK, ore));
+            this.idle(8);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, ore, PlayerActionType.BLOCK_PREDICT_DESTROY, ore));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(ore));
+        this.assertNothingFailed();
+    }
+
+    // The dirt is air in Boar's world for 3 inputs of its break and then back, while the client still had it and went on with the break. Boar ends the break, but
+    // times the dirt from its start, so the completion 15 ticks after the start is not reported.
+    @Test
+    void breaksDirtThatWasAirInBoarsWorldDuringItsBreak() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.input(PlayerActionType.START_BREAK, dirt));
+            this.idle(1);
+            this.put(dirt, "minecraft:air");
+            this.idle(3);
+            this.put(dirt, "minecraft:dirt");
+            this.idle(10);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(dirt));
+        this.assertNothingFailed();
+    }
+
+    // As above with the dirt air in Boar's world for 6 inputs. The first ticks after Boar ended the break count, and those right before it got the dirt back, so
+    // the completion 15 ticks after the start is not reported.
+    @Test
+    void breaksDirtThatWasAirInBoarsWorldForSixInputsOfItsBreak() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.input(PlayerActionType.START_BREAK, dirt));
+            this.idle(1);
+            this.put(dirt, "minecraft:air");
+            this.idle(6);
+            this.put(dirt, "minecraft:dirt");
+            this.idle(7);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(dirt));
+        this.assertNothingFailed();
+    }
+
+    // A move right after a break is refused, but the client may still go on with that break: its completion 15 ticks after the move is reported only for the move.
+    @Test
+    void timesABlockOfARefusedMoveFromTheMove() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vector3i first = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
+        Vector3i second = this.put(this.feet.add(-1, 0, 0), "minecraft:dirt");
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.breakIn(first, 15);
+            this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second));
+            this.idle(14);
+            return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, second, PlayerActionType.BLOCK_PREDICT_DESTROY, second));
+        });
+        assertEquals(1, flags.size(), flags.toString());
+        assertTrue(flags.getFirst().contains("delay"), flags.toString());
+        assertEquals("minecraft:air", this.blockAt(second));
+        this.assertNothingFailed();
+    }
+
     // ---- setup ----
 
     // The server sets the player's game type, which the client acknowledges.
@@ -1652,8 +2263,21 @@ class BoarBlockBreakTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.tick > before);
     }
 
+    // Boar sees the player off the ground in its next input.
+    private void offTheGround() throws Exception {
+        onLoop(this.session, () -> {
+            this.player.entityContext.addOrRemoveComponent(OnGroundFlagComponent.TYPE, false);
+            return null;
+        });
+    }
+
     private void overTimerLimit() throws Exception {
         this.timerBalance(63_000_001L);
+    }
+
+    // Gives Timer a second of credit, for inputs sent at once that it must take
+    private void timerCredit() throws Exception {
+        this.timerBalance(-1_000_000_000L);
     }
 
     private void timerBalance(long ns) throws Exception {
