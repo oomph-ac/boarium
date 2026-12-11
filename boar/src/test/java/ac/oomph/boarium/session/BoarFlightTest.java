@@ -1,12 +1,16 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
+import org.cloudburstmc.math.GenericMath;
+import org.cloudburstmc.math.TrigMath;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
@@ -14,6 +18,9 @@ import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.protocol.bedrock.data.Ability;
 import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
+import org.cloudburstmc.protocol.bedrock.data.AttributeData;
+import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
+import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
@@ -21,6 +28,8 @@ import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
@@ -34,12 +43,18 @@ import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -714,6 +729,975 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- inputs Boar does not predict ----
+
+    // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
+    @Test
+    void takesAJumpWithJumpBoostInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.effect(8, 1);
+        awaitOnLoop(this.session, () -> this.player.getJumpBoostPower() > 0);
+        Mover mover = new Mover(this.standing());
+        mover.jumpPower = 0.62F;
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.jump());
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // With a vertical fly speed of 8, the player hovers, then in an exempt input flies up 0.72, and on up in the inputs Boar predicts. Not flagged.
+    @Test
+    void takesAFastFlightUpInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.VERTICAL_FLY_SPEED), Set.of(Ability.MAY_FLY), 0.05F, 8.0F));
+        Mover mover = new Mover(this.standing());
+        mover.verticalFlySpeed = 8.0F;
+        this.takeOff(mover);
+        for (int i = 0; i < 12; i++) {
+            this.send(mover.fly(false, false));
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fly(false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // In an exempt input the player launches east with a Riptide III trident (SpinAttackSystem::_tickSpinAttackAction, 3 blocks), and Boar takes the claimed velocity.
+    @Test
+    void takesARiptideLaunchInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 launch = new Vec3(2.9F, 0.05F, 0);
+        onLoop(this.session, () -> {
+            this.player.riptideItem = ItemData.builder().definition(TRIDENT).count(1)
+                    .tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, List.of(NbtMap.builder().putShort("id", (short) 30).putShort("lvl", (short) 3).build())).build()).build();
+            this.player.dirtyRiptide = true;
+            this.player.sinceLoadingScreen = 0;
+            return null;
+        });
+        PlayerAuthInputPacket spin = this.at(this.standing().add(launch), launch);
+        spin.getInputData().add(PlayerAuthInputData.START_SPIN_ATTACK);
+        this.send(spin);
+        assertEquals(launch.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The player jumps on a slime block, and lands on it in an exempt input, where it bounces back up. Boar takes the bounce the client claims.
+    @Test
+    void takesABounceOffASlimeBlockInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        while (mover.feet.y + mover.velocity.y > 1) {
+            this.send(mover.fall());
+        }
+        Vec3 bounce = new Vec3(0, -mover.velocity.y * 0.9F, 0);
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        PlayerAuthInputPacket land = this.at(this.standing(), bounce);
+        land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(land);
+        assertEquals(bounce.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The player flies, and lands in an input Boar does not predict: the claim moves down with a vertical collision, so the client's landing stops the flight.
+    @Test
+    void stopsAFlightThatLandsInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        PlayerAuthInputPacket land = this.at(this.standing(), Vec3.ZERO);
+        land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(land);
+        assertTrue(mover.feet.y > 1);
+        assertEquals(false, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // Four exempt inputs in a row each claim 0.49 up over the last. The run's first input reaches 0.5 over the velocity before it, and each later one only the last bound after the gravity and the drag, so the lift does not hold over the run: Boar's velocity after the fourth is under 0.25.
+    @Test
+    void boundsTheLiftOfARunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 feet = this.standing();
+        float claim = 0;
+        for (int i = 0; i < 4; i++) {
+            claim = i == 0 ? 0.49F : (claim - 0.08F) * 0.98F + 0.49F;
+            feet = feet.add(0, claim, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(feet, new Vec3(0, claim, 0)));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) < 0.25F);
+        this.assertNothingFailed();
+    }
+
+    // The player jumps from the floor, and once it falls at 0.3 or more, claims a jump in the air in an exempt input. A jump needs a block under the box at the input's start, so Boar's velocity stays at most the fall plus 0.5.
+    @Test
+    void boundsAJumpClaimedInTheAirInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        while (mover.velocity.y > -0.3F) {
+            this.send(mover.fall());
+        }
+        assertTrue(mover.feet.y > 1.2F);
+        float fall = mover.velocity.y;
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        this.send(this.at(mover.feet.add(0, 0.42F, 0), new Vec3(0, 0.42F, 0)));
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= fall + 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The server knocks the player on the floor 2 blocks a tick east, and four exempt inputs in a row each claim 2 east. The run's first input reaches 0.5 over the knockback, and each later one the speed Boar took in the last with a walk's push after the ground's friction, or a walk's reach, so Boar's speed after the fourth is at most 0.5.
+    @Test
+    void boundsTheSpeedOfARunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(2, 0, 0));
+        this.server.send(motion);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        Vec3 feet = this.standing();
+        for (int i = 0; i < 4; i++) {
+            feet = feet.add(2, 0, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(feet, new Vec3(2, -0.0784F, 0)));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) <= 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The player jumps on a slime block, and lands on it in the input after a loading screen, where it bounces back up. Boar takes the bounce the client claims.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void takesABounceInTheInputsAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        while (mover.feet.y + mover.velocity.y > 1) {
+            this.send(mover.fall());
+        }
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        Vec3 bounce = new Vec3(0, -mover.velocity.y * 0.9F, 0);
+        PlayerAuthInputPacket land = this.at(this.standing(), bounce);
+        land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(land);
+        assertEquals(bounce.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // A flying player hovers, goes to the Nether, and from the end of the loading screen flies up and east sprinting through the inputs Boar does not check, and on. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void fliesThroughTheInputsAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        for (int i = 0; i < 4; i++) {
+            this.send(mover.fly(false, false));
+        }
+        this.changeDimension(mover, mover.feet);
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            PlayerAuthInputPacket sprint = mover.fly(true, true, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN);
+            sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            this.send(sprint);
+            for (int i = 0; i < 11; i++) {
+                this.send(mover.fly(true, true, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player stands on a slime block, and claims a fall of 12 there in an exempt input. The client falls at most 0.5 faster than Boar's velocity before the input, so Boar takes no faster fall, and does not bounce the next inputs up from it.
+    @Test
+    void boundsAFallClaimedOnASlimeBlockInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Vec3 feet = this.standing();
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        PlayerAuthInputPacket fall = this.at(feet, new Vec3(0, -12, 0));
+        fall.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(fall);
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) >= -0.0784F - 0.5F - 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The player falls 10 blocks onto a slime block, and lands in an exempt input, the first of a loading screen's end, and bounces back up through the inputs Boar does not check after it, and on. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void bouncesOffASlimeBlockThroughTheInputsAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        while (mover.feet.y + mover.velocity.y > 1) {
+            this.send(mover.fall());
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            // The slime block turns the fall back up (SlimeBlock::updateEntityMovementAfterFallOn), then the gravity and the drag.
+            mover.feet = new Vec3(mover.feet.x, 1, mover.feet.z);
+            mover.velocity = new Vec3(0, (-mover.velocity.y - 0.08F) * 0.98F, 0);
+            PlayerAuthInputPacket land = mover.input(PlayerAuthInputData.VERTICAL_COLLISION);
+            this.send(land);
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertTrue(mover.feet.y > 4);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player falls 30 blocks into a cobweb, and the input after it enters the web is exempt. The web stops the fall within the tick, so Boar takes the slow fall the client claims. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void fallsIntoACobwebInAnExemptInput(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        int web = this.table().defaultIndex("minecraft:web");
+        for (int y = 4; y <= 6; y++) {
+            this.put(this.feet.add(0, y, 0), web);
+        }
+        Vec3 top = this.standing().add(0, 30, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        float webTop = this.feet.getY() + 7;
+        while (mover.feet.y >= webTop) {
+            this.send(mover.fall());
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.lostStateInput = true);
+            for (int i = 0; i < 10; i++) {
+                // The web moves the player by its velocity times 0.05 down, and zeroes the velocity, then the gravity and the drag.
+                mover.feet = mover.feet.add(0, mover.velocity.y * 0.05F, 0);
+                mover.velocity = new Vec3(0, (0 - 0.08F) * 0.98F, 0);
+                this.send(mover.input());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // With Levitation X the player rises through 12 exempt inputs, as under a permission that exempts it, and on through the inputs Boar checks. The bound follows the levitation, so the rise is not cut, and not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void levitatesThroughALongRunOfExemptInputs(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.effect(24, 9);
+        awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 16; i++) {
+                final boolean exempt = i < 12;
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = exempt ? 0 : 10);
+                // LevitationSystem: the velocity moves a fifth of the way to 0.05 for each level, then the drag
+                mover.feet = mover.feet.add(0, mover.velocity.y, 0);
+                mover.velocity = new Vec3(0, (mover.velocity.y + (0.5F - mover.velocity.y) * 0.2F) * 0.98F, 0);
+                this.send(this.at(mover.feet, mover.velocity));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player rises in a column of water, lava, a ladder or a bubble column at the steady velocity there, through 12 exempt inputs. The bound follows the medium, so Boar takes the velocity the client claims.
+    @ParameterizedTest(name = "{0} at {1}")
+    @CsvSource({"minecraft:water,0.15", "minecraft:lava,0.039", "minecraft:ladder,0.1176", "minecraft:bubble_column,0.3"})
+    void risesInAMediumThroughALongRunOfExemptInputs(String block, float rise) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int id = this.table().defaultIndex(block);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), id);
+        }
+        Vec3 feet = this.standing();
+        Vec3 velocity = new Vec3(0, rise, 0);
+        for (int i = 0; i < 12; i++) {
+            feet = feet.add(velocity);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            // A climb takes a collision with a wall, or a jump.
+            if (block.equals("minecraft:ladder")) {
+                input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+            }
+            this.send(input);
+        }
+        assertEquals(velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The player glides east, and the server knocks it 1.5 east, or a firework boosts it, and it glides on through 6 exempt inputs. The bound follows the glide's drag and the firework's push, so Boar takes the speed the client claims.
+    @ParameterizedTest(name = "firework {0}")
+    @ValueSource(booleans = {false, true})
+    void glidesThroughALongRunOfExemptInputs(boolean firework) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        if (firework) {
+            onLoop(this.session, () -> this.player.movementEffects.glideBoostTicks = 30);
+            mover.firework = true;
+        } else {
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            motion.setMotion(Vector3f.from(1.5F, 0, 0));
+            this.server.send(motion);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+            mover.velocity = new Vec3(1.5F, 0, 0);
+        }
+        for (int i = 0; i < 6; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.glide());
+        }
+        assertTrue(mover.velocity.x > 1);
+        assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // With Speed II the player sprint-jumps east on blue ice through 40 exempt inputs. Each jump adds 0.2 to the speed the ice keeps, past a walk's reach of 0.5, and the bound adds the push of each tick, so Boar takes the speed the client claims.
+    @Test
+    void sprintJumpsOnBlueIceThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.speedII();
+        int ice = this.table().defaultIndex("minecraft:blue_ice");
+        for (int x = -1; x <= 2; x++) {
+            this.put(this.feet.add(x, -1, 0), ice);
+        }
+        Vec3 standing = this.standing();
+        Mover mover = new Mover(standing);
+        mover.slip = 0.989F;
+        mover.speed = 0.14F;
+        float fastest = 0;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            // The ice is only under the start, so the player runs on the spot.
+            mover.feet = new Vec3(standing.x, mover.feet.y, standing.z);
+            PlayerAuthInputPacket input = mover.step(false, false, true, true, mover.onGround);
+            if (i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            this.send(input);
+            fastest = Math.max(fastest, mover.velocity.horizontalLength());
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertTrue(fastest > 0.5F, "fastest " + fastest);
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player glides, and through 60 exempt inputs claims a dive and a climb of 16 in turn, and 16 east. Each input's bound starts from the velocity Boar took in the last, so the glide's lift and its speed from a fall do not feed each other, and the velocity stays within a glide's.
+    @Test
+    void boundsAGlideClaimingDivesAndClimbsThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        float highest = 0, fastest = 0;
+        for (int i = 0; i < 60; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(mover.feet, new Vec3(16, i % 2 == 0 ? -16 : 16, 0)));
+            Vec3 velocity = onLoop(this.session, () -> this.player.stateVector.velocity.clone());
+            highest = Math.max(highest, velocity.y);
+            fastest = Math.max(fastest, velocity.horizontalLength());
+        }
+        assertTrue(highest < 0.5F, "highest " + highest);
+        assertTrue(fastest < 1, "fastest " + fastest);
+        this.assertNothingFailed();
+    }
+
+    // The player stands on a slime block, and 5 exempt inputs each claim a fall of 3, then the next claims a bounce of 3. It has not dropped, so Boar takes no fall past the gravity, and no bounce, only a jump's lift.
+    @Test
+    void boundsABounceOnASlimeBlockByTheDropBeforeIt() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        Vec3 feet = this.standing();
+        for (int i = 0; i < 6; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, new Vec3(0, i < 5 ? -3 : 3, 0));
+            input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+            this.send(input);
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.42F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The player glides 60 up, and through 100 exempt inputs dives at a pitch of 30, or dives for 80 and then pulls up at a pitch of -40, as the client's glide moves it. The lift is charged to the horizontal speed no more than the client's glide charges it, so Boar takes each velocity the client claims.
+    @ParameterizedTest(name = "pull up {0}")
+    @ValueSource(booleans = {false, true})
+    void divesAndPullsUpThroughALongRunOfExemptInputs(boolean pullUp) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 60, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        float highest = Float.NEGATIVE_INFINITY;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            // The player glides on the spot, so that it stays in the column it stands over.
+            mover.feet = new Vec3(top.x, mover.feet.y, top.z);
+            this.send(mover.glide(pullUp && i >= 80 ? -40 : 30, 0.08F));
+            highest = Math.max(highest, mover.velocity.y);
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        assertTrue(pullUp ? highest > 0.3F : mover.velocity.horizontalLength() > 1, "highest " + highest + ", velocity " + mover.velocity);
+        this.assertNothingFailed();
+    }
+
+    // The server knocks a gliding player 1.5 east, and through 60 exempt inputs each input claims 16 up and 16 east. The lift costs the glide horizontal speed, and the gravity of the pitch that gives it, so the climb Boar takes dies out with the speed.
+    @Test
+    void boundsAGlideClimbingFromAKnockThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(1.5F, 0, 0));
+        this.server.send(motion);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        float highest = 0;
+        for (int i = 0; i < 60; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(mover.feet, new Vec3(16, 16, 0)));
+            highest = Math.max(highest, onLoop(this.session, () -> this.player.stateVector.velocity.y));
+        }
+        assertTrue(highest < 2.5F, "highest " + highest);
+        this.assertNothingFailed();
+    }
+
+    // The player starts a glide 30 up at rest, and through 40 exempt inputs each input claims 16 up and 16 east. The glide has no walk, and gains speed only from a fall, so Boar's horizontal speed decays under a walk's reach of 0.5.
+    @Test
+    void boundsTheSpeedOfAGlideClaimingClimbsThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 high = this.standing().add(0, 30, 0);
+        this.teleport(high);
+        for (int i = 0; i < 40; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(high, new Vec3(16, 16, 0));
+            if (i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_GLIDING);
+            }
+            this.send(input);
+        }
+        float speed = onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength());
+        assertTrue(speed < 0.5F, "speed " + speed);
+        this.assertNothingFailed();
+    }
+
+    // The player rises from rest in a column of bubble columns that push up, or sinks from rest in one that drags down, each with water in its second layer as a server sends it, through 10 exempt inputs, with the water's drag and gravity and a push of 0.06 or a drag of 0.03 for each column in the box after the move. The bound counts the columns in the box, so Boar takes each velocity the client claims.
+    @ParameterizedTest(name = "drag {0}")
+    @ValueSource(booleans = {false, true})
+    void movesInABubbleColumnThroughALongRunOfExemptInputs(boolean drag) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int id = this.table().defaultIndex("minecraft:bubble_column");
+        if (drag) {
+            id = this.table().index("minecraft:bubble_column", this.table().states(id).toBuilder().putBoolean("drag_down", true).build());
+        }
+        for (int y = 0; y < 10; y++) {
+            this.put(this.feet.add(0, y, 0), id);
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+        }
+        Vec3 feet = this.standing().add(0, drag ? 6 : 0.5F, 0);
+        float v = 0;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            feet = feet.add(0, v, 0);
+            v = v * 0.8F - 0.005F;
+            for (int y = (int) Math.floor(feet.y + 0.001F); y <= (int) Math.floor(feet.y + 1.8F - 0.001F); y++) {
+                v = drag ? Math.max(-0.3F, v - 0.03F) : Math.min(0.7F, v + 0.06F);
+            }
+            Vec3 velocity = new Vec3(0, v, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(feet, velocity));
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player in deep water swims against a wall, and in an exempt input hops out at it with the y velocity of 0.3 a liquid gives at a wall, then rises on. Boar takes each velocity the client claims.
+    @Test
+    void hopsOutOfDeepWaterInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int water = this.table().defaultIndex("minecraft:water");
+        for (int y = 0; y < 4; y++) {
+            this.put(this.feet.add(0, y, 0), water);
+        }
+        this.put(this.feet.add(1, 3, 0), this.stoneRuntimeId);
+        Vec3 feet = this.standing().add(0, 2.4F, 0);
+        List<String> taken = new ArrayList<>();
+        float[] ys = {0, 0.3F, (0.3F - 0.08F) * 0.98F};
+        for (int i = 0; i < ys.length; i++) {
+            Vec3 velocity = new Vec3(0, ys[i], 0);
+            feet = feet.add(0, i == 0 ? 0 : ys[i - 1], 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+            this.send(input);
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player swims straight up in a column of water through 25 exempt inputs: the swim control moves the velocity 0.06 of the way to 1, with no gravity, and the water keeps 0.8 of it, so it rises to about 0.19. Boar takes each velocity the client claims.
+    @Test
+    void swimsUpThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int water = this.table().defaultIndex("minecraft:water");
+        for (int y = 0; y < 10; y++) {
+            this.put(this.feet.add(0, y, 0), water);
+        }
+        Vec3 feet = this.standing().add(0, 0.5F, 0);
+        float v = 0;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            feet = feet.add(0, v, 0);
+            v = (v + (1 - v) * 0.06F) * 0.8F;
+            Vec3 velocity = new Vec3(0, v, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(feet, velocity));
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertTrue(v > 0.19F, "velocity " + v);
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a column of powder snow in leather boots, or climbs as a wall climber in the open, against a wall, through 5 exempt inputs that each claim the climb's 0.2 up. The climb sets 0.2 for either, so Boar takes it.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"minecraft:powder_snow", "wall climber"})
+    void climbsThroughALongRunOfExemptInputs(String climb) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        if (climb.equals("minecraft:powder_snow")) {
+            InventoryContentPacket armor = new InventoryContentPacket();
+            armor.setContainerId(ContainerId.ARMOR);
+            armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).build()));
+            this.server.send(armor);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(InventoryContentPacket.class);
+            awaitOnLoop(this.session, () -> !this.player.compensatedInventory.armorContainer.get(3).isEmpty());
+            for (int y = 0; y < 6; y++) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex(climb));
+            }
+        } else {
+            SetEntityDataPacket data = new SetEntityDataPacket();
+            data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            data.getMetadata().setFlag(EntityFlag.WALL_CLIMBING, true);
+            this.server.send(data);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+            awaitOnLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.WALL_CLIMBING));
+        }
+        Vec3 feet = this.standing().add(0, 0.5F, 0);
+        Vec3 velocity = new Vec3(0, 0.2F, 0);
+        for (int i = 0; i < 5; i++) {
+            feet = feet.add(velocity);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+            this.send(input);
+        }
+        assertEquals(velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The player stands on blue ice, and 30 exempt inputs each claim 16 east and a jump, but the player does not rise, and no block is over its head. Without a jump there is no sprint jump's 0.2, so Boar's speed stays at a walk's reach of 0.5.
+    @Test
+    void boundsTheSpeedOfJumpsClaimedOnIceThatDoNotRise() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int ice = this.table().defaultIndex("minecraft:blue_ice");
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                this.put(this.feet.add(x, -1, z), ice);
+            }
+        }
+        Vec3 feet = this.standing();
+        for (int i = 0; i < 30; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, new Vec3(16, -0.0784F, 0));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.VERTICAL_COLLISION, PlayerAuthInputData.START_JUMPING));
+            this.send(input);
+        }
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) <= 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // With Speed II the player sprint-jumps east on blue ice under a ceiling 2 blocks over the ice through 40 exempt inputs. Each jump rises 0.2 to the ceiling, and adds 0.2 to the speed the ice keeps, so Boar takes the speed the client claims.
+    @Test
+    void sprintJumpsOnBlueIceUnderACeilingThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.speedII();
+        int ice = this.table().defaultIndex("minecraft:blue_ice");
+        for (int x = -1; x <= 2; x++) {
+            this.put(this.feet.add(x, -1, 0), ice);
+            this.put(this.feet.add(x, 2, 0), this.stoneRuntimeId);
+        }
+        Vec3 standing = this.standing();
+        Mover mover = new Mover(standing);
+        mover.slip = 0.989F;
+        mover.speed = 0.14F;
+        mover.ceiling = standing.y + 0.2F;
+        float fastest = 0;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            mover.feet = new Vec3(standing.x, mover.feet.y, standing.z);
+            PlayerAuthInputPacket input = mover.step(false, false, true, true, mover.onGround);
+            if (i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            this.send(input);
+            fastest = Math.max(fastest, mover.velocity.horizontalLength());
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertTrue(fastest > 0.5F, "fastest " + fastest);
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a ladder against its wall, or swims against a wall in deep water, through exempt inputs that claim the wall, and then claims the climb's 0.2, or the hop's 0.3, in an input without it, as at the top of a wall that ends. The client climbs and hops from the last move's collision, so Boar takes each velocity the client claims.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"minecraft:ladder", "minecraft:water"})
+    void climbsOrHopsAsTheWallEndsThroughALongRunOfExemptInputs(String block) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean ladder = block.equals("minecraft:ladder");
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex(block));
+        }
+        Vec3 feet = this.standing().add(0, ladder ? 0.5F : 2.4F, 0);
+        float[] ys = ladder ? new float[] {0.2F, 0.2F, 0.2F, 0.2F} : new float[] {0, 0, 0.3F};
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < ys.length; i++) {
+            Vec3 velocity = new Vec3(0, ys[i], 0);
+            feet = feet.add(velocity);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            if (i < ys.length - 1) {
+                input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+            }
+            this.send(input);
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a tower of scaffolding with the jump held through 4 exempt inputs: the jump sets 0.15 in scaffolding before the move, then the gravity and the drag. Boar takes each velocity the client claims.
+    @Test
+    void climbsScaffoldingThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int id = this.table().defaultIndex("minecraft:scaffolding");
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), id);
+        }
+        Vec3 feet = this.standing().add(0, 2.3F, 0);
+        Vec3 velocity = new Vec3(0, (0.15F - 0.08F) * 0.98F, 0);
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            feet = feet.add(0, i == 0 ? 0 : 0.15F, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            input.getInputData().add(PlayerAuthInputData.JUMPING);
+            this.send(input);
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // A gliding player knocked 1 east and 0.6 down lands on a slime block in an exempt run, and bounces 0.5 up keeping 0.98 east. The bounce is no glide lift, so it costs no horizontal speed, and Boar takes the velocity the client claims.
+    @Test
+    void bouncesAGlideOffASlimeBlockInAnExemptRun() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        int slime = this.table().defaultIndex("minecraft:slime");
+        for (int x = -1; x <= 3; x++) {
+            this.put(this.feet.add(x, -1, 0), slime);
+        }
+        Vec3 top = this.standing().add(0, 6, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        this.send(mover.fall());
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(1.0F, -0.6F, 0));
+        this.server.send(motion);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        PlayerAuthInputPacket glide = this.at(this.standing().add(0.5F, 0.65F, 0), new Vec3(0.99F, -0.61F, 0));
+        glide.getInputData().add(PlayerAuthInputData.START_GLIDING);
+        this.send(glide);
+        Vec3 bounce = new Vec3(0.98F, 0.5F, 0);
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        PlayerAuthInputPacket input = this.at(this.standing().add(1.49F, 0, 0), bounce);
+        input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(input);
+        assertEquals(bounce.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The player glides 8 up and dives at a pitch of 30 through exempt inputs until it lands. The landing stops the fall and keeps the glide's horizontal speed, which is no lift, so Boar takes the velocity the client claims.
+    @Test
+    void landsAGlideInAnExemptRun() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 8, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 40 && !mover.onGround; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            mover.feet = new Vec3(top.x, mover.feet.y, top.z);
+            PlayerAuthInputPacket input = mover.glide(30, 0.08F);
+            if (mover.onGround) {
+                input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+            }
+            this.send(input);
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertTrue(mover.onGround && mover.velocity.horizontalLength() > 0.3F, "velocity " + mover.velocity);
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // On blue ice, 30 exempt inputs each claim 16 east and a jump that does not rise: with the head inside a block 1 over the ice, or sneaking 1.5 high under a top slab without a sprint. Neither is a sprint jump that met a ceiling, so Boar's speed stays at a walk's reach of 0.5.
+    @ParameterizedTest(name = "height {0}")
+    @ValueSource(floats = {1.8F, 1.5F})
+    void boundsTheSpeedOfJumpsClaimedOnIceUnderACeiling(float height) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        if (height != 1.8F) {
+            SetEntityDataPacket data = new SetEntityDataPacket();
+            data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            data.getMetadata().put(EntityDataTypes.HEIGHT, height);
+            this.server.send(data);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+            awaitOnLoop(this.session, () -> this.player.dimensions.height() == height);
+        }
+        int ice = this.table().defaultIndex("minecraft:blue_ice");
+        int slab = this.table().defaultIndex("minecraft:oak_slab");
+        int ceiling = height == 1.8F ? this.stoneRuntimeId : this.table().index("minecraft:oak_slab", this.table().states(slab).toBuilder().putString("minecraft:vertical_half", "top").build());
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                this.put(this.feet.add(x, -1, z), ice);
+                this.put(this.feet.add(x, 1, z), ceiling);
+            }
+        }
+        Vec3 feet = this.standing();
+        for (int i = 0; i < 30; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, new Vec3(16, -0.0784F, 0));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.VERTICAL_COLLISION, PlayerAuthInputData.START_JUMPING));
+            this.send(input);
+        }
+        float speed = onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength());
+        assertTrue(speed <= 0.5F + 1.0E-5F, "speed " + speed);
+        this.assertNothingFailed();
+    }
+
+    // In the top layer of a 2 by 2 field of bubble columns 4 high, with air over it, 10 exempt inputs hold the box where it is and claim 16 up. The client rises by its velocity before the columns push it, so with no rise the push starts from 0 each tick, and Boar's velocity stays near one push of the 4 columns.
+    @Test
+    void boundsAVelocityClaimedInTheTopOfABubbleColumn() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.bubbleField();
+        Vec3 corner = new Vec3(this.feet.getX() + 2, this.feet.getY() + 3.1F, this.feet.getZ() + 1);
+        for (int i = 0; i < 10; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(corner, new Vec3(0, 16, 0)));
+        }
+        float y = onLoop(this.session, () -> this.player.stateVector.velocity.y);
+        assertTrue(y <= 0.5F, "y " + y);
+        this.assertNothingFailed();
+    }
+
+    // The player rises from rest through the top of a bubble column 4 high, with water in its second layer and air over it, and on into the air, through 12 exempt inputs: the water's drag and gravity, or the air's, then a push of 0.06 for each column in the box under water, and 0.1 for the top one. Boar takes each velocity the client claims.
+    @Test
+    void risesOutOfTheTopOfABubbleColumnThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int column = this.table().defaultIndex("minecraft:bubble_column");
+        int water = this.table().defaultIndex("minecraft:water");
+        for (int y = 0; y < 4; y++) {
+            this.put(this.feet.add(0, y, 0), column);
+            this.put(this.feet.add(0, y, 0), water, 1);
+        }
+        float bottom = this.standing().y;
+        Vec3 feet = this.standing().add(0, 0.5F, 0);
+        float v = 0, highest = feet.y;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            feet = feet.add(0, v, 0);
+            highest = Math.max(highest, feet.y);
+            boolean inWater = feet.y + 0.001F < bottom + 4;
+            v = inWater ? v * 0.8F - 0.005F : (v - 0.08F) * 0.98F;
+            for (int y = (int) Math.floor(feet.y + 0.001F); y <= (int) Math.floor(feet.y + 1.8F - 0.001F); y++) {
+                if (y >= bottom && y < bottom + 4) {
+                    v = y == bottom + 3 ? Math.min(1.8F, v + 0.1F) : Math.min(0.7F, v + 0.06F);
+                }
+            }
+            Vec3 velocity = new Vec3(0, v, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(this.at(feet, velocity));
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertTrue(highest > bottom + 4, "highest " + highest);
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The server knocks a gliding player 1.5 east 40 up, and through 120 exempt inputs each input claims 16 east, a dive in turn with a landing in the air, with no block under it. A landing counts only on a block, so the glide pays for each rise from the dive in horizontal speed, and Boar's speed decays.
+    @Test
+    void boundsTheSpeedOfAGlideClaimingLandingsInTheAir() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(Vector3f.from(1.5F, 0, 0));
+        this.server.send(motion);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        for (int i = 0; i < 120; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            boolean landing = i % 2 == 1;
+            PlayerAuthInputPacket input = this.at(mover.feet, new Vec3(16, landing ? 0 : -1, 0));
+            if (landing) {
+                input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+            }
+            this.send(input);
+        }
+        float speed = onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength());
+        assertTrue(speed < 1, "speed " + speed);
+        this.assertNothingFailed();
+    }
+
+    // The server puts a 2 by 2 field of bubble columns 4 high one block east of the player, with water in their second layer, and the client answers.
+    private void bubbleField() throws Exception {
+        int column = this.table().defaultIndex("minecraft:bubble_column");
+        int water = this.table().defaultIndex("minecraft:water");
+        for (int x = 1; x <= 2; x++) {
+            for (int z = 0; z <= 1; z++) {
+                for (int y = 0; y < 4; y++) {
+                    this.put(this.feet.add(x, y, z), column);
+                    this.put(this.feet.add(x, y, z), water, 1);
+                }
+            }
+        }
+    }
+
     // ---- mitigations off ----
 
     // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
@@ -786,15 +1770,20 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     private void put(Vector3i position, int runtimeId) throws Exception {
+        this.put(position, runtimeId, 0);
+    }
+
+    // The server puts this block here in this layer, and the client answers.
+    private void put(Vector3i position, int runtimeId, int layer) throws Exception {
         UpdateBlockPacket update = new UpdateBlockPacket();
         update.setBlockPosition(position);
-        update.setDataLayer(0);
+        update.setDataLayer(layer);
         update.setDefinition(Definitions.ANY_BLOCK.getDefinition(runtimeId));
         update.getFlags().addAll(UpdateBlockPacket.FLAG_ALL_PRIORITY);
         this.server.send(update);
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateBlockPacket.class);
-        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), 0) == runtimeId);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), layer) == runtimeId);
     }
 
     // The server puts a static seat with the player on it here, and the client answers.
@@ -826,11 +1815,54 @@ class BoarFlightTest extends BoarSessionBase {
         this.send(handle);
     }
 
+    private void mitigationsOff(boolean off) throws Exception {
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(off);
+            return null;
+        });
+    }
+
     private Vec3 standing() {
         return new Vec3(this.feet.getX() + 0.5F, this.feet.getY(), this.feet.getZ() + 0.5F);
     }
 
     // ---- the server ----
+
+    // The server gives the player Speed II, and its speed attribute with the effect's modifier, and the client answers.
+    private void speedII() throws Exception {
+        this.effect(1, 1);
+        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        AttributeModifierData speed = new AttributeModifierData("91AEAA56-376B-4498-935B-2F7F68070635", "effect.moveSpeed", 0.4F, AttributeOperation.MULTIPLY_TOTAL, 2, false);
+        attributes.setAttributes(new ArrayList<>(List.of(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.14F, 0, Float.MAX_VALUE, 0.1F, List.of(speed)))));
+        this.server.send(attributes);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAttributesPacket.class);
+    }
+
+    // The server puts an elytra in the player's armour, and the client answers.
+    private void elytra() throws Exception {
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+    }
+
+    // The server gives the player this effect, and the client answers.
+    private void effect(int id, int amplifier) throws Exception {
+        MobEffectPacket effect = new MobEffectPacket();
+        effect.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        effect.setEvent(MobEffectPacket.Event.ADD);
+        effect.setEffectId(id);
+        effect.setAmplifier(amplifier);
+        effect.setDuration(600);
+        this.server.send(effect);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MobEffectPacket.class);
+    }
+
 
     // The server sends the player's abilities with these layers, and the client answers.
     private void abilities(AbilityLayer... layers) throws Exception {
@@ -860,6 +1892,41 @@ class BoarFlightTest extends BoarSessionBase {
         return layer;
     }
 
+    // The server sends the player to the Nether with its feet here, over a stone floor. The client sends 3 inputs at rest in the loading screen, then ends it.
+    private void changeDimension(Mover mover, Vec3 target) throws Exception {
+        ChangeDimensionPacket change = new ChangeDimensionPacket();
+        change.setDimension(1);
+        change.setPosition(Vector3f.from(target.x, target.y + EYES, target.z));
+        change.setLoadingScreenId(78);
+        this.server.send(change);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ChangeDimensionPacket.class);
+        awaitOnLoop(this.session, () -> this.player.pendingDimensionSwitches == 0);
+        Vector3i at = target.toVector3i();
+        for (int x = (at.getX() >> 4) - 1; x <= (at.getX() >> 4) + 1; x++) {
+            for (int z = (at.getZ() >> 4) - 1; z <= (at.getZ() >> 4) + 1; z++) {
+                LevelChunkPacket chunk = new LevelChunkPacket();
+                chunk.setChunkX(x);
+                chunk.setChunkZ(z);
+                chunk.setDimension(1);
+                chunk.setSubChunksLength(1);
+                chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+                this.server.send(chunk);
+            }
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
+        mover.feet = target;
+        mover.velocity = new Vec3(0, 0, 0);
+        for (int i = 0; i < 3; i++) {
+            this.send(this.at(target, Vec3.ZERO));
+        }
+        ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
+        end.setType(ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
+        end.setLoadingScreenId(78);
+        this.client.session.get().sendPacket(end);
+    }
+
     // ---- the client ----
 
     // From the floor: a jump, then the second press of the jump key in the air starts the flight (FlyTriggerSystem::doIntentTick 1051a67d4), then 3 ticks up and 4 of hover.
@@ -885,7 +1952,11 @@ class BoarFlightTest extends BoarSessionBase {
         private Vec3 velocity = new Vec3(0, -0.0784F, 0);
         private boolean onGround = true;
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F, jumpPower = 0.42F;
+        // The friction of the floor, and the speed attribute without the sprint
+        private float slip = 0.6F, speed = 0.1F;
         private boolean creative;
+        // A firework boosts the glide
+        private boolean firework;
         // The highest the feet go under the ceiling
         private float ceiling = Float.MAX_VALUE;
 
@@ -935,7 +2006,7 @@ class BoarFlightTest extends BoarSessionBase {
                     y += this.verticalFlySpeed * ((up ? 0.15F : 0) + (down ? -0.22F : 0));
                 }
             }
-            float friction = this.onGround ? 0.6F : 1;
+            float friction = this.onGround ? this.slip : 1;
             float speed;
             if (flying) {
                 // FlyingPlayerStuckOnGroundWorkaroundSystem::tickAutoLiftoff (105b5a978)
@@ -947,8 +2018,12 @@ class BoarFlightTest extends BoarSessionBase {
             } else {
                 if (jump && this.onGround) {
                     y = Math.max(this.jumpPower, y);
+                    // A sprint jump adds 0.2 along the look.
+                    if (sprint) {
+                        this.velocity = this.velocity.add(0.2F, 0, 0);
+                    }
                 }
-                speed = this.onGround ? 0.1F * (0.21600002F / (friction * friction * friction)) : 0.02F;
+                speed = this.onGround ? this.speed * (sprint ? 1.3F : 1) * (0.21600002F / (friction * friction * friction)) : sprint ? 0.026F : 0.02F;
             }
             this.velocity = new Vec3(this.velocity.x, y, this.velocity.z);
             if (forward) {
@@ -979,7 +2054,7 @@ class BoarFlightTest extends BoarSessionBase {
             return input;
         }
 
-        // A tick of an elytra glide facing east at pitch 0: gravity times 0.25 less, the lift of a fall turned east, the velocity turned toward the look, and the glide's drag.
+        // A tick of an elytra glide facing east at pitch 0: gravity times 0.25 less, the lift of a fall turned east, the velocity turned toward the look, the push of a firework if one boosts it, and the glide's drag.
         private PlayerAuthInputPacket glide(PlayerAuthInputData... keys) {
             float horizontal = (float) Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z);
             Vec3 velocity = new Vec3(this.velocity.x, this.velocity.y - 0.02F, this.velocity.z);
@@ -988,9 +2063,40 @@ class BoarFlightTest extends BoarSessionBase {
                 velocity = velocity.add(lift, lift, 0);
             }
             velocity = velocity.add((horizontal - velocity.x) * 0.1F, 0, -velocity.z * 0.1F);
+            if (this.firework) {
+                // The firework moves the velocity halfway to 1.5 along the look, and adds 0.1 along it.
+                velocity = velocity.add(0.1F + (1.5F - velocity.x) * 0.5F, -velocity.y * 0.5F, -velocity.z * 0.5F);
+            }
             this.velocity = velocity.multiply(0.99F, 0.98F, 0.99F);
             this.move();
             return this.input(keys);
+        }
+
+        // A tick of an elytra glide facing east at this pitch, with this gravity, as GlidingPredictionEngine moves it, without a firework.
+        private PlayerAuthInputPacket glide(float pitch, float gravity, PlayerAuthInputData... keys) {
+            Vec3 look = MathUtil.getRotationVector(pitch, -90);
+            float lean = pitch * MathUtil.DEGREE_TO_RAD;
+            float lookHorizontal = look.horizontalLength();
+            float horizontal = this.velocity.horizontalLength();
+            float cos = TrigMath.cos(lean);
+            float lift = cos * (Math.min((float) GenericMath.sqrt(look.lengthSquared()) * 2.5F, 1.0F) * cos);
+            Vec3 movement = new Vec3(this.velocity.x, this.velocity.y - (lift * 0.75F - 1.0F) * -gravity, this.velocity.z);
+            if (movement.y < 0.0 && lookHorizontal > 0.0) {
+                float convert = movement.y * -0.1F * lift;
+                movement = movement.add(look.x * convert / lookHorizontal, convert, look.z * convert / lookHorizontal);
+            }
+            if (lean < 0.0) {
+                float convert = TrigMath.sin(lean) * horizontal * -0.04F;
+                movement = movement.subtract(convert * look.x / lookHorizontal, convert * -3.2F, convert * look.z / lookHorizontal);
+            }
+            if (lookHorizontal > 0.0) {
+                movement = movement.add((look.x / lookHorizontal * horizontal - movement.x) * 0.1F, 0, (look.z / lookHorizontal * horizontal - movement.z) * 0.1F);
+            }
+            this.velocity = movement.multiply(0.99F, 0.98F, 0.99F);
+            this.move();
+            PlayerAuthInputPacket input = this.input(keys);
+            input.setRotation(Vector3f.from(pitch, -90, -90));
+            return input;
         }
 
         // The move of the velocity, stopped by the floor top at Y 1 and by the ceiling. A move that stays at the height keeps the player on the ground.
