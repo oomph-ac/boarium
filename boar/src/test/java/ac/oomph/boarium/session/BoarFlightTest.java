@@ -5,6 +5,7 @@ import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
+import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
@@ -61,6 +62,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.function.DoubleUnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -879,6 +881,291 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(this.at(feet, new Vec3(2, -0.0784F, 0)));
         }
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) <= 0.5F + 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The player walks east, and from an exempt input on, jumps each time it lands, through the inputs Boar does not check after it, and on. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void jumpsFromAnExemptInputOn(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        Mover mover = new Mover(this.standing());
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            for (int i = 0; i < 16; i++) {
+                this.send(mover.step(false, false, true, false, mover.onGround));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks east onto a row of bottom slabs, from rest or walking already, and steps up in an exempt input, with a jump there or not, and with Boar's ground state before it the floor's or none. The step up keeps the player on the ground, and a jump there does not, as on the client. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}, walking {1}, jump at the step {2}, no ground before {3}")
+    @CsvSource({"false,false,false,false", "true,false,false,false", "false,true,false,false", "true,true,false,false", "false,false,true,false", "true,false,true,false", "false,true,false,true", "true,true,false,true", "false,true,true,true"})
+    void stepsUpOntoASlabInAnExemptInput(boolean off, boolean walking, boolean jump, boolean noGround) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        int slab = this.table().defaultIndex("minecraft:oak_slab");
+        int first = walking ? 2 : 1;
+        for (int x = first; x <= first + 5; x++) {
+            this.put(this.feet.add(x, 0, 0), slab);
+        }
+        Mover mover = new Mover(this.standing());
+        float face = this.feet.getX() + first;
+        mover.floor = x -> x + 0.3F > face ? 1.5F : 1;
+        if (walking) {
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+        }
+        int step = walking ? 0 : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                if (i == step) {
+                    onLoop(this.session, () -> {
+                        this.player.sinceLoadingScreen = 0;
+                        if (noGround) {
+                            this.player.entityContext.removeComponent(OnGroundFlagComponent.TYPE);
+                        }
+                        return null;
+                    });
+                }
+                this.send(mover.step(false, false, true, false, jump && i == step));
+                if (i == step) {
+                    assertTrue(jump ? mover.feet.y > 1 && !mover.onGround : mover.feet.y == 1.5F && mover.onGround);
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks east from rest onto a row of bottom slabs, and steps up in an exempt input or in one Boar predicts. Not flagged.
+    @ParameterizedTest(name = "exempt {0}")
+    @ValueSource(booleans = {false, true})
+    void stepsUpOntoASlab(boolean exempt) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int slab = this.table().defaultIndex("minecraft:oak_slab");
+        for (int x = 1; x < 8; x++) {
+            this.put(this.feet.add(x, 0, 0), slab);
+        }
+        Mover mover = new Mover(this.standing());
+        float face = this.feet.getX() + 1;
+        mover.floor = x -> x + 0.3F > face ? 1.5F : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 16; i++) {
+                if (exempt && i == 1) {
+                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                }
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(1.5F, mover.feet.y);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player goes to the Nether 0.05 west of a row of stone slabs, and walks east from the end of the loading screen, so it steps up in the input after the screen. Not flagged, and not corrected.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void stepsUpOntoASlabInTheInputAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        Mover mover = new Mover(this.standing());
+        int face = this.feet.getX() + 2;
+        this.changeDimension(mover, new Vec3(face - 0.3F - 0.05F, 1, this.standing().z));
+        int slab = this.table().defaultIndex("minecraft:oak_slab");
+        for (int x = face; x < face + 6; x++) {
+            for (int z = this.feet.getZ() - 1; z <= this.feet.getZ() + 1; z++) {
+                this.put(Vector3i.from(x, 1, z), slab);
+            }
+        }
+        mover.onGround = true;
+        mover.floor = x -> x + 0.3F > face ? 1.5F : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.step(false, false, true, false, false));
+            assertEquals(1.5F, mover.feet.y);
+            for (int i = 0; i < 19; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player goes to the Nether onto a raised row of stone, 0.05 from its east edge, and walks east from the end of the loading screen, so it walks off the edge in the input after the screen: the client moves Y first, so it stays on the ground there. Not flagged, and not corrected.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void walksOffAnEdgeInTheInputAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        Mover mover = new Mover(this.standing());
+        int edge = this.feet.getX() + 2;
+        this.changeDimension(mover, new Vec3(edge + 0.3F - 0.05F, 2, this.standing().z));
+        for (int x = edge - 4; x < edge; x++) {
+            for (int z = this.feet.getZ() - 1; z <= this.feet.getZ() + 1; z++) {
+                this.put(Vector3i.from(x, 1, z), this.stoneRuntimeId);
+            }
+        }
+        mover.onGround = true;
+        mover.floor = x -> x - 0.3F < edge ? 2 : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.step(false, false, true, false, false));
+            assertTrue(mover.feet.x - 0.3F > edge && mover.feet.y == 2 && mover.onGround);
+            for (int i = 0; i < 19; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(1.0F, mover.feet.y);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player stands by a pit a block deep, and an exempt input claims the box over the pit, half a block down, after a move of 1 east, or of 1 east after a knockback of 1 east. Nothing is under the box there, and at the last input's X and Z the box would be inside the floor, so the player is in the air.
+    @ParameterizedTest(name = "knocked {0}")
+    @ValueSource(booleans = {false, true})
+    void isInTheAirOverAPitBesideTheLastInputInAnExemptInput(boolean knocked) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 1; x < 4; x++) {
+            for (int z = -1; z <= 1; z++) {
+                this.put(this.feet.add(x, -1, z), this.airRuntimeId);
+            }
+        }
+        Vec3 start = this.standing();
+        if (knocked) {
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            motion.setMotion(Vector3f.from(1, 0, 0));
+            this.server.send(motion);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+        }
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        this.send(this.at(start.add(1, -0.5F, 0), new Vec3(0, -0.5F, 0)));
+        assertEquals(false, onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
+        this.assertNothingFailed();
+    }
+
+    // The player stands on a stone pillar, and an exempt input claims a place 5 blocks east of it at the height of its top, in the air. A move that far is past the input's bound, so the block under the last input's place does not count, and the player is in the air.
+    @Test
+    void isInTheAirFarFromTheLastInputInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet);
+        Vec3 top = this.standing().add(0, 1, 0);
+        this.teleport(top);
+        for (int i = 0; i < 4; i++) {
+            this.send(this.at(top, new Vec3(0, -0.0784F, 0)));
+        }
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        this.send(this.at(top.add(5, 0, 0), new Vec3(0, -0.0784F, 0)));
+        assertEquals(false, onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
+        this.assertNothingFailed();
+    }
+
+    // The player walks east on a raised floor onto a row of beds, and steps up in an exempt input. A bed is as high as a step, and the feet taken from the eye height come out a float step over it there, so the step keeps the ground. Not flagged.
+    @Test
+    void stepsUpOntoABedInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int bed = this.table().defaultIndex("minecraft:bed");
+        for (int x = -1; x < 6; x++) {
+            this.put(this.feet.add(x, 0, 0));
+            if (x >= 1) {
+                this.put(this.feet.add(x, 1, 0), bed);
+            }
+        }
+        Vec3 raised = this.standing().add(0, 1, 0);
+        this.teleport(raised);
+        Mover mover = new Mover(raised);
+        float face = this.feet.getX() + 1;
+        mover.floor = x -> x + 0.3F > face ? 2.5625F : 2;
+        for (int i = 0; i < 4; i++) {
+            this.send(mover.fall());
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                if (i == 1) {
+                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                }
+                this.send(mover.step(false, false, true, false, false));
+                if (i == 1) {
+                    assertEquals(2.5625F, mover.feet.y);
+                    assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server adds a boat after a change of dimension, and the player stands on it from the first input after the loading screen. The boat is under the box, so the player is on the ground.
+    @Test
+    void standsOnABoatAfterALoadingScreen() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        Vec3 centre = this.standing();
+        this.changeDimension(mover, centre.add(0, 2, 0));
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        // The boat's box is 0.375 blocks below its position, so it rests on the floor.
+        boat.setPosition(Vector3f.from(centre.x, 1.375F, centre.z));
+        boat.getMetadata().setFlag(EntityFlag.COLLIDABLE, true);
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        float top = onLoop(this.session, () -> {
+            float highest = -1;
+            for (Box box : this.player.compensatedWorld.getEntityCollisions(new Box(centre.x - 2, 0, centre.z - 2, centre.x + 2, 4, centre.z + 2))) {
+                highest = Math.max(highest, box.maxY);
+            }
+            return highest;
+        });
+        assertTrue(top > 1.5F);
+        this.send(this.at(new Vec3(centre.x, top, centre.z), new Vec3(0, -0.0784F, 0)));
+        assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
+        this.assertNothingFailed();
+    }
+
+    // The player stands with Jump Boost II on a block, its box over the edge by less than 1e-4, and jumps 0.62 up in an exempt input. Boar had the player on the ground at the input's start, so it takes the jump. Not flagged.
+    @Test
+    void jumpsWithJumpBoostFromTheEdgeOfABlockInAnExemptInput() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.effect(8, 1);
+        awaitOnLoop(this.session, () -> this.player.getJumpBoostPower() > 0);
+        for (int x = 1; x < 4; x++) {
+            for (int z = -1; z <= 1; z++) {
+                this.put(this.feet.add(x, -1, z), this.airRuntimeId);
+            }
+        }
+        Vec3 edge = new Vec3(this.feet.getX() + 1 + 0.3F - 5.0E-5F, 1, this.standing().z);
+        this.teleport(edge);
+        for (int i = 0; i < 6; i++) {
+            this.send(this.at(edge, new Vec3(0, -0.0784F, 0)));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
+        Mover mover = new Mover(edge);
+        mover.jumpPower = 0.62F;
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.lostStateInput = true);
+            this.send(mover.jump());
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
         this.assertNothingFailed();
     }
 
@@ -1702,6 +1989,37 @@ class BoarFlightTest extends BoarSessionBase {
         }
     }
 
+    // The player stands, jumps and starts a glide near the top of the jump, all in exempt inputs, then glides on through inputs Boar checks. Not flagged.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void startsAGlideFromAJumpInAnExemptRun(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        this.elytra();
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.jump());
+            for (int i = 0; i < 5; i++) {
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                this.send(mover.fall());
+            }
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 3; i++) {
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                this.send(mover.glide());
+            }
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 100);
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.glide());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- mitigations off ----
 
     // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
@@ -2120,6 +2438,8 @@ class BoarFlightTest extends BoarSessionBase {
         private boolean firework;
         // The highest the feet go under the ceiling
         private float ceiling = Float.MAX_VALUE;
+        // The top of the floor under the box with its centre at this X
+        private DoubleUnaryOperator floor = x -> 1;
 
         private Mover(Vec3 feet) {
             this.feet = feet;
@@ -2260,23 +2580,32 @@ class BoarFlightTest extends BoarSessionBase {
             return input;
         }
 
-        // The move of the velocity, stopped by the floor top at Y 1 and by the ceiling. A move that stays at the height keeps the player on the ground.
+        // The move of the velocity, Y before X and Z as on the client: Y stopped by the floor under the box where it was and by the ceiling, then X and Z, which step up onto a higher floor from the ground, and are stopped by it in the air. A move that stays at the height keeps the player on the ground.
         private void move() {
             float dy = this.velocity.y;
-            Vec3 moved = this.feet.add(this.velocity);
+            float y = this.feet.y + dy;
+            float floor = (float) this.floor.applyAsDouble(this.feet.x);
             boolean collided = false;
-            if (moved.y < 1) {
-                moved = new Vec3(moved.x, 1, moved.z);
+            if (y < floor) {
+                y = floor;
                 collided = true;
-            } else if (moved.y > this.ceiling) {
-                moved = new Vec3(moved.x, this.ceiling, moved.z);
+            } else if (y > this.ceiling) {
+                y = this.ceiling;
                 collided = true;
             }
             if (collided) {
                 this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
             }
             this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
-            this.feet = moved;
+            float x = this.feet.x + this.velocity.x;
+            float top = (float) this.floor.applyAsDouble(x);
+            if (y < top && this.onGround) {
+                y = top;
+            } else if (y < top) {
+                x = this.feet.x;
+                this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
+            }
+            this.feet = new Vec3(x, y, this.feet.z + this.velocity.z);
         }
 
         private PlayerAuthInputPacket input(PlayerAuthInputData... data) {
