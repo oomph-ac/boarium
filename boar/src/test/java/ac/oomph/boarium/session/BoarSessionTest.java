@@ -9003,6 +9003,28 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A transfer from a server whose world default is creative to one whose default is survival, for a player of type DEFAULT. The world reset sends the next
+    // server's default, so the client plays in survival there, and so does Boar.
+    @Test
+    void playsTheNextServersWorldDefaultAfterATransfer() throws Exception {
+        this.server.levelGameType = GameType.CREATIVE;
+        this.server.playerGameType = GameType.DEFAULT;
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        next.items = ITEMS;
+        next.levelGameType = GameType.SURVIVAL;
+        next.playerGameType = GameType.DEFAULT;
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            this.answerUntil(session, () -> player.actorGameType.gameType == GameType.CREATIVE);
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            this.answerUntil(session, () -> player.actorGameType.gameType == GameType.SURVIVAL);
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
     // Each player keeps the break mode of the StartGame its client was sent, which Boar does not change.
     @Test
     void keepsTheBreakModeOfTheClientsStartGame() throws Exception {

@@ -21,6 +21,7 @@ import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
+import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.PacketRecipient;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -74,6 +75,8 @@ public final class FakeSpectrumServer {
     Float rainLevel;
     // When set, the StartGame's server authoritative block breaking flag, with the StartGame encoded by Cloudburst.
     Boolean serverAuthoritativeBlockBreaking;
+    // When set, the StartGame's world default and player game types, with the StartGame encoded by Cloudburst.
+    GameType levelGameType, playerGameType;
 
     private final BedrockCodec codec;
     private final Channel channel;
@@ -140,7 +143,7 @@ public final class FakeSpectrumServer {
 
     private byte[] startGame() {
         byte[] bytes = this.gophertunnelPacket("StartGame");
-        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null) {
+        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null && this.levelGameType == null && this.playerGameType == null) {
             return bytes;
         }
         ByteBuf in = Unpooled.wrappedBuffer(bytes);
@@ -151,6 +154,12 @@ public final class FakeSpectrumServer {
         }
         if (this.serverAuthoritativeBlockBreaking != null) {
             startGame.setServerAuthoritativeBlockBreaking(this.serverAuthoritativeBlockBreaking);
+        }
+        if (this.levelGameType != null) {
+            startGame.setLevelGameType(this.levelGameType);
+        }
+        if (this.playerGameType != null) {
+            startGame.setPlayerGameType(this.playerGameType);
         }
         return this.encode(startGame);
     }

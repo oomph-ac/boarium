@@ -18,6 +18,7 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerActionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDifficultyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetDefaultGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StopSoundPacket;
@@ -91,6 +92,9 @@ final class TransferScreen {
         SetDifficultyPacket difficulty = new SetDifficultyPacket();
         difficulty.setDifficulty(startGame.getDifficulty());
         send.accept(difficulty);
+        SetDefaultGameTypePacket defaultGameType = new SetDefaultGameTypePacket();
+        defaultGameType.setGamemode(startGame.getLevelGameType().ordinal());
+        send.accept(defaultGameType);
         SetPlayerGameTypePacket gameType = new SetPlayerGameTypePacket();
         gameType.setGamemode(startGame.getPlayerGameType().ordinal());
         send.accept(gameType);
