@@ -4,6 +4,7 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.math.Vec3;
+import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
@@ -20,6 +21,7 @@ import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
+import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -93,6 +95,276 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- honest flight ----
+
+    // The player takes off, hovers, stops with the double jump in the air and falls back to the floor. None of it is flagged or corrected.
+    @Test
+    void fliesAndStopsWithTheDoubleJump() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        List<String> flags = this.flagsWhile(() -> {
+            Mover mover = this.takeOff();
+            PlayerAuthInputPacket stop = mover.fall();
+            stop.getInputData().addAll(List.of(PlayerAuthInputData.STOP_FLYING, PlayerAuthInputData.JUMP_DOWN));
+            this.send(stop);
+            for (int i = 0; i < 16; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(List.of(false, true), onLoop(this.session, () -> List.of(this.player.abilities.isFlying(), Math.abs(this.player.stateVector.position.y - 1) < 1.0E-4)));
+        this.assertNothingFailed();
+    }
+
+    // The player flies up into a stone ceiling at Y 5, which stops its head. Not flagged.
+    @Test
+    void fliesIntoACeiling() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 4, 0));
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        List<String> flags = this.flagsWhile(() -> {
+            Mover mover = new Mover(this.standing());
+            mover.ceiling = 5 - 1.8F;
+            this.takeOff(mover);
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // In survival a flight that lands stops (LocalPlayer::aiStep 1037b74fc), and the player walks on. Not flagged.
+    @Test
+    void stopsAFlightThatLandsInSurvival() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        List<String> flags = this.flagsWhile(() -> {
+            while (mover.feet.y > 1) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN));
+            }
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(false, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // In creative with MAY_FLY a flight that lands goes on, and the player hovers on the floor with the client's lift-off. Not flagged.
+    @Test
+    void keepsACreativeFlightThatLands() throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = new Mover(this.standing());
+        mover.creative = true;
+        this.takeOff(mover);
+        List<String> flags = this.flagsWhile(() -> {
+            while (mover.feet.y > 1) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN));
+            }
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fly(false, false));
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // The server sets a fly speed of 0.1, and the player sprint-flies east with it. Not flagged.
+    @Test
+    void sprintFliesWithTheServersFlySpeed() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.FLY_SPEED), Set.of(Ability.MAY_FLY), 0.1F, 1.0F));
+        Mover mover = new Mover(this.standing());
+        mover.flySpeed = 0.1F;
+        this.takeOff(mover);
+        List<String> flags = this.flagsWhile(() -> {
+            PlayerAuthInputPacket sprint = mover.fly(true, true);
+            sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            this.send(sprint);
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fly(true, true));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server stops the flight while the player flies. The client flies on until it has the packet, then falls. Not flagged.
+    @Test
+    void fallsOnceTheClientHasTheStopOfTheServer() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        UpdateAbilitiesPacket stop = new UpdateAbilitiesPacket();
+        stop.setUniqueEntityId(FakeSpectrumServer.UNIQUE_ID);
+        stop.setPlayerPermission(PlayerPermission.MEMBER);
+        stop.setCommandPermission(CommandPermission.ANY);
+        stop.setAbilityLayers(List.of(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of())));
+        this.server.send(stop);
+        this.server.send(new Flush());
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(UpdateAbilitiesPacket.class);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fly(false, false));
+            }
+            for (NetworkStackLatencyPacket answer : latency) {
+                this.answer(answer);
+            }
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // ---- cheats ----
+
+    // A jump, then a flight start without MAY_FLY. Boar keeps it from the server, and the hover after it is flagged.
+    @Test
+    void refusesAFlightStartWithoutMayFly() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            PlayerAuthInputPacket start = mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN);
+            start.getInputData().add(PlayerAuthInputData.START_FLYING);
+            sent.add(this.send(start));
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        assertTrue(!sent.getFirst().getInputData().contains(PlayerAuthInputData.START_FLYING));
+        assertEquals(false, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off the same start reaches the server and is reported, and Boar sends no correction.
+    @Test
+    void reportsAFlightStartWithoutMayFlyWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            PlayerAuthInputPacket start = mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN);
+            start.getInputData().add(PlayerAuthInputData.START_FLYING);
+            sent.add(this.send(start));
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        assertTrue(sent.getFirst().getInputData().contains(PlayerAuthInputData.START_FLYING));
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server's fly speed is the default 0.05, and the player flies east as fast as with 0.1. Flagged.
+    @Test
+    void flagsAFlightFasterThanTheFlySpeed() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        mover.flySpeed = 0.1F;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player flies east through a stone wall, as with no clip, without the server's NO_CLIP. Flagged.
+    @Test
+    void flagsAFlightThroughAWall() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 1; y < 6; y++) {
+            this.put(this.feet.add(1, y, 0));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // A flight start that claims a move of 3 blocks east and up, with that velocity, and a stop in the next tick that carries the velocity on. Flagged.
+    @Test
+    void flagsTheVelocityOfAFlightStartCarriedPastItsStop() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = new Mover(this.standing());
+        this.send(mover.jump());
+        List<String> flags = this.flagsWhile(() -> {
+            mover.velocity = new Vec3(3, 3, 0);
+            mover.feet = mover.feet.add(mover.velocity);
+            PlayerAuthInputPacket start = mover.input(PlayerAuthInputData.START_FLYING, PlayerAuthInputData.JUMP_DOWN);
+            this.send(start);
+            PlayerAuthInputPacket stop = mover.fall();
+            stop.getInputData().addAll(List.of(PlayerAuthInputData.STOP_FLYING, PlayerAuthInputData.JUMP_DOWN));
+            this.send(stop);
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // In an input Boar does not predict, the first after a dimension change, the client claims a move of 3 blocks east with that velocity, and carries the
+    // velocity into the next input, which Boar predicts. Boar takes the claimed velocity only up to half a block, so the next input is flagged.
+    @Test
+    void flagsAVelocityClaimedInAnExemptInputAndCarriedOn() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            Vec3 exempt = new Vec3(this.feet.getX() + 3.5F, 1, this.feet.getZ() + 0.5F);
+            this.send(this.at(exempt, new Vec3(3, -0.0784F, 0)));
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            this.send(this.at(exempt.add(3, 0, 0), new Vec3(3 * 0.546F, -0.0784F, 0)));
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
     // ---- the stand ----
 
     // Spawns the player in this game mode on a stone floor, and stands it there for enough inputs that Boar checks its movement.
@@ -120,6 +392,19 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
         }
         this.toClient.clear();
+    }
+
+    // The server puts stone here, and the client answers.
+    private void put(Vector3i position) throws Exception {
+        UpdateBlockPacket update = new UpdateBlockPacket();
+        update.setBlockPosition(position);
+        update.setDataLayer(0);
+        update.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+        update.getFlags().addAll(UpdateBlockPacket.FLAG_ALL_PRIORITY);
+        this.server.send(update);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateBlockPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), 0) == this.stoneRuntimeId);
     }
 
     private Vec3 standing() {
@@ -160,7 +445,10 @@ class BoarFlightTest extends BoarSessionBase {
 
     // From the floor: a jump, then the second press of the jump key in the air starts the flight (FlyTriggerSystem::doIntentTick 1051a67d4), then 3 ticks up and 4 of hover.
     private Mover takeOff() throws Exception {
-        Mover mover = new Mover(this.standing());
+        return this.takeOff(new Mover(this.standing()));
+    }
+
+    private Mover takeOff(Mover mover) throws Exception {
         this.send(mover.jump());
         PlayerAuthInputPacket start = mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN);
         start.getInputData().add(PlayerAuthInputData.START_FLYING);
@@ -181,6 +469,8 @@ class BoarFlightTest extends BoarSessionBase {
         private boolean onGround = true;
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F;
         private boolean creative;
+        // The highest the feet go under the ceiling
+        private float ceiling = Float.MAX_VALUE;
 
         private Mover(Vec3 feet) {
             this.feet = feet;
@@ -220,6 +510,10 @@ class BoarFlightTest extends BoarSessionBase {
             } else {
                 y += this.verticalFlySpeed * ((up ? 0.15F : 0) + (down ? -0.22F : 0));
             }
+            // FlyingPlayerStuckOnGroundWorkaroundSystem::tickAutoLiftoff (105b5a978)
+            if (this.onGround && y == 0) {
+                y = Float.MIN_VALUE;
+            }
             this.velocity = new Vec3(this.velocity.x, y, this.velocity.z);
             // MobMovementSpeed::tickPlayerFlyingSpeed (105b87178) and DefaultMoveSystems::horizontalMovement (105144790)
             float friction = this.onGround ? 0.6F : 1;
@@ -247,14 +541,22 @@ class BoarFlightTest extends BoarSessionBase {
             return input;
         }
 
-        // The move of the velocity, stopped by the floor top at Y 1.
+        // The move of the velocity, stopped by the floor top at Y 1 and by the ceiling. A move that stays at the height keeps the player on the ground.
         private void move() {
+            float dy = this.velocity.y;
             Vec3 moved = this.feet.add(this.velocity);
-            this.onGround = moved.y <= 1 && this.velocity.y < 0;
+            boolean collided = false;
             if (moved.y < 1) {
                 moved = new Vec3(moved.x, 1, moved.z);
+                collided = true;
+            } else if (moved.y > this.ceiling) {
+                moved = new Vec3(moved.x, this.ceiling, moved.z);
+                collided = true;
+            }
+            if (collided) {
                 this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
             }
+            this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
             this.feet = moved;
         }
 

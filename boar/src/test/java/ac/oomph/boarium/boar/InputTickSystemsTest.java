@@ -28,8 +28,10 @@ class InputTickSystemsTest {
                 "Boar: start velocity",
                 "ActorNormalTickSystems",
                 "Boar: prediction result",
+                "Boar: FlightRetry",
                 "Boar: CollisionRetry",
                 "Boar: BoatTopRetry",
+                "LocalPlayer::aiStep, the stop of a flight that landed",
                 "Boar: Prediction.onPredictedInput",
                 "Boar: chunks after the move",
                 "TickMovementEffectsSystem, then Boar: the judge"), systems.names());
