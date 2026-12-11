@@ -24,7 +24,7 @@ import ac.boar.anticheat.util.Dimension;
 import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Direction;
 import ac.boar.anticheat.util.math.Vec3;
-import ac.boar.anticheat.validator.blockbreak.ServerBreakBlockValidator;
+import ac.boar.anticheat.validator.blockbreak.BlockBreak;
 import ac.boar.api.anticheat.annotations.CheckInfo;
 import ac.boar.protocol.BoarPacketContext;
 import ac.boar.protocol.BoarPacketHook;
@@ -1839,7 +1839,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The ride has a claim of the last input, which holds for one input only. The tick calls the break validator before its ride work, and the probe in its place reads the claim then.
+    // The ride has a claim of the last input, which holds for one input only. The tick calls the block breaking before its ride work, and the probe in its place reads the claim then.
     @Test
     void clearsTheRideClaimOfTheLastInputBeforeTheTick() throws Exception {
         Session session = this.spawn();
@@ -1852,7 +1852,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         ClaimProbe probe = onLoop(session, () -> {
             claim.set(player.getVehicleData(), position.newInstance(player.tick, player.simulationFrame, 0F, 0F, 0F));
             ClaimProbe validator = new ClaimProbe(player, claim);
-            player.serverBreakBlockValidator = validator;
+            player.blockBreak = validator;
             return validator;
         });
 
@@ -5178,9 +5178,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
     }
 
-    // Boar's break validator, which also keeps, at each call of the tick, whether the ride still has a claim of the last input.
+    // Boar's block breaking, which also keeps, at each call of the tick, whether the ride still has a claim of the last input.
     @CheckInfo(name = "Block Break")
-    private static final class ClaimProbe extends ServerBreakBlockValidator {
+    private static final class ClaimProbe extends BlockBreak {
         final List<Boolean> claimAtTick = new CopyOnWriteArrayList<>();
         private final Field claim;
 

@@ -2385,6 +2385,47 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // While Boar waits to start a ride again from its vehicle (here the ridden horse's actor is replaced by one Boar cannot simulate), it holds the rider where it was,
+    // and the client may be wherever its vehicle took it. A start out of reach of the held eyes is dropped, but not reported.
+    @Test
+    void dropsAStartOutOfReachWithNoReportWhileTheRideWaitsForItsVehicle() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 6;
+        for (int i = 0; i < 3; i++) {
+            this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        }
+        AddEntityPacket replacement = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        replacement.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        this.server.send(replacement);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> !player.getVehicleData().isMountedEntity(player.compensatedWorld.getEntity(HORSE_RUNTIME_ID)));
+        this.horseStep(session, player, feet, tick++, false, 0, toClient);
+        assertTrue(onLoop(session, () -> player.getVehicleData().needsVehicleRestart), "restart requested");
+
+        Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
+        float yOffset = onLoop(session, player::getYOffset);
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(Vector3f.from(position.x, position.y + yOffset, position.z));
+        input.setDelta(Vector3f.from(0, -0.0784F, 0));
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS);
+        PlayerBlockActionData start = new PlayerBlockActionData();
+        start.setAction(PlayerActionType.START_BREAK);
+        start.setBlockPosition(feet.add(13, 0, 0));
+        start.setFace(1);
+        input.getPlayerActions().add(start);
+        input.setTick(tick);
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> sent.add(this.toServer(input, toClient)));
+        assertEquals(List.of(), flags.stream().filter(flag -> flag.startsWith("BlockBreak")).toList());
+        assertEquals(List.of(), sent.getFirst().getPlayerActions());
+    }
+
     // Puts the player on a tamed, saddled horse that can jump, on a stone floor, and returns the feet position.
     private Vector3i rideAHorse(Session session, BoarPlayer player) throws Exception {
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
@@ -10159,13 +10200,14 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A break of a block 13 blocks above the feet is out of reach. Boar takes it from the input and sends the client that block, which the server never sends back.
+    // A break of a block 14 blocks above the feet, more than 12 from the eyes, is out of reach. Boar takes it from the input and sends the client that block, which the
+    // server never sends back.
     @Test
     void resendsABlockOutOfReachOfABreak() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vector3i feet = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
-        Vector3i far = feet.add(0, 13, 0);
+        Vector3i far = feet.add(0, 14, 0);
         List<Vector3i> resent = this.blocksAfterBreakActions(feet, PlayerActionType.START_BREAK, far);
         assertTrue(resent.contains(far), resent.toString());
         this.assertNothingFailed();
