@@ -384,6 +384,43 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- mitigations off ----
+
+    // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
+    @Test
+    void flagsAClaimedVelocityCarriedOnWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = this.standing();
+            this.send(this.at(feet, new Vec3(1, -0.0784F, 0)));
+            for (int i = 0; i < 6; i++) {
+                feet = feet.add(1, 0, 0);
+                this.send(this.at(feet, new Vec3(1, -0.0784F, 0)));
+            }
+            return null;
+        });
+        assertTrue(!flags.isEmpty(), flags.toString());
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.x) < 0.5F);
+        this.assertNothingFailed();
+    }
+
+    // With mitigations off a player standing on the floor claims a fall of 12 in an input Boar checks, where the position passes. Boar takes the claimed velocity only within the acceptance threshold of its own, so the next tick does not fall 12.
+    @Test
+    void capsAFallClaimedInACheckedInputWithMitigationsOff() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        this.send(this.at(this.standing(), new Vec3(0, -12, 0)));
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) > -1);
+        this.assertNothingFailed();
+    }
+
     // ---- the stand ----
 
     // Spawns the player in this game mode on a stone floor, and stands it there for enough inputs that Boar checks its movement.

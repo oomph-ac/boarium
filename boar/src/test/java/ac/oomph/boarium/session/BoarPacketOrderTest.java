@@ -4149,6 +4149,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Vector3f start = this.startGame.getPlayerPosition();
 
         mitigationsOff(session, player);
+        // The setup's inputs hover with no velocity, which Boar flags with mitigations off as with them on, and it reports no flag within its cooldown after the last one.
+        onLoop(session, () -> player.tick += 1000);
         PlayerAuthInputPacket[] sent = new PlayerAuthInputPacket[1];
         List<String> off = this.violationsWhile(player, () -> sent[0] = this.sendAndForward(start.add(5, 0, 0), 10));
         assertTrue(off.stream().anyMatch(violation -> violation.startsWith("BaseCheck o: ")), off.toString());
@@ -4164,7 +4166,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.setDisableMitigations(false);
             // Boar does not report a flag within its cooldown after the last one.
             player.tick += 1000;
-            // The test's inputs claim no velocity, which Boar takes at each input that passes. After the flagged one it kept its own fall, as the claim of none is above it.
+            // The test's inputs claim no velocity, and Boar kept its own fall, as the claim of none is above it.
             player.stateVector.velocity = Vec3.ZERO.clone();
             return null;
         });
