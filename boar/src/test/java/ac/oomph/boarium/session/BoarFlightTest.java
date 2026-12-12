@@ -2210,6 +2210,35 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- blocks ----
+
+    // The player stands on scaffolding, or on powder snow in leather boots, with the block's top at 301, 256 or 255. ScaffoldingBlock::getCollisionShape holds the box from 1e-6 under the block's top, and PowderSnowBlock::getCollisionShape from FLT_EPSILON under it, which at 301 round to the top itself, and the feet height Boar takes from the claimed eye height is a float step under the top at 256 and 255, within the float error of that height. So the player stands on the block. Not flagged.
+    @ParameterizedTest(name = "{0} at {1}")
+    @CsvSource({"minecraft:scaffolding,300", "minecraft:powder_snow,300", "minecraft:scaffolding,255", "minecraft:powder_snow,254"})
+    void standsOnABlockHighInTheWorld(String block, int y) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        if (block.equals("minecraft:powder_snow")) {
+            InventoryContentPacket armor = new InventoryContentPacket();
+            armor.setContainerId(ContainerId.ARMOR);
+            armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).build()));
+            this.server.send(armor);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(InventoryContentPacket.class);
+            awaitOnLoop(this.session, () -> !this.player.compensatedInventory.armorContainer.get(3).isEmpty());
+        }
+        this.put(Vector3i.from(this.feet.getX(), y, this.feet.getZ()), this.table().defaultIndex(block));
+        Vec3 top = new Vec3(this.standing().x, y + 1, this.standing().z);
+        this.teleport(top);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(this.at(top, new Vec3(0, -0.0784F, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- the stand ----
 
     // Spawns the player in this game mode on a stone floor, and stands it there for enough inputs that Boar checks its movement.
