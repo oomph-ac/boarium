@@ -2020,6 +2020,36 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // With Slow Falling the player starts a glide, the server knocks it 1.5 east and 0.6 up, and it glides on at pitch 0 through inputs Boar checks. doGlideMoveSystem (1051ce3fc) takes Slow Falling's gravity of 0.01 while the glide rises too, so Boar predicts each velocity. Not flagged.
+    @Test
+    void glidesUpWithSlowFalling() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        this.effect(27, 0);
+        awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.SLOW_FALLING));
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.glide(0, 0.01F, PlayerAuthInputData.START_GLIDING));
+            SetEntityMotionPacket motion = new SetEntityMotionPacket();
+            motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            motion.setMotion(Vector3f.from(1.5F, 0.6F, 0));
+            this.server.send(motion);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+            mover.velocity = new Vec3(1.5F, 0.6F, 0);
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.glide(0, 0.01F));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- mitigations off ----
 
     // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
