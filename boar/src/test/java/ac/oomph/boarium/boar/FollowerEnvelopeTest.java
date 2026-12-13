@@ -32,13 +32,13 @@ class FollowerEnvelopeTest {
             final long checkUntilMs) {
         float worst = Float.NEGATIVE_INFINITY;
         final float[] spawn = path.apply(0);
-        final FollowerEnvelope envelope = new FollowerEnvelope(0, spawn[0], spawn[1], spawn[2], 0);
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, spawn[0], spawn[1], spawn[2], 0, false);
         final ClientPredictedMovement client = new ClientPredictedMovement(spawn);
         int next = 0;
         for (long t = 10; t <= checkUntilMs; t += 50) {
             while (next < sendsMs.length && sendsMs[next] < t) {
                 final float[] move = path.apply(sendsMs[next]);
-                envelope.addMove(sendsMs[next] * MS, (sendsMs[next] + 1) * MS, move[0], move[1], move[2], 0, onGround);
+                envelope.addMove(sendsMs[next] * MS, sendsMs[next] * MS, (sendsMs[next] + 1) * MS, move[0], move[1], move[2], 0, onGround);
                 client.add(sendsMs[next] * MS, move, onGround);
                 next++;
             }

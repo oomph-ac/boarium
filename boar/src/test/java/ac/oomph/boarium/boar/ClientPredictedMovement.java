@@ -5,7 +5,8 @@ import java.util.List;
 
 // The honest client: PredictedMovementComponent::tickNextPosition (1047ff9f0) with its defaults from the constructor (1047ff6ac): a base delay of 2 ticks and the
 // smoothed time between moves (PredictedMovementSystem::_updateRuntimeData 104bad5bc), then Actor::lerpTo with 3 steps. Each entry is stamped with the time its packet arrived,
-// and the target is the upper entry itself when that is on the ground.
+// and the target is the upper entry itself when that is on the ground. Left out: the motion entry the client adds with AddActor, and the flag that keeps a
+// motion entry before any move from being a lower entry.
 public final class ClientPredictedMovement {
     private static final long MS = 1_000_000L;
 
@@ -16,7 +17,7 @@ public final class ClientPredictedMovement {
     private final long extraDelayMs;
     private long sequence;
     private Entry cachedLower;
-    private long lastMoveStamp = Long.MIN_VALUE;
+    private long lastMoveTime = Long.MIN_VALUE;
     private long periodOld, periodTarget;
     private int counter = 3;
     private float x, y, z, targetX, targetY, targetZ;
@@ -35,17 +36,23 @@ public final class ClientPredictedMovement {
 
     // The first entry has no time before it. After that, a new time between entries restarts the 3-step blend from the value it was blending to.
     public void add(final long arrivedNs, final float[] position, final boolean onGround) {
+        this.add(arrivedNs, Long.MIN_VALUE, position, onGround);
+    }
+
+    // The same, with the time between moves taken from when the server sent them (sentNs), as Boar takes it, and not from the stamps.
+    public void add(final long arrivedNs, final long sentNs, final float[] position, final boolean onGround) {
         final long stamp = this.entries.isEmpty() ? arrivedNs : Math.max(arrivedNs, this.entries.getLast().stamp);
         this.entries.add(new Entry(this.sequence++, stamp, position[0], position[1], position[2], onGround));
-        if (this.lastMoveStamp != Long.MIN_VALUE) {
-            final long period = (stamp - this.lastMoveStamp) / MS;
+        final long time = sentNs == Long.MIN_VALUE ? stamp : sentNs;
+        if (this.lastMoveTime != Long.MIN_VALUE) {
+            final long period = (time - this.lastMoveTime) / MS;
             if (period != this.periodTarget) {
                 this.periodOld = this.periodTarget;
                 this.periodTarget = period;
                 this.counter = 0;
             }
         }
-        this.lastMoveStamp = stamp;
+        this.lastMoveTime = time;
     }
 
     public void tick(final long nowNs) {
