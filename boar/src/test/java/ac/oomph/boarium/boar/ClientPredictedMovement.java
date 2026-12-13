@@ -70,7 +70,12 @@ public final class ClientPredictedMovement {
                 lower = entry;
             }
         }
-        if (lower == null && this.cachedLower == null && this.entries.size() == 2) {
+        // The last lower entry can have been dropped. The client still holds it and picks it while its stamp is before the lookup.
+        if (lower == null && this.cachedLower != null && this.cachedLower.stamp < lookup) {
+            lower = this.cachedLower;
+        }
+        // With no lower entry, and the last one not before the lookup, the two entries it holds are picked as a pair even when both are after the lookup.
+        if (lower == null && (this.cachedLower == null || this.cachedLower.stamp >= lookup) && this.entries.size() == 2) {
             lower = this.entries.getFirst();
         }
         if (lower == null) {
@@ -86,12 +91,13 @@ public final class ClientPredictedMovement {
                 break;
             }
         }
-        // A lookup past the newest entry lerps to it once, then picks nothing until a new entry comes.
+        // No entry after the lower one: the client picks the first two entries it holds, or nothing (tickNextPosition 1048000c8, 1048007a8).
         if (upper == null) {
-            if (lower == this.cachedLower) {
+            if (this.entries.size() < 2) {
                 return;
             }
-            upper = lower;
+            lower = this.entries.getFirst();
+            upper = this.entries.get(1);
         }
         final long d = (upper.stamp - lower.stamp) / MS, n = (lookup - lower.stamp) / MS;
         final float alpha = !upper.onGround && d >= 1 && n <= d ? (float) n / d : 1.0F;
@@ -100,7 +106,8 @@ public final class ClientPredictedMovement {
         this.targetZ = lower.z + (upper.z - lower.z) * alpha;
         this.steps = 3;
         this.cachedLower = lower;
-        final long cutoff = lower.sequence;
+        // A pick that reaches its upper entry drops the lower entry too.
+        final long cutoff = lower.sequence + (alpha + 1.1920929E-7F >= 1.0F ? 1 : 0);
         this.entries.removeIf(entry -> entry.sequence < cutoff);
     }
 

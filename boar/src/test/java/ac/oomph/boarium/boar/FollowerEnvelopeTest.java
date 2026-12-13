@@ -1,11 +1,13 @@
 package ac.oomph.boarium.boar;
 
 import ac.boar.anticheat.prediction.vehicle.FollowerEnvelope;
+import ac.boar.anticheat.prediction.vehicle.PositionSet;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongFunction;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +18,19 @@ class FollowerEnvelopeTest {
     // The server sends these moves of a vehicle on this path, the client gets each at once and answers 1 ms later, and both tick every 50 ms
     // with the client's "now" known to 5 ms. Fails when the client shows the vehicle outside the envelope's set at a tick up to checkUntilMs.
     private static void assertHoldsTheClient(final long[] sendsMs, final LongFunction<float[]> path, final long checkFromMs, final long checkUntilMs) {
+        assertHoldsTheClient(sendsMs, path, false, checkFromMs, checkUntilMs);
+    }
+
+    private static void assertHoldsTheClient(final long[] sendsMs, final LongFunction<float[]> path, final boolean onGround, final long checkFromMs,
+            final long checkUntilMs) {
+        final float excess = worstExcess(sendsMs, path, onGround, checkFromMs, checkUntilMs);
+        assertTrue(excess <= 0, "the client is " + excess + " blocks outside the set");
+    }
+
+    // The most the client is outside the envelope's set at a tick from checkFromMs to checkUntilMs.
+    private static float worstExcess(final long[] sendsMs, final LongFunction<float[]> path, final boolean onGround, final long checkFromMs,
+            final long checkUntilMs) {
+        float worst = Float.NEGATIVE_INFINITY;
         final float[] spawn = path.apply(0);
         final FollowerEnvelope envelope = new FollowerEnvelope(0, spawn[0], spawn[1], spawn[2], 0);
         final ClientPredictedMovement client = new ClientPredictedMovement(spawn);
@@ -23,18 +38,18 @@ class FollowerEnvelopeTest {
         for (long t = 10; t <= checkUntilMs; t += 50) {
             while (next < sendsMs.length && sendsMs[next] < t) {
                 final float[] move = path.apply(sendsMs[next]);
-                envelope.addMove(sendsMs[next] * MS, (sendsMs[next] + 1) * MS, move[0], move[1], move[2], 0, false);
-                client.add(sendsMs[next] * MS, move, false);
+                envelope.addMove(sendsMs[next] * MS, (sendsMs[next] + 1) * MS, move[0], move[1], move[2], 0, onGround);
+                client.add(sendsMs[next] * MS, move, onGround);
                 next++;
             }
             client.tick(t * MS);
             envelope.tick((t - 5) * MS, (t + 5) * MS);
             if (t >= checkFromMs) {
                 final float[] shown = client.position();
-                final float excess = envelope.shownSet().excess(shown[0], shown[1], shown[2], SLACK);
-                assertTrue(excess <= 0, "at " + t + " ms the client is " + excess + " blocks outside " + envelope.shownSet());
+                worst = Math.max(worst, envelope.shownSet().excess(shown[0], shown[1], shown[2], SLACK));
             }
         }
+        return worst;
     }
 
     private static long[] sends(final long... sendsMs) {
@@ -57,5 +72,64 @@ class FollowerEnvelopeTest {
     @Test
     void followsTheClientsBlendWhenTheTimeBetweenMovesDropsAndStays() {
         assertHoldsTheClient(every50Ms(sends(0, 400, 800), 850, 1500), t -> new float[]{0.005F * t, 64, 0}, 410, 1500);
+    }
+
+    // The moves stop. With no entry after the lower one, the client picks the first two entries it holds, and nothing once it holds one
+    // (tickNextPosition 1048000c8), so it reaches the last entry a few ticks later and stays there.
+    @Test
+    void settlesOnTheLastEntryAsFastAsTheClient() {
+        assertHoldsTheClient(every50Ms(sends(), 0, 1000), t -> new float[]{0.02F * Math.min(t, 1000), 64, 0}, 160, 1600);
+    }
+
+    // The same on the ground. The target is then the upper entry itself, and each pick reaches it and drops the lower entry, so the client holds only the
+    // last entry soon after its lookup passes it, and picks nothing more.
+    @Test
+    void settlesOnTheLastEntryOnTheGroundAsFastAsTheClient() {
+        assertHoldsTheClient(every50Ms(sends(), 0, 1000), t -> new float[]{0.02F * Math.min(t, 1000), 64, 0}, true, 160, 1600);
+    }
+
+    // A known gap. Moves 200 ms apart stop for 550 ms and start again. The client settled on the entries it holds, and the first new move makes it pick
+    // the first two of them, behind where it rested and behind the set, by about half a move here.
+    @Test
+    void canLoseTheClientWhenMovesStartAgainAfterAPause() {
+        final long[] sendsMs = LongStream.concat(LongStream.rangeClosed(0, 5).map(i -> 200 * i), LongStream.rangeClosed(0, 7).map(i -> 1550 + 200 * i)).toArray();
+        final float excess = worstExcess(sendsMs, t -> new float[]{0.0043F * (t <= 1000 ? t : t - 550), 64, 0}, false, 160, 3200);
+        assertTrue(excess > 0 && excess < 0.5F, "the client is " + excess + " blocks outside the set");
+    }
+
+    // A known gap. A hovering actor, moves 100 ms apart, then 300 ms later a jump of 10 blocks. The longer time between moves takes the lookup back to the
+    // stamp of the entry the client dropped, so it picks the two entries it holds as a pair with a step below 0, and shows the actor behind the last one,
+    // away from the jump and outside the set, here by about a block.
+    @Test
+    void canLoseTheClientWhenItPicksTheTwoEntriesItHoldsBackwards() {
+        final long[] sendsMs = LongStream.concat(LongStream.rangeClosed(0, 10).map(i -> 100 * i), LongStream.of(1300)).toArray();
+        final float excess = worstExcess(sendsMs, t -> new float[]{0.0002F * Math.min(t, 1000) + (t >= 1300 ? 10 : 0), 70, 0}, false, 160, 2500);
+        assertTrue(excess > 0 && excess < 1.25F, "the client is " + excess + " blocks outside the set");
+    }
+
+    // On the ground, moves 50 ms apart, then 300 ms apart. The client reaches each entry and drops the one before. When the next move comes, the longer time
+    // between moves takes its lookup back to the stamp of the entry it dropped, so it finds no lower entry and keeps its target.
+    @Test
+    void holdsTheClientOnTheGroundWhenTheLookupFallsBackAfterAGap() {
+        final long[] sendsMs = LongStream.concat(LongStream.of(every50Ms(sends(), 0, 1000)), LongStream.of(1300, 1600, 1900, 2200)).toArray();
+        assertHoldsTheClient(sendsMs, t -> new float[]{0.02F * Math.min(t, 2200), 64, 0}, true, 160, 2800);
+    }
+
+    // Moves in bursts of 4, 1 ms apart, every 400 ms, 100 ms of the path apart, in the air and on the ground. Past the last entry the client takes the
+    // first entry it holds and the next one every tick (tickNextPosition 10480016c), so it walks on one entry a tick through each burst.
+    @Test
+    void holdsTheClientAsItWalksThroughBurstsOf4() {
+        final long[] sendsMs = LongStream.range(0, 40).map(i -> i / 4 * 400 + i % 4).toArray();
+        final LongFunction<float[]> path = t -> new float[]{0.0043F * (t / 400 * 400 + t % 400 * 100), 70, 0};
+        assertHoldsTheClient(sendsMs, path, false, 160, 4200);
+        assertHoldsTheClient(sendsMs, path, true, 160, 4200);
+    }
+
+    // A path that turns back stays within its points: the mob goes 1 block along x and comes back, while it walks along z.
+    @Test
+    void aPathThatTurnsBackStaysWithinItsPoints() {
+        final PositionSet set = PositionSet.path(List.of(new float[]{0, 64, 0}, new float[]{1, 64, 1}, new float[]{0, 64, 2}));
+        assertTrue(set.minX() >= -SLACK && set.maxX() <= 1 + SLACK && set.minZ() >= -SLACK && set.maxZ() <= 2 + SLACK, set.toString());
+        assertTrue(set.excess(0.5F, 64, 1, SLACK) <= 0 && set.excess(0, 64, 2, SLACK) <= 0, set.toString());
     }
 }
