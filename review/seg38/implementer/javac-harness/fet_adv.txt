@@ -1,0 +1,9 @@
+PASS followsTheClientsBlendWhenTheTimeBetweenMovesDropsAndStays 26 ms
+PASS settlesOnTheLastEntryAsFastAsTheClient 1 ms
+PASS settlesOnTheLastEntryOnTheGroundAsFastAsTheClient 0 ms
+PASS canLoseTheClientWhenMovesStartAgainAfterAPause 4 ms
+PASS canLoseTheClientWhenItPicksTheTwoEntriesItHoldsBackwards 1 ms
+PASS holdsTheClientOnTheGroundWhenTheLookupFallsBackAfterAGap 0 ms
+PASS holdsTheClientAsItWalksThroughBurstsOf4 2 ms
+PASS aPathThatTurnsBackStaysWithinItsPoints 1 ms
+0 failed

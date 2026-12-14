@@ -1,0 +1,845 @@
+stroll 50 250 64.0: 0 of 190548 client places outside the set
+stroll 50 250 70.0: 0 of 190548 client places outside the set
+stroll 50 450 64.0: 0 of 190548 client places outside the set
+stroll 50 450 70.0: 19 of 190548 client places outside the set
+stroll 50 900 64.0: 0 of 190548 client places outside the set
+stroll 50 900 70.0: 0 of 190548 client places outside the set
+stroll 100 250 64.0: 7691 of 190548 client places outside the set
+stroll 100 250 70.0: 45 of 190548 client places outside the set
+stroll 100 450 64.0: 411 of 190548 client places outside the set
+stroll 100 450 70.0: 137 of 190548 client places outside the set
+stroll 100 900 64.0: 0 of 190548 client places outside the set
+stroll 100 900 70.0: 103 of 190548 client places outside the set
+stroll 200 250 64.0: 17137 of 190548 client places outside the set
+seed 1 input 40 client 9 at 5.8943095 ex 0.14850976 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 91 at 5.9052505 ex 0.15945078 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 114 at 5.9023876 ex 0.15658785 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 152 at 5.8927665 ex 0.14696671 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 158 at 5.9011245 ex 0.15532471 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 159 at 5.8968954 ex 0.15109564 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 162 at 5.8864436 ex 0.14064385 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 189 at 5.902019 ex 0.15621926 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 202 at 5.8928676 ex 0.1470678 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 216 at 5.884854 ex 0.13905407 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 240 at 5.877195 ex 0.13139512 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 244 at 5.9027734 ex 0.15697362 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 289 at 5.9067416 ex 0.16094185 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 304 at 5.8935986 ex 0.14779879 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 336 at 5.7973747 ex 0.051574964 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 337 at 5.885526 ex 0.13972642 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 359 at 5.9032016 ex 0.15740182 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 361 at 5.894728 ex 0.14892842 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 363 at 5.89703 ex 0.15123011 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 371 at 5.90052 ex 0.15472008 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 375 at 5.8889213 ex 0.1431215 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 388 at 5.8908343 ex 0.14503457 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 391 at 5.892947 ex 0.14714743 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 405 at 5.8104463 ex 0.0646465 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 406 at 5.7960095 ex 0.05020978 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 410 at 5.801045 ex 0.05524518 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 411 at 5.8878946 ex 0.14209487 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 413 at 5.9043055 ex 0.1585057 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 416 at 5.902261 ex 0.15646102 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 417 at 5.90109 ex 0.15529038 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 424 at 5.8810863 ex 0.13528658 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 431 at 5.8219748 ex 0.07617499 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 438 at 5.8756623 ex 0.12986256 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 439 at 5.8827934 ex 0.13699366 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 443 at 5.893681 ex 0.14788128 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 445 at 5.901388 ex 0.1555884 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 448 at 5.8771954 ex 0.1313956 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 458 at 5.892154 ex 0.14635445 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 467 at 5.886723 ex 0.14092328 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 468 at 5.816973 ex 0.071173444 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 474 at 5.891349 ex 0.14554907 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 484 at 5.874884 ex 0.12908436 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 485 at 5.80531 ex 0.05951001 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 486 at 5.8942943 ex 0.1484945 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 487 at 5.80579 ex 0.059990186 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 490 at 5.898455 ex 0.15265538 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 495 at 5.898933 ex 0.15313317 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 497 at 5.89364 ex 0.14784028 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 503 at 5.902888 ex 0.15708806 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 505 at 5.8915854 ex 0.14578559 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 507 at 5.892405 ex 0.14660527 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 509 at 5.8071284 ex 0.06132867 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 510 at 5.8040266 ex 0.058226842 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 514 at 5.8132377 ex 0.0674379 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 515 at 5.799223 ex 0.053423185 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 516 at 5.8802996 ex 0.1344998 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 518 at 5.908883 ex 0.16308333 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 522 at 5.8833656 ex 0.13756587 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 525 at 5.808471 ex 0.06267144 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 530 at 5.8905463 ex 0.14474656 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 533 at 5.816978 ex 0.07117821 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 537 at 5.895027 ex 0.1492274 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 541 at 5.8202047 ex 0.07440497 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 542 at 5.892049 ex 0.14624907 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 543 at 5.799579 ex 0.053779382 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 544 at 5.8088036 ex 0.06300379 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 548 at 5.891397 ex 0.14559723 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 551 at 5.890011 ex 0.14421107 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 553 at 5.894156 ex 0.14835621 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 560 at 5.875894 ex 0.1300943 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 563 at 5.885217 ex 0.13941742 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 564 at 5.814757 ex 0.068957105 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 569 at 5.90391 ex 0.1581104 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 573 at 5.905874 ex 0.16007401 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 577 at 5.803017 ex 0.05721738 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 578 at 5.8029385 ex 0.0571387 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 585 at 5.90414 ex 0.15834023 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 587 at 5.8033376 ex 0.057537813 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 590 at 5.816912 ex 0.07111241 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 595 at 5.9030433 ex 0.1572435 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 596 at 5.7963996 ex 0.050599832 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 599 at 5.892903 ex 0.14710309 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 606 at 5.8863826 ex 0.14058281 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 611 at 5.8812532 ex 0.13545348 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 614 at 5.9050765 ex 0.15927674 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 616 at 5.9061193 ex 0.16031958 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 617 at 5.894632 ex 0.1488321 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 625 at 5.894465 ex 0.1486652 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 627 at 5.797955 ex 0.052155275 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 637 at 5.8925643 ex 0.14676453 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 651 at 5.892168 ex 0.14636828 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 663 at 5.8926177 ex 0.14681794 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 674 at 5.8992305 ex 0.15343072 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 675 at 5.877725 ex 0.13192536 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 677 at 5.8896594 ex 0.14385964 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 681 at 5.890956 ex 0.14515616 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 682 at 5.8836393 ex 0.13783957 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 683 at 5.892035 ex 0.14623524 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 684 at 5.89887 ex 0.15307023 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 685 at 5.877337 ex 0.13153721 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 687 at 5.8992867 ex 0.15348698 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 688 at 5.912374 ex 0.16657425 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 695 at 5.890164 ex 0.14436413 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 696 at 5.8108277 ex 0.06502797 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 699 at 5.801921 ex 0.05612113 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 701 at 5.8170238 ex 0.07122399 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 707 at 5.8811374 ex 0.1353376 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 709 at 5.7993236 ex 0.053523798 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 710 at 5.799664 ex 0.05386426 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 714 at 5.8170986 ex 0.07129885 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 722 at 5.887894 ex 0.14209439 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 724 at 5.800696 ex 0.054896135 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 725 at 5.879497 ex 0.13369729 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 730 at 5.9025693 ex 0.15676953 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 735 at 5.8927255 ex 0.1469257 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 736 at 5.807572 ex 0.061772127 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 738 at 5.7989764 ex 0.05317666 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 742 at 5.803851 ex 0.058051366 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 745 at 5.9060597 ex 0.16025998 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 746 at 5.875859 ex 0.13005902 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 748 at 5.877456 ex 0.13165642 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 749 at 5.799893 ex 0.05409314 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 757 at 5.8270745 ex 0.08127476 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 763 at 5.8126802 ex 0.06688048 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 764 at 5.881566 ex 0.13576628 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 772 at 5.9139466 ex 0.16814686 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 777 at 5.901173 ex 0.15537335 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 779 at 5.9014325 ex 0.15563275 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 781 at 5.9039354 ex 0.15813567 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 782 at 5.8845887 ex 0.13878895 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 783 at 5.8894696 ex 0.14366986 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 788 at 5.8936367 ex 0.14783694 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 792 at 5.7991757 ex 0.053375978 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 796 at 5.8927293 ex 0.14692952 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 799 at 5.8820333 ex 0.13623358 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 1 input 40 client 802 at 5.8831387 ex 0.13733889 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 17 at 5.88683 ex 0.14103009 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 23 at 5.894767 ex 0.14896704 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 51 at 5.899764 ex 0.1539643 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 58 at 5.800469 ex 0.05466916 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 70 at 5.876805 ex 0.13100506 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 72 at 5.8839135 ex 0.13811375 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 133 at 5.900422 ex 0.15462233 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 141 at 5.9003406 ex 0.15454079 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 145 at 5.881606 ex 0.13580634 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 195 at 5.895017 ex 0.14921738 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 204 at 5.903338 ex 0.15753819 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 212 at 5.887137 ex 0.14133717 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 224 at 5.88143 ex 0.13563038 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 251 at 5.890561 ex 0.14476134 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 257 at 5.896987 ex 0.1511872 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 275 at 5.888116 ex 0.14231612 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 276 at 5.881207 ex 0.13540722 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 285 at 5.886228 ex 0.14042832 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 339 at 5.8886437 ex 0.14284398 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 343 at 5.886952 ex 0.14115216 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 362 at 5.8784003 ex 0.13260056 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 373 at 5.892024 ex 0.14622428 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 380 at 5.880858 ex 0.13505818 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 392 at 5.9006433 ex 0.15484358 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 395 at 5.8862247 ex 0.14042498 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 398 at 5.896899 ex 0.15109946 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 408 at 5.7980814 ex 0.052281637 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 409 at 5.807079 ex 0.061279077 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 411 at 5.9119635 ex 0.1661637 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 412 at 5.804308 ex 0.058508176 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 414 at 5.9043593 ex 0.15855958 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 420 at 5.899341 ex 0.15354134 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 423 at 5.802515 ex 0.05671527 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 426 at 5.878995 ex 0.13319518 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 428 at 5.8827133 ex 0.13691355 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 431 at 5.886115 ex 0.14031531 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 432 at 5.8159776 ex 0.07017781 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 433 at 5.8926435 ex 0.14684369 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 435 at 5.816879 ex 0.07107903 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 440 at 5.8048906 ex 0.05909087 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 441 at 5.877698 ex 0.13189818 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 443 at 5.886597 ex 0.14079739 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 446 at 5.819039 ex 0.0732391 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 453 at 5.8149543 ex 0.069154516 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 457 at 5.8786426 ex 0.1328428 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 461 at 5.901871 ex 0.15607144 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 462 at 5.818897 ex 0.073097005 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 466 at 5.893864 ex 0.14806439 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 467 at 5.8220363 ex 0.0762365 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 470 at 5.9022517 ex 0.15645196 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 473 at 5.87963 ex 0.13383032 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 475 at 5.801391 ex 0.055591363 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 476 at 5.796621 ex 0.050821085 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 477 at 5.9109225 ex 0.16512276 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 478 at 5.8037534 ex 0.057953615 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 480 at 5.8040476 ex 0.058247823 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 482 at 5.9095073 ex 0.16370751 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 483 at 5.890935 ex 0.14513518 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 489 at 5.901771 ex 0.1559713 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 493 at 5.888732 ex 0.14293219 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 497 at 5.8959813 ex 0.15018155 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 502 at 5.8036294 ex 0.057829637 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 507 at 5.8954854 ex 0.14968564 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 510 at 5.8848395 ex 0.13903977 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 512 at 5.891852 ex 0.14605214 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 516 at 5.8139296 ex 0.06812979 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 520 at 5.8069096 ex 0.0611098 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 522 at 5.889768 ex 0.14396836 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 524 at 5.90192 ex 0.15612008 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 525 at 5.8802333 ex 0.13443352 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 526 at 5.8153796 ex 0.069579855 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 532 at 5.798315 ex 0.052515287 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 537 at 5.900813 ex 0.15501334 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 540 at 5.884022 ex 0.13822247 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 542 at 5.8857875 ex 0.13998772 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 547 at 5.8929753 ex 0.14717557 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 549 at 5.8060484 ex 0.060248632 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 550 at 5.800825 ex 0.055025358 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 558 at 5.907886 ex 0.16208626 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 559 at 5.881929 ex 0.13612916 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 564 at 5.885729 ex 0.13992907 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 569 at 5.8804946 ex 0.13469483 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 577 at 5.870713 ex 0.12491347 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 579 at 5.7960763 ex 0.050276536 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 584 at 5.8068666 ex 0.061066885 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 586 at 5.8854694 ex 0.13966967 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 587 at 5.8811636 ex 0.13536383 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 588 at 5.7994566 ex 0.053656835 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 591 at 5.7978215 ex 0.05202176 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 594 at 5.915685 ex 0.16988541 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 595 at 5.808007 ex 0.062207002 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 596 at 5.907391 ex 0.1615913 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 602 at 5.798494 ex 0.0526941 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 604 at 5.8764777 ex 0.13067795 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 608 at 5.8039145 ex 0.058114786 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 613 at 5.9107637 ex 0.16496398 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 614 at 5.797362 ex 0.05156209 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 617 at 5.8055367 ex 0.059736986 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 619 at 5.7961864 ex 0.050386686 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 622 at 5.883575 ex 0.1377752 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 635 at 5.8997087 ex 0.15390898 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 642 at 5.795959 ex 0.050159235 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 659 at 5.8019443 ex 0.056144495 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 662 at 5.876698 ex 0.13089825 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 667 at 5.798345 ex 0.052545328 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 673 at 5.9026437 ex 0.15684392 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 674 at 5.8111453 ex 0.06534554 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 675 at 5.878036 ex 0.13223626 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 683 at 5.883413 ex 0.13761307 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 684 at 5.799291 ex 0.053491373 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 687 at 5.8985972 ex 0.15279748 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 697 at 5.9130564 ex 0.16725661 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 701 at 5.804851 ex 0.059051294 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 703 at 5.899548 ex 0.15374829 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 712 at 5.808879 ex 0.06307913 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 717 at 5.8986135 ex 0.15281369 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 718 at 5.8719716 ex 0.12617184 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 720 at 5.8062634 ex 0.060463686 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 724 at 5.802778 ex 0.056978006 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 731 at 5.890921 ex 0.14512135 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 732 at 5.8909864 ex 0.14518668 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 734 at 5.910887 ex 0.165087 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 738 at 5.9130406 ex 0.16724087 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 740 at 5.802588 ex 0.056788225 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 741 at 5.8979335 ex 0.15213372 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 743 at 5.9004374 ex 0.15463759 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 745 at 5.8129687 ex 0.067168966 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 748 at 5.7959895 ex 0.050189752 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 751 at 5.7991824 ex 0.053382654 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 754 at 5.8012953 ex 0.05549552 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 756 at 5.8765445 ex 0.13074471 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 757 at 5.882195 ex 0.13639523 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 758 at 5.8081646 ex 0.062364835 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 761 at 5.876884 ex 0.13108422 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 764 at 5.8148623 ex 0.06906249 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 765 at 5.902385 ex 0.15658547 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 769 at 5.7995667 ex 0.053766984 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 776 at 5.8838253 ex 0.13802554 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 779 at 5.878674 ex 0.13287427 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 782 at 5.807326 ex 0.06152608 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 788 at 5.7973027 ex 0.05150296 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 789 at 5.908628 ex 0.16282822 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 791 at 5.898753 ex 0.1529534 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 793 at 5.8205028 ex 0.07470299 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 796 at 5.9077444 ex 0.16194464 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 800 at 5.7988663 ex 0.05306651 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 2 input 40 client 801 at 5.8031554 ex 0.05735566 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+  FE advance from 0.043..0.043 mask=1
+  FE t=1 both keep E=null L=null tgt=0.043..0.043
+  FE advance from 0.043..0.043 mask=1
+  FE t=2 now=50..50 E=null L=[0-0 a=1.0 k=false s=true ah=false pl=true pt=0.043] tgt=0.043..0.043 mask=1001 side=null reached=null/0 ent= (0,-75,25,0.043)
+  FE advance from 0.043..0.043 mask=1001
+  FE t=3 both keep E=null L=[0-0 a=1.0 k=true s=true ah=false pl=true pt=0.043] tgt=0.043..0.043
+  FE advance from 0.042999998..0.042999998 mask=101
+  FE t=4 now=150..150 E=[0-0 a=1.0 k=false s=true ah=false pl=true pt=0.043] L=[0-0 a=1.0 k=true s=true ah=false pl=true pt=0.043] tgt=0.043..0.043 mask=1011 side=null reached=0/0 ent= (0,-75,25,0.043)
+  FE advance from 0.042999998..0.042999998 mask=1011
+  FE t=5 now=200..200 E=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] L=[0-1 a=0.715 k=false s=false ah=false pl=false pt=0.65790004] tgt=0.042999983..0.65790004 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.042999998..0.042999998 mask=1000
+  FE t=6 now=250..250 E=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] L=[0-1 a=0.295 k=false s=false ah=false pl=false pt=0.29670003] tgt=0.043000013..0.29670003 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.042999983..0.24796668 mask=1000
+  FE t=7 now=300..300 E=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] L=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] tgt=0.043..0.043 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.042999983..0.26421112 mask=1000
+  FE t=8 now=350..350 E=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] L=[0-1 a=0.125 k=false s=false ah=false pl=false pt=0.15050001] tgt=0.042999998..0.15050001 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.042999983..0.19047406 mask=1000
+  FE t=9 now=400..400 E=[0-1 a=0.0 k=false s=false ah=false pl=false pt=0.043] L=[0-1 a=0.375 k=false s=false ah=false pl=false pt=0.36550003] tgt=0.043000013..0.36550003 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.042999983..0.17714937 mask=1000
+  FE t=10 now=450..450 E=[0-1 a=0.125 k=false s=false ah=false pl=false pt=0.15050001] L=[0-1 a=0.625 k=false s=false ah=false pl=false pt=0.5805] tgt=0.1505..0.5805 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.043000005..0.23993292 mask=1000
+  FE t=11 now=500..500 E=[0-1 a=0.375 k=false s=false ah=false pl=false pt=0.36550003] L=[0-1 a=0.875 k=false s=false ah=false pl=false pt=0.79550004] tgt=0.3655..0.79550004 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.07883334..0.3534553 mask=1000
+  FE t=12 now=550..550 E=[0-1 a=0.625 k=false s=false ah=false pl=false pt=0.5805] L=[1-2 a=0.125 k=false s=false ah=false pl=false pt=1.0105001] tgt=0.5805..1.0105001 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.17438892..0.5008036 mask=1000
+  FE t=13 now=600..600 E=[0-1 a=0.875 k=false s=false ah=false pl=false pt=0.79550004] L=[1-2 a=0.375 k=false s=false ah=false pl=false pt=1.2255001] tgt=0.79550004..1.2255001 mask=1000 side=null reached=null/null ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.30975932..0.6707024 mask=1000
+  FE t=14 now=650..650 E=[1-2 a=0.125 k=false s=false ah=false pl=false pt=1.0105001] L=[1-2 a=0.625 k=false s=false ah=false pl=false pt=1.4405] tgt=1.0105002..1.4405 mask=1000 side=null reached=null/null ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.4716729..0.8556349 mask=1000
+  FE t=15 now=700..700 E=[1-2 a=0.375 k=false s=false ah=false pl=false pt=1.2255001] L=[1-2 a=0.875 k=false s=false ah=false pl=false pt=1.6554999] tgt=1.2255001..1.6554999 mask=1000 side=null reached=null/null ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.65128195..1.0505899 mask=1000
+  FE t=16 now=750..750 E=[1-2 a=0.625 k=false s=false ah=false pl=false pt=1.4405] L=[2-3 a=0.125 k=false s=false ah=false pl=false pt=1.8705001] tgt=1.4405..1.8705001 mask=1000 side=null reached=null/null ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.8426879..1.2522266 mask=1000
+  FE t=17 now=800..800 E=[1-2 a=0.875 k=false s=false ah=false pl=false pt=1.6554999] L=[2-3 a=0.375 k=false s=false ah=false pl=false pt=2.0855] tgt=1.6554999..2.0855 mask=1000 side=null reached=null/null ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.0419586..1.4583178 mask=1000
+  FE t=18 now=850..850 E=[2-3 a=0.125 k=false s=false ah=false pl=false pt=1.8705001] L=[2-3 a=0.625 k=false s=false ah=false pl=false pt=2.3005002] tgt=1.8705002..2.3005004 mask=1000 side=null reached=null/null ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.2464724..1.6673784 mask=1000
+  FE t=19 now=900..900 E=[2-3 a=0.375 k=false s=false ah=false pl=false pt=2.0855] L=[2-3 a=0.875 k=false s=false ah=false pl=false pt=2.5155] tgt=2.0854998..2.5155 mask=1000 side=null reached=null/null ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.4544816..1.8784189 mask=1000
+  FE t=20 now=950..950 E=[2-3 a=0.625 k=false s=false ah=false pl=false pt=2.3005002] L=[3-4 a=0.125 k=false s=false ah=false pl=false pt=2.7305002] tgt=2.3005..2.7305002 mask=1000 side=null reached=null/null ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.6648209..2.0907793 mask=1000
+  FE t=21 now=1000..1000 E=[2-3 a=0.875 k=false s=false ah=false pl=false pt=2.5155] L=[3-4 a=0.375 k=false s=false ah=false pl=false pt=2.9455001] tgt=2.5155..2.9455004 mask=1000 side=null reached=null/null ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 1.8767141..2.3040197 mask=1000
+  FE t=22 now=1050..1050 E=[3-4 a=0.125 k=false s=false ah=false pl=false pt=2.7305002] L=[3-4 a=0.625 k=false s=false ah=false pl=false pt=3.1605003] tgt=2.7305002..3.1605005 mask=1000 side=null reached=null/null ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.0896428..2.5178463 mask=1000
+  FE t=23 now=1100..1100 E=[3-4 a=0.375 k=false s=false ah=false pl=false pt=2.9455001] L=[3-4 a=0.875 k=false s=false ah=false pl=false pt=3.3755002] tgt=2.9455..3.3755002 mask=1000 side=null reached=null/null ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.3032618..2.7320642 mask=1000
+  FE t=24 now=1150..1150 E=[3-4 a=0.625 k=false s=false ah=false pl=false pt=3.1605003] L=[4-5 a=0.125 k=false s=false ah=false pl=false pt=3.5905004] tgt=3.1605..3.5905004 mask=1000 side=null reached=null/null ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.5173411..2.9465427 mask=1000
+  FE t=25 now=1200..1200 E=[3-4 a=0.875 k=false s=false ah=false pl=false pt=3.3755002] L=[4-5 a=0.375 k=false s=false ah=false pl=false pt=3.8055003] tgt=3.3755002..3.8055005 mask=1000 side=null reached=null/null ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 2.7317274..3.161195 mask=1000
+  FE t=26 now=1250..1250 E=[4-5 a=0.125 k=false s=false ah=false pl=false pt=3.5905004] L=[4-5 a=0.625 k=false s=false ah=false pl=false pt=4.0205] tgt=3.5905004..4.0205 mask=1000 side=null reached=null/null ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 2.9463184..3.3759634 mask=1000
+  FE t=27 now=1300..1300 E=[4-5 a=0.375 k=false s=false ah=false pl=false pt=3.8055003] L=[4-5 a=0.875 k=false s=false ah=false pl=false pt=4.2355003] tgt=3.8055..4.2355003 mask=1000 side=null reached=null/null ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.1610456..3.5908089 mask=1000
+  FE t=28 now=1350..1350 E=[4-5 a=0.625 k=false s=false ah=false pl=false pt=4.0205] L=[5-6 a=0.125 k=false s=false ah=false pl=false pt=4.4505005] tgt=4.0205..4.4505005 mask=1000 side=null reached=null/null ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.3758636..3.805706 mask=1000
+  FE t=29 now=1400..1400 E=[4-5 a=0.875 k=false s=false ah=false pl=false pt=4.2355003] L=[5-6 a=0.375 k=false s=false ah=false pl=false pt=4.6655] tgt=4.2355003..4.6655006 mask=1000 side=null reached=null/null ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 3.5907423..4.0206375 mask=1000
+  FE t=30 now=1450..1450 E=[5-6 a=0.125 k=false s=false ah=false pl=false pt=4.4505005] L=[5-6 a=0.625 k=false s=false ah=false pl=false pt=4.8805003] tgt=4.4505005..4.880501 mask=1000 side=null reached=null/null ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 3.8056617..4.2355914 mask=1000
+  FE t=31 now=1500..1500 E=[5-6 a=0.375 k=false s=false ah=false pl=false pt=4.6655] L=[5-6 a=0.875 k=false s=false ah=false pl=false pt=5.0955] tgt=4.6654997..5.0955 mask=1000 side=null reached=null/null ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.0206075..4.450561 mask=1000
+  FE t=32 now=1550..1550 E=[5-6 a=0.625 k=false s=false ah=false pl=false pt=4.8805003] L=[6-7 a=0.125 k=false s=false ah=false pl=false pt=5.3105] tgt=4.8805..5.3105 mask=1000 side=null reached=null/null ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.2355714..4.66554 mask=1000
+  FE t=33 now=1600..1600 E=[5-6 a=0.875 k=false s=false ah=false pl=false pt=5.0955] L=[6-7 a=0.375 k=false s=false ah=false pl=false pt=5.5255] tgt=5.0955..5.5255003 mask=1000 side=null reached=null/null ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.450547..4.8805265 mask=1000
+  FE t=34 now=1650..1650 E=[6-7 a=0.125 k=false s=false ah=false pl=false pt=5.3105] L=[6-7 a=0.625 k=false s=false ah=false pl=false pt=5.7405] tgt=5.3105..5.7405005 mask=1000 side=null reached=null/null ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.6655316..5.0955176 mask=1000
+  FE t=35 now=1700..1700 E=[6-7 a=0.375 k=false s=false ah=false pl=false pt=5.5255] L=[6-7 a=0.875 k=false s=false ah=false pl=false pt=5.9554996] tgt=5.5254993..5.9554996 mask=1000 side=null reached=null/null ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.880521..5.3105116 mask=1000
+  FE t=36 now=1750..1750 E=[6-7 a=0.625 k=false s=false ah=false pl=false pt=5.7405] L=[6-7 a=1.0 k=false s=true ah=false pl=true pt=6.0629997] tgt=5.7404995..6.0629997 mask=1000 side=6.0629997/100 reached=null/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 5.095514..5.5255075 mask=1000
+  FE t=37 now=1800..1800 E=[6-7 a=0.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=0.715 k=false s=false ah=false pl=false pt=5.8178997] tgt=5.203..5.8178997 mask=1000 side=6.0629997/10 reached=null/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.310509..5.794254 mask=1000
+  FE t=38 now=1850..1850 E=[6-7 a=0.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=0.295 k=false s=false ah=false pl=false pt=5.4567] tgt=5.203..5.4567003 mask=1000 side=null reached=null/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.2746725..6.0629997 mask=1000
+  FE t=39 now=1900..1900 E=[6-7 a=0.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=1.0 k=true s=false ah=false pl=false pt=6.0629997] tgt=5.203..6.0629997 mask=1100 side=null reached=null/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.2507815..5.8608994 mask=1100
+  FE t=40 now=1950..1950 E=[6-7 a=0.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=0.125 k=false s=false ah=false pl=false pt=5.3105] tgt=5.203..5.3105 mask=1000 side=null reached=null/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.226891..5.96195 mask=1000
+  FE t=41 now=2000..2000 E=[6-7 a=0.535 k=false s=false ah=false pl=false pt=5.6631] L=[7-8 a=0.6875 k=false s=false ah=false pl=false pt=6.5064373] tgt=5.6630993..6.5064373 mask=1000 side=null reached=null/null ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.2189274..5.7447996 mask=1000
+  FE t=42 now=2050..2050 E=[7-8 a=0.2275 k=false s=false ah=false pl=false pt=6.2097373] L=[7-8 a=0.8125 k=false s=false ah=false pl=false pt=6.5870624] tgt=6.2097373..6.5870624 mask=1000 side=null reached=null/null ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.366985..5.9986787 mask=1000
+  FE t=43 now=2100..2100 E=[7-8 a=0.6875 k=false s=false ah=false pl=false pt=6.5064373] L=[7-8 a=0.9375 k=false s=false ah=false pl=false pt=6.6676874] tgt=6.5064373..6.6676874 mask=1000 side=null reached=null/null ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.647902..6.1948066 mask=1000
+  FE t=44 now=2150..2150 E=[7-8 a=0.8125 k=false s=false ah=false pl=false pt=6.5870624] L=[8-9 a=0.125 k=false s=false ah=false pl=false pt=6.8155] tgt=6.5870624..6.8155 mask=1000 side=null reached=null/null ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.9340806..6.3524337 mask=1000
+  FE t=45 now=2200..2200 E=[7-8 a=0.9375 k=false s=false ah=false pl=false pt=6.6676874] L=[8-9 a=0.375 k=false s=false ah=false pl=false pt=7.0305] tgt=6.6676874..7.0304995 mask=1000 side=null reached=null/null ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.1517406..6.5067887 mask=1000
+  FE t=46 now=2250..2250 E=[8-9 a=0.125 k=false s=false ah=false pl=false pt=6.8155] L=[8-9 a=0.625 k=false s=false ah=false pl=false pt=7.2454996] tgt=6.8154993..7.2454996 mask=1000 side=null reached=null/null ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.3237224..6.681359 mask=1000
+  FE t=47 now=2300..2300 E=[8-9 a=0.375 k=false s=false ah=false pl=false pt=7.0305] L=[8-9 a=0.875 k=false s=false ah=false pl=false pt=7.4605] tgt=7.0304995..7.4605 mask=1000 side=null reached=null/null ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.487648..6.8694057 mask=1000
+  FE t=48 now=2350..2350 E=[8-9 a=0.625 k=false s=false ah=false pl=false pt=7.2454996] L=[9-10 a=0.125 k=false s=false ah=false pl=false pt=7.6755] tgt=7.2454996..7.6755 mask=1000 side=null reached=null/null ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.668598..7.066437 mask=1000
+  FE t=49 now=2400..2400 E=[8-9 a=0.875 k=false s=false ah=false pl=false pt=7.4605] L=[9-10 a=0.375 k=false s=false ah=false pl=false pt=7.8904996] tgt=7.4605..7.8905 mask=1000 side=null reached=null/null ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 6.8608985..7.2694573 mask=1000
+  FE t=50 now=2450..2450 E=[9-10 a=0.125 k=false s=false ah=false pl=false pt=7.6755] L=[9-10 a=0.625 k=false s=false ah=false pl=false pt=8.105499] tgt=7.6755..8.105499 mask=1000 side=null reached=null/null ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.0607657..7.4764714 mask=1000
+  FE t=51 now=2500..2500 E=[9-10 a=0.375 k=false s=false ah=false pl=false pt=7.8904996] L=[9-10 a=0.875 k=false s=false ah=false pl=false pt=8.320499] tgt=7.890499..8.320499 mask=1000 side=null reached=null/null ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.265677..7.686147 mask=1000
+  FE t=52 now=2550..2550 E=[9-10 a=0.625 k=false s=false ah=false pl=false pt=8.105499] L=[10-11 a=0.125 k=false s=false ah=false pl=false pt=8.5355] tgt=8.105499..8.5355 mask=1000 side=null reached=null/null ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.473951..7.897598 mask=1000
+  FE t=53 now=2600..2600 E=[9-10 a=0.875 k=false s=false ah=false pl=false pt=8.320499] L=[10-11 a=0.375 k=false s=false ah=false pl=false pt=8.7505] tgt=8.320499..8.7505 mask=1000 side=null reached=null/null ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 7.684467..8.110231 mask=1000
+  FE t=54 now=2650..2650 E=[10-11 a=0.125 k=false s=false ah=false pl=false pt=8.5355] L=[10-11 a=0.625 k=false s=false ah=false pl=false pt=8.9655] tgt=8.5355..8.9655 mask=1000 side=null reached=null/null ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 7.896477..8.323654 mask=1000
+  FE t=55 now=2700..2700 E=[10-11 a=0.375 k=false s=false ah=false pl=false pt=8.7505] L=[10-11 a=0.875 k=false s=false ah=false pl=false pt=9.1805] tgt=8.7505..9.1805 mask=1000 side=null reached=null/null ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.109485..8.537602 mask=1000
+  FE t=56 now=2750..2750 E=[10-11 a=0.625 k=false s=false ah=false pl=false pt=8.9655] L=[11-12 a=0.125 k=false s=false ah=false pl=false pt=9.3955] tgt=8.9655..9.3955 mask=1000 side=null reached=null/null ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.323156..8.751902 mask=1000
+  FE t=57 now=2800..2800 E=[10-11 a=0.875 k=false s=false ah=false pl=false pt=9.1805] L=[11-12 a=0.375 k=false s=false ah=false pl=false pt=9.6105] tgt=9.1805..9.6105 mask=1000 side=null reached=null/null ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 8.537271..8.966434 mask=1000
+  FE t=58 now=2850..2850 E=[11-12 a=0.125 k=false s=false ah=false pl=false pt=9.3955] L=[11-12 a=0.625 k=false s=false ah=false pl=false pt=9.8255] tgt=9.3955..9.8255005 mask=1000 side=null reached=null/null ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 8.751679..9.181123 mask=1000
+  FE t=59 now=2900..2900 E=[11-12 a=0.375 k=false s=false ah=false pl=false pt=9.6105] L=[11-12 a=0.875 k=false s=false ah=false pl=false pt=10.0405] tgt=9.6105..10.040501 mask=1000 side=null reached=null/null ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 8.966287..9.395915 mask=1000
+  FE t=60 now=2950..2950 E=[11-12 a=0.625 k=false s=false ah=false pl=false pt=9.8255] L=[12-13 a=0.125 k=false s=false ah=false pl=false pt=10.2555] tgt=9.8255..10.2555 mask=1000 side=null reached=null/null ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 9.181025..9.610777 mask=1000
+  FE t=61 now=3000..3000 E=[11-12 a=0.875 k=false s=false ah=false pl=false pt=10.0405] L=[12-13 a=0.375 k=false s=false ah=false pl=false pt=10.4705] tgt=10.0405..10.4705 mask=1000 side=null reached=null/null ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 9.39585..9.825685 mask=1000
+  FE t=62 now=3050..3050 E=[12-13 a=0.125 k=false s=false ah=false pl=false pt=10.2555] L=[12-13 a=0.625 k=false s=false ah=false pl=false pt=10.6855] tgt=10.2555..10.6855 mask=1000 side=null reached=null/null ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 9.610733..10.040623 mask=1000
+  FE t=63 now=3100..3100 E=[12-13 a=0.375 k=false s=false ah=false pl=false pt=10.4705] L=[12-13 a=0.875 k=false s=false ah=false pl=false pt=10.9005] tgt=10.4705..10.9005 mask=1000 side=null reached=null/null ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 9.825656..10.255582 mask=1000
+  FE t=64 now=3150..3150 E=[12-13 a=0.625 k=false s=false ah=false pl=false pt=10.6855] L=[13-14 a=0.125 k=false s=false ah=false pl=false pt=11.1155] tgt=10.6855..11.1155 mask=1000 side=null reached=null/null ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 10.040604..10.470554 mask=1000
+  FE t=65 now=3200..3200 E=[12-13 a=0.875 k=false s=false ah=false pl=false pt=10.9005] L=[13-14 a=0.375 k=false s=false ah=false pl=false pt=11.330501] tgt=10.9005..11.330501 mask=1000 side=null reached=null/null ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.2555685..10.685536 mask=1000
+  FE t=66 now=3250..3250 E=[13-14 a=0.125 k=false s=false ah=false pl=false pt=11.1155] L=[13-14 a=0.625 k=false s=false ah=false pl=false pt=11.5455] tgt=11.1154995..11.5455 mask=1000 side=null reached=null/null ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.470545..10.900524 mask=1000
+  FE t=67 now=3300..3300 E=[13-14 a=0.375 k=false s=false ah=false pl=false pt=11.330501] L=[13-14 a=0.875 k=false s=false ah=false pl=false pt=11.7605] tgt=11.3305..11.7605 mask=1000 side=null reached=null/null ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.68553..11.115515 mask=1000
+  FE t=68 now=3350..3350 E=[13-14 a=0.625 k=false s=false ah=false pl=false pt=11.5455] L=[14-15 a=0.125 k=false s=false ah=false pl=false pt=11.9755] tgt=11.5455..11.9755 mask=1000 side=null reached=null/null ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.900519..11.33051 mask=1000
+  FE t=69 now=3400..3400 E=[13-14 a=0.875 k=false s=false ah=false pl=false pt=11.7605] L=[14-15 a=0.375 k=false s=false ah=false pl=false pt=12.1905] tgt=11.7605..12.1905 mask=1000 side=null reached=null/null ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.115513..11.545506 mask=1000
+  FE t=70 now=3450..3450 E=[14-15 a=0.125 k=false s=false ah=false pl=false pt=11.9755] L=[14-15 a=0.625 k=false s=false ah=false pl=false pt=12.4055] tgt=11.9755..12.4055 mask=1000 side=null reached=null/null ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.330507..11.760504 mask=1000
+  FE t=71 now=3500..3500 E=[14-15 a=0.375 k=false s=false ah=false pl=false pt=12.1905] L=[14-15 a=0.875 k=false s=false ah=false pl=false pt=12.620501] tgt=12.1905..12.620501 mask=1000 side=null reached=null/null ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.545506..11.975502 mask=1000
+  FE t=72 now=3550..3550 E=[14-15 a=0.625 k=false s=false ah=false pl=false pt=12.4055] L=[15-16 a=0.125 k=false s=false ah=false pl=false pt=12.835501] tgt=12.4055..12.835501 mask=1000 side=null reached=null/null ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.760503..12.190501 mask=1000
+  FE t=73 now=3600..3600 E=[14-15 a=0.875 k=false s=false ah=false pl=false pt=12.620501] L=[15-16 a=0.375 k=false s=false ah=false pl=false pt=13.050501] tgt=12.620501..13.050501 mask=1000 side=null reached=null/null ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 11.975502..12.4055 mask=1000
+  FE t=74 now=3650..3650 E=[15-16 a=0.125 k=false s=false ah=false pl=false pt=12.835501] L=[15-16 a=0.625 k=false s=false ah=false pl=false pt=13.2655] tgt=12.835501..13.265501 mask=1000 side=null reached=null/null ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.1905..12.620501 mask=1000
+  FE t=75 now=3700..3700 E=[15-16 a=0.375 k=false s=false ah=false pl=false pt=13.050501] L=[15-16 a=0.875 k=false s=false ah=false pl=false pt=13.4805] tgt=13.050501..13.480501 mask=1000 side=null reached=null/null ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.4055..12.835501 mask=1000
+  FE t=76 now=3750..3750 E=[15-16 a=0.625 k=false s=false ah=false pl=false pt=13.2655] L=[16-17 a=0.125 k=false s=false ah=false pl=false pt=13.6955] tgt=13.2655..13.6955 mask=1000 side=null reached=null/null ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.620501..13.050501 mask=1000
+  FE t=77 now=3800..3800 E=[15-16 a=0.875 k=false s=false ah=false pl=false pt=13.4805] L=[16-17 a=0.375 k=false s=false ah=false pl=false pt=13.910501] tgt=13.4805..13.910501 mask=1000 side=null reached=null/null ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 12.835501..13.265501 mask=1000
+  FE t=78 now=3850..3850 E=[16-17 a=0.125 k=false s=false ah=false pl=false pt=13.6955] L=[16-17 a=0.625 k=false s=false ah=false pl=false pt=14.125501] tgt=13.6955..14.125501 mask=1000 side=null reached=null/null ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.050501..13.480501 mask=1000
+  FE t=79 now=3900..3900 E=[16-17 a=0.375 k=false s=false ah=false pl=false pt=13.910501] L=[16-17 a=0.875 k=false s=false ah=false pl=false pt=14.340501] tgt=13.910501..14.340501 mask=1000 side=null reached=null/null ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.265501..13.695501 mask=1000
+  FE t=80 now=3950..3950 E=[16-17 a=0.625 k=false s=false ah=false pl=false pt=14.125501] L=[17-18 a=0.125 k=false s=false ah=false pl=false pt=14.555501] tgt=14.125501..14.555501 mask=1000 side=null reached=null/null ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.480501..13.9105015 mask=1000
+  FE t=81 now=4000..4000 E=[16-17 a=0.875 k=false s=false ah=false pl=false pt=14.340501] L=[17-18 a=0.375 k=false s=false ah=false pl=false pt=14.770501] tgt=14.340501..14.770501 mask=1000 side=null reached=null/null ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 13.695501..14.125502 mask=1000
+  FE t=82 now=4050..4050 E=[17-18 a=0.125 k=false s=false ah=false pl=false pt=14.555501] L=[17-18 a=0.625 k=false s=false ah=false pl=false pt=14.9855] tgt=14.5555..14.9855 mask=1000 side=null reached=null/null ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 13.9105015..14.340502 mask=1000
+  FE t=83 now=4100..4100 E=[17-18 a=0.375 k=false s=false ah=false pl=false pt=14.770501] L=[17-18 a=0.875 k=false s=false ah=false pl=false pt=15.2005005] tgt=14.7705..15.2005005 mask=1000 side=null reached=null/null ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.125501..14.555501 mask=1000
+  FE t=84 now=4150..4150 E=[17-18 a=0.625 k=false s=false ah=false pl=false pt=14.9855] L=[18-19 a=0.125 k=false s=false ah=false pl=false pt=15.415501] tgt=14.9855..15.415501 mask=1000 side=null reached=null/null ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.3405..14.7705 mask=1000
+  FE t=85 now=4200..4200 E=[17-18 a=0.875 k=false s=false ah=false pl=false pt=15.2005005] L=[18-19 a=0.375 k=false s=false ah=false pl=false pt=15.630501] tgt=15.2005005..15.630501 mask=1000 side=null reached=null/null ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 14.555499..14.985499 mask=1000
+  FE t=86 now=4250..4250 E=[18-19 a=0.125 k=false s=false ah=false pl=false pt=15.415501] L=[18-19 a=0.625 k=false s=false ah=false pl=false pt=15.845501] tgt=15.415501..15.845501 mask=1000 side=null reached=null/null ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 14.770499..15.2005 mask=1000
+  FE t=87 now=4300..4300 E=[18-19 a=0.375 k=false s=false ah=false pl=false pt=15.630501] L=[18-19 a=0.875 k=false s=false ah=false pl=false pt=16.060501] tgt=15.630501..16.060501 mask=1000 side=null reached=null/null ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 14.985499..15.4155 mask=1000
+  FE t=88 now=4350..4350 E=[18-19 a=0.625 k=false s=false ah=false pl=false pt=15.845501] L=[19-20 a=0.125 k=false s=false ah=false pl=false pt=16.275501] tgt=15.845501..16.275501 mask=1000 side=null reached=null/null ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 15.2005..15.6305 mask=1000
+  FE t=89 now=4400..4400 E=[18-19 a=0.875 k=false s=false ah=false pl=false pt=16.060501] L=[19-20 a=0.375 k=false s=false ah=false pl=false pt=16.490501] tgt=16.060501..16.490501 mask=1000 side=null reached=null/null ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 15.4155..15.8455 mask=1000
+  FE t=90 now=4450..4450 E=[19-20 a=0.125 k=false s=false ah=false pl=false pt=16.275501] L=[19-20 a=0.625 k=false s=false ah=false pl=false pt=16.7055] tgt=16.275501..16.705502 mask=1000 side=null reached=null/null ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 15.6305..16.0605 mask=1000
+  FE t=91 now=4500..4500 E=[19-20 a=0.375 k=false s=false ah=false pl=false pt=16.490501] L=[19-20 a=0.875 k=false s=false ah=false pl=false pt=16.9205] tgt=16.490501..16.920502 mask=1000 side=null reached=null/null ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 15.845501..16.275501 mask=1000
+  FE t=92 now=4550..4550 E=[19-20 a=0.625 k=false s=false ah=false pl=false pt=16.7055] L=[20-21 a=0.125 k=false s=false ah=false pl=false pt=17.1355] tgt=16.7055..17.1355 mask=1000 side=null reached=null/null ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 16.060501..16.490501 mask=1000
+  FE t=93 now=4600..4600 E=[19-20 a=0.875 k=false s=false ah=false pl=false pt=16.9205] L=[20-21 a=0.375 k=false s=false ah=false pl=false pt=17.3505] tgt=16.9205..17.3505 mask=1000 side=null reached=null/null ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.2755..16.7055 mask=1000
+  FE t=94 now=4650..4650 E=[20-21 a=0.125 k=false s=false ah=false pl=false pt=17.1355] L=[20-21 a=0.625 k=false s=false ah=false pl=false pt=17.5655] tgt=17.1355..17.5655 mask=1000 side=null reached=null/null ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.4905..16.9205 mask=1000
+  FE t=95 now=4700..4700 E=[20-21 a=0.375 k=false s=false ah=false pl=false pt=17.3505] L=[20-21 a=0.875 k=false s=false ah=false pl=false pt=17.7805] tgt=17.3505..17.7805 mask=1000 side=null reached=null/null ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.7055..17.1355 mask=1000
+  FE t=96 now=4750..4750 E=[20-21 a=0.625 k=false s=false ah=false pl=false pt=17.5655] L=[21-22 a=0.125 k=false s=false ah=false pl=false pt=17.9955] tgt=17.5655..17.9955 mask=1000 side=null reached=null/null ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.9205..17.3505 mask=1000
+  FE t=97 now=4800..4800 E=[20-21 a=0.875 k=false s=false ah=false pl=false pt=17.7805] L=[21-22 a=0.375 k=false s=false ah=false pl=false pt=18.2105] tgt=17.7805..18.2105 mask=1000 side=null reached=null/null ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.1355..17.5655 mask=1000
+  FE t=98 now=4850..4850 E=[21-22 a=0.125 k=false s=false ah=false pl=false pt=17.9955] L=[21-22 a=0.625 k=false s=false ah=false pl=false pt=18.4255] tgt=17.9955..18.4255 mask=1000 side=null reached=null/null ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.3505..17.7805 mask=1000
+  FE t=99 now=4900..4900 E=[21-22 a=0.375 k=false s=false ah=false pl=false pt=18.2105] L=[21-22 a=0.875 k=false s=false ah=false pl=false pt=18.640501] tgt=18.2105..18.640501 mask=1000 side=null reached=null/null ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.5655..17.9955 mask=1000
+  FE t=100 now=4950..4950 E=[21-22 a=0.625 k=false s=false ah=false pl=false pt=18.4255] L=[22-23 a=0.125 k=false s=false ah=false pl=false pt=18.855501] tgt=18.4255..18.855501 mask=1000 side=null reached=null/null ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.7805..18.2105 mask=1000
+  FE t=101 now=5000..5000 E=[21-22 a=0.875 k=false s=false ah=false pl=false pt=18.640501] L=[22-23 a=0.375 k=false s=false ah=false pl=false pt=19.070501] tgt=18.640501..19.070501 mask=1000 side=null reached=null/null ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 17.9955..18.4255 mask=1000
+  FE t=102 now=5050..5050 E=[22-23 a=0.125 k=false s=false ah=false pl=false pt=18.855501] L=[22-23 a=0.625 k=false s=false ah=false pl=false pt=19.2855] tgt=18.8555..19.2855 mask=1000 side=null reached=null/null ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.2105..18.640501 mask=1000
+  FE t=103 now=5100..5100 E=[22-23 a=0.375 k=false s=false ah=false pl=false pt=19.070501] L=[22-23 a=0.875 k=false s=false ah=false pl=false pt=19.5005] tgt=19.0705..19.5005 mask=1000 side=null reached=null/null ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.425499..18.8555 mask=1000
+  FE t=104 now=5150..5150 E=[22-23 a=0.625 k=false s=false ah=false pl=false pt=19.2855] L=[23-24 a=0.125 k=false s=false ah=false pl=false pt=19.7155] tgt=19.2855..19.7155 mask=1000 side=null reached=null/null ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.6405..19.0705 mask=1000
+  FE t=105 now=5200..5200 E=[22-23 a=0.875 k=false s=false ah=false pl=false pt=19.5005] L=[23-24 a=0.375 k=false s=false ah=false pl=false pt=19.9305] tgt=19.5005..19.9305 mask=1000 side=null reached=null/null ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 18.8555..19.2855 mask=1000
+  FE t=106 now=5250..5250 E=[23-24 a=0.125 k=false s=false ah=false pl=false pt=19.7155] L=[23-24 a=0.625 k=false s=false ah=false pl=false pt=20.1455] tgt=19.7155..20.1455 mask=1000 side=null reached=null/null ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.0705..19.5005 mask=1000
+  FE t=107 now=5300..5300 E=[23-24 a=0.375 k=false s=false ah=false pl=false pt=19.9305] L=[23-24 a=0.875 k=false s=false ah=false pl=false pt=20.3605] tgt=19.9305..20.3605 mask=1000 side=null reached=null/null ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.2855..19.7155 mask=1000
+  FE t=108 now=5350..5350 E=[23-24 a=0.625 k=false s=false ah=false pl=false pt=20.1455] L=[24-25 a=0.125 k=false s=false ah=false pl=false pt=20.5755] tgt=20.1455..20.5755 mask=1000 side=null reached=null/null ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.5005..19.9305 mask=1000
+  FE t=109 now=5400..5400 E=[23-24 a=0.875 k=false s=false ah=false pl=false pt=20.3605] L=[24-25 a=0.375 k=false s=false ah=false pl=false pt=20.7905] tgt=20.3605..20.7905 mask=1000 side=null reached=null/null ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 19.7155..20.1455 mask=1000
+  FE t=110 now=5450..5450 E=[24-25 a=0.125 k=false s=false ah=false pl=false pt=20.5755] L=[24-25 a=0.625 k=false s=false ah=false pl=false pt=21.0055] tgt=20.5755..21.0055 mask=1000 side=null reached=null/null ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 19.9305..20.3605 mask=1000
+  FE t=111 now=5500..5500 E=[24-25 a=0.375 k=false s=false ah=false pl=false pt=20.7905] L=[24-25 a=0.875 k=false s=false ah=false pl=false pt=21.2205] tgt=20.7905..21.2205 mask=1000 side=null reached=null/null ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.1455..20.5755 mask=1000
+  FE t=112 now=5550..5550 E=[24-25 a=0.625 k=false s=false ah=false pl=false pt=21.0055] L=[25-26 a=0.125 k=false s=false ah=false pl=false pt=21.435501] tgt=21.0055..21.435501 mask=1000 side=null reached=null/null ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.3605..20.7905 mask=1000
+  FE t=113 now=5600..5600 E=[24-25 a=0.875 k=false s=false ah=false pl=false pt=21.2205] L=[25-26 a=0.375 k=false s=false ah=false pl=false pt=21.650501] tgt=21.2205..21.650501 mask=1000 side=null reached=null/null ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 20.5755..21.0055 mask=1000
+  FE t=114 now=5650..5650 E=[25-26 a=0.125 k=false s=false ah=false pl=false pt=21.435501] L=[25-26 a=0.625 k=false s=false ah=false pl=false pt=21.8655] tgt=21.435501..21.865501 mask=1000 side=null reached=null/null ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 20.7905..21.2205 mask=1000
+  FE t=115 now=5700..5700 E=[25-26 a=0.375 k=false s=false ah=false pl=false pt=21.650501] L=[25-26 a=0.875 k=false s=false ah=false pl=false pt=22.0805] tgt=21.650501..22.080502 mask=1000 side=null reached=null/null ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.0055..21.435501 mask=1000
+  FE t=116 now=5750..5750 E=[25-26 a=0.625 k=false s=false ah=false pl=false pt=21.8655] L=[26-27 a=0.125 k=false s=false ah=false pl=false pt=22.2955] tgt=21.8655..22.2955 mask=1000 side=null reached=null/null ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.2205..21.650501 mask=1000
+  FE t=117 now=5800..5800 E=[25-26 a=0.875 k=false s=false ah=false pl=false pt=22.0805] L=[26-27 a=0.375 k=false s=false ah=false pl=false pt=22.5105] tgt=22.0805..22.5105 mask=1000 side=null reached=null/null ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+  FE advance from 21.4355..21.8655 mask=1000
+  FE t=118 now=5850..5850 E=[26-27 a=0.125 k=false s=false ah=false pl=false pt=22.2955] L=[26-27 a=0.625 k=false s=false ah=false pl=false pt=22.7255] tgt=22.2955..22.7255 mask=1000 side=null reached=null/null ent= (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+  FE advance from 21.650497..22.080498 mask=1000
+  FE t=119 now=5900..5900 E=[26-27 a=0.375 k=false s=false ah=false pl=false pt=22.5105] L=[26-27 a=0.875 k=false s=false ah=false pl=false pt=22.9405] tgt=22.5105..22.9405 mask=1000 side=null reached=null/null ent= (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+  CL now=4 x=0.043 t=0.0 st=0 cl=null per=0->0/3 held= (0,-10,0.043)
+  CL now=59 x=0.043 t=0.0 st=0 cl=null per=0->0/3 held= (0,-10,0.043)
+  CL now=105 x=0.043 t=0.0 st=0 cl=null per=0->0/3 held= (0,-10,0.043)
+  CL now=156 x=0.043 t=0.0 st=0 cl=null per=0->0/3 held= (0,-10,0.043)
+  CL now=200 x=0.043 t=0.47858447 st=3 cl=0 per=0->200/1 held= (0,-10,0.043) (1,144,0.90300006)
+  CL now=252 x=0.18819483 t=0.043 st=3 cl=0 per=0->200/2 held= (0,-10,0.043) (1,144,0.90300006)
+  CL now=309 x=0.13979656 t=0.043 st=3 cl=0 per=0->200/3 held= (0,-10,0.043) (1,144,0.90300006)
+  CL now=363 x=0.10753103 t=0.043 st=3 cl=0 per=0->200/3 held= (0,-10,0.043) (1,144,0.90300006)
+  CL now=402 x=0.08602069 t=0.11559741 st=3 cl=0 per=0->200/3 held= (0,-10,0.043) (1,144,0.90300006) (2,354,1.763)
+  CL now=450 x=0.0958796 t=0.37806496 st=3 cl=0 per=0->200/3 held= (0,-10,0.043) (1,144,0.90300006) (2,354,1.763)
+  CL now=504 x=0.18994139 t=0.6796234 st=3 cl=0 per=0->200/3 held= (0,-10,0.043) (1,144,0.90300006) (2,354,1.763)
+  CL now=553 x=0.35316873 t=0.9398572 st=3 cl=1 per=0->200/3 held= (1,144,0.90300006) (2,354,1.763)
+  CL now=608 x=0.54873157 t=1.1650953 st=3 cl=1 per=0->200/3 held= (1,144,0.90300006) (2,354,1.763) (3,573,2.6230001)
+  CL now=664 x=0.75418615 t=1.3944286 st=3 cl=1 per=0->200/3 held= (1,144,0.90300006) (2,354,1.763) (3,573,2.6230001)
+  CL now=705 x=0.96760035 t=1.5623333 st=3 cl=1 per=0->200/3 held= (1,144,0.90300006) (2,354,1.763) (3,573,2.6230001)
+  CL now=764 x=1.1658447 t=1.7985046 st=3 cl=2 per=0->200/3 held= (2,354,1.763) (3,573,2.6230001)
+  CL now=811 x=1.3767313 t=1.9839175 st=3 cl=2 per=0->200/3 held= (2,354,1.763) (3,573,2.6230001) (4,776,3.4830003)
+  CL now=865 x=1.5791267 t=2.196945 st=3 cl=2 per=0->200/3 held= (2,354,1.763) (3,573,2.6230001) (4,776,3.4830003)
+  CL now=908 x=1.7850661 t=2.370523 st=3 cl=2 per=0->200/3 held= (2,354,1.763) (3,573,2.6230001) (4,776,3.4830003)
+  CL now=962 x=1.9802184 t=2.5796056 st=3 cl=2 per=0->200/3 held= (2,354,1.763) (3,573,2.6230001) (4,776,3.4830003)
+  CL now=1015 x=2.1800141 t=2.8018122 st=3 cl=3 per=0->200/3 held= (3,573,2.6230001) (4,776,3.4830003) (5,991,4.3430004)
+  CL now=1052 x=2.3872802 t=2.9550793 st=3 cl=3 per=0->200/3 held= (3,573,2.6230001) (4,776,3.4830003) (5,991,4.3430004)
+  CL now=1110 x=2.5765467 t=3.2062676 st=3 cl=3 per=0->200/3 held= (3,573,2.6230001) (4,776,3.4830003) (5,991,4.3430004)
+  CL now=1159 x=2.7864537 t=3.4148815 st=3 cl=3 per=0->200/3 held= (3,573,2.6230001) (4,776,3.4830003) (5,991,4.3430004)
+  CL now=1209 x=2.9959297 t=3.6150002 st=3 cl=4 per=0->200/3 held= (4,776,3.4830003) (5,991,4.3430004) (6,1192,5.203)
+  CL now=1259 x=3.2022865 t=3.8110003 st=3 cl=4 per=0->200/3 held= (4,776,3.4830003) (5,991,4.3430004) (6,1192,5.203)
+  CL now=1310 x=3.4051912 t=4.0190005 st=3 cl=4 per=0->200/3 held= (4,776,3.4830003) (5,991,4.3430004) (6,1192,5.203)
+  CL now=1353 x=3.6097944 t=4.1870003 st=3 cl=4 per=0->200/3 held= (4,776,3.4830003) (5,991,4.3430004) (6,1192,5.203)
+  CL now=1412 x=3.8021963 t=4.4333005 st=3 cl=5 per=0->200/3 held= (5,991,4.3430004) (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1462 x=4.012564 t=4.644 st=3 cl=5 per=0->200/3 held= (5,991,4.3430004) (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1506 x=4.223043 t=4.8332005 st=3 cl=5 per=0->200/3 held= (5,991,4.3430004) (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1551 x=4.426429 t=5.031 st=3 cl=5 per=0->200/3 held= (5,991,4.3430004) (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1613 x=4.6279526 t=5.318032 st=3 cl=6 per=0->200/3 held= (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1656 x=4.857979 t=5.5480957 st=3 cl=6 per=0->200/3 held= (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1712 x=5.088018 t=5.860325 st=3 cl=6 per=0->200/3 held= (6,1192,5.203) (7,1350,6.0629997)
+  CL now=1756 x=5.3454537 t=6.0629997 st=3 cl=6 per=0->200/3 held= (7,1350,6.0629997)
+  CL now=1801 x=5.5846357 t=5.6193056 st=3 cl=6 per=200->400/1 held= (7,1350,6.0629997) (8,1751,6.7079997)
+  CL now=1855 x=5.5961924 t=5.8104687 st=3 cl=7 per=200->400/2 held= (7,1350,6.0629997) (8,1751,6.7079997)
+  CL now=1905 x=5.667618 t=6.0629997 st=3 cl=7 per=200->400/3 held= (7,1350,6.0629997) (8,1751,6.7079997)
+  CL now=1953 x=5.799412 t=6.0629997 st=3 cl=7 per=200->400/3 held= (7,1350,6.0629997) (8,1751,6.7079997)
+  CL now=2006 x=5.8872743 t=6.0629997 st=3 cl=7 per=400->200/1 held= (7,1350,6.0629997) (8,1751,6.7079997) (9,1950,7.568)
+  CL now=2059 x=5.9458494 t=6.3444834 st=3 cl=7 per=400->200/2 held= (7,1350,6.0629997) (8,1751,6.7079997) (9,1950,7.568)
+  CL now=2114 x=6.0787272 t=6.648486 st=3 cl=7 per=400->200/3 held= (7,1350,6.0629997) (8,1751,6.7079997) (9,1950,7.568)
+  CL now=2158 x=6.2686467 t=6.733929 st=3 cl=8 per=400->200/3 held= (8,1751,6.7079997) (9,1950,7.568)
+  CL now=2206 x=6.423741 t=6.9413667 st=3 cl=8 per=400->200/3 held= (8,1751,6.7079997) (9,1950,7.568) (10,2173,8.4279995)
+  CL now=2251 x=6.596283 t=7.1401606 st=3 cl=8 per=400->200/3 held= (8,1751,6.7079997) (9,1950,7.568) (10,2173,8.4279995)
+  CL now=2308 x=6.7775755 t=7.3864923 st=3 cl=8 per=400->200/3 held= (8,1751,6.7079997) (9,1950,7.568) (10,2173,8.4279995)
+  CL now=2363 x=6.980548 t=7.614486 st=3 cl=9 per=400->200/3 held= (9,1950,7.568) (10,2173,8.4279995)
+  CL now=2410 x=7.1918607 t=7.7965584 st=3 cl=9 per=400->200/3 held= (9,1950,7.568) (10,2173,8.4279995) (11,2402,9.288)
+  CL now=2450 x=7.3934264 t=7.9515133 st=3 cl=9 per=400->200/3 held= (9,1950,7.568) (10,2173,8.4279995) (11,2402,9.288)
+  CL now=2509 x=7.5794554 t=8.180072 st=3 cl=9 per=400->200/3 held= (9,1950,7.568) (10,2173,8.4279995) (11,2402,9.288)
+  CL now=2556 x=7.7796607 t=8.3621435 st=3 cl=9 per=400->200/3 held= (9,1950,7.568) (10,2173,8.4279995) (11,2402,9.288)
+  CL now=2602 x=7.9738216 t=8.533613 st=3 cl=10 per=400->200/3 held= (10,2173,8.4279995) (11,2402,9.288) (12,2577,10.148)
+  CL now=2651 x=8.1604185 t=8.718438 st=3 cl=10 per=400->200/3 held= (10,2173,8.4279995) (11,2402,9.288) (12,2577,10.148)
+  CL now=2712 x=8.346425 t=8.948526 st=3 cl=10 per=400->200/3 held= (10,2173,8.4279995) (11,2402,9.288) (12,2577,10.148)
+  CL now=2763 x=8.547126 t=9.140895 st=3 cl=10 per=400->200/3 held= (10,2173,8.4279995) (11,2402,9.288) (12,2577,10.148)
+  CL now=2814 x=8.7450485 t=9.342057 st=3 cl=11 per=400->200/3 held= (11,2402,9.288) (12,2577,10.148) (13,2767,11.008)
+  CL now=2855 x=8.944052 t=9.548457 st=3 cl=11 per=400->200/3 held= (11,2402,9.288) (12,2577,10.148) (13,2767,11.008)
+  CL now=2909 x=9.14552 t=9.813828 st=3 cl=11 per=400->200/3 held= (11,2402,9.288) (12,2577,10.148) (13,2767,11.008)
+  CL now=2961 x=9.36829 t=10.064457 st=3 cl=11 per=400->200/3 held= (11,2402,9.288) (12,2577,10.148) (13,2767,11.008)
+  CL now=3000 x=9.600346 t=10.248106 st=3 cl=12 per=400->200/3 held= (12,2577,10.148) (13,2767,11.008) (14,2967,11.868)
+  CL now=3051 x=9.816266 t=10.480169 st=3 cl=12 per=400->200/3 held= (12,2577,10.148) (13,2767,11.008) (14,2967,11.868)
+  CL now=3105 x=10.037567 t=10.7258835 st=3 cl=12 per=400->200/3 held= (12,2577,10.148) (13,2767,11.008) (14,2967,11.868)
+  CL now=3154 x=10.267006 t=10.948847 st=3 cl=12 per=400->200/3 held= (12,2577,10.148) (13,2767,11.008) (14,2967,11.868)
+  CL now=3209 x=10.494287 t=11.1895075 st=3 cl=13 per=400->200/3 held= (13,2767,11.008) (14,2967,11.868) (15,3187,12.728001)
+  CL now=3264 x=10.726027 t=11.4271965 st=3 cl=13 per=400->200/3 held= (13,2767,11.008) (14,2967,11.868) (15,3187,12.728001)
+  CL now=3313 x=10.95975 t=11.638955 st=3 cl=13 per=400->200/3 held= (13,2767,11.008) (14,2967,11.868) (15,3187,12.728001)
+  CL now=3359 x=11.1861515 t=11.837749 st=3 cl=13 per=400->200/3 held= (13,2767,11.008) (14,2967,11.868) (15,3187,12.728001)
+  CL now=3413 x=11.403351 t=12.047818 st=3 cl=14 per=400->200/3 held= (14,2967,11.868) (15,3187,12.728001) (16,3370,13.588)
+  CL now=3456 x=11.618174 t=12.215909 st=3 cl=14 per=400->200/3 held= (14,2967,11.868) (15,3187,12.728001) (16,3370,13.588)
+  CL now=3512 x=11.817419 t=12.434818 st=3 cl=14 per=400->200/3 held= (14,2967,11.868) (15,3187,12.728001) (16,3370,13.588)
+  CL now=3553 x=12.023219 t=12.595092 st=3 cl=14 per=400->200/3 held= (14,2967,11.868) (15,3187,12.728001) (16,3370,13.588)
+  CL now=3608 x=12.213843 t=12.822506 st=3 cl=15 per=400->200/3 held= (15,3187,12.728001) (16,3370,13.588) (17,3586,14.448001)
+  CL now=3656 x=12.416731 t=13.054045 st=3 cl=15 per=400->200/3 held= (15,3187,12.728001) (16,3370,13.588) (17,3586,14.448001)
+  CL now=3705 x=12.6291685 t=13.280857 st=3 cl=15 per=400->200/3 held= (15,3187,12.728001) (16,3370,13.588) (17,3586,14.448001)
+  CL now=3757 x=12.846398 t=13.531297 st=3 cl=15 per=400->200/3 held= (15,3187,12.728001) (16,3370,13.588) (17,3586,14.448001)
+  CL now=3811 x=13.0746975 t=13.752001 st=3 cl=16 per=400->200/3 held= (16,3370,13.588) (17,3586,14.448001) (18,3763,15.308001)
+  CL now=3853 x=13.300466 t=13.92 st=3 cl=16 per=400->200/3 held= (16,3370,13.588) (17,3586,14.448001) (18,3763,15.308001)
+  CL now=3902 x=13.506977 t=14.116001 st=3 cl=16 per=400->200/3 held= (16,3370,13.588) (17,3586,14.448001) (18,3763,15.308001)
+  CL now=3960 x=13.709985 t=14.348001 st=3 cl=16 per=400->200/3 held= (16,3370,13.588) (17,3586,14.448001) (18,3763,15.308001)
+  CL now=4011 x=13.922657 t=14.569469 st=3 cl=17 per=400->200/3 held= (17,3586,14.448001) (18,3763,15.308001) (19,4005,16.168001)
+  CL now=4060 x=14.138261 t=14.8075485 st=3 cl=17 per=400->200/3 held= (17,3586,14.448001) (18,3763,15.308001) (19,4005,16.168001)
+  CL now=4103 x=14.361357 t=15.016476 st=3 cl=17 per=400->200/3 held= (17,3586,14.448001) (18,3763,15.308001) (19,4005,16.168001)
+  CL now=4158 x=14.57973 t=15.283707 st=3 cl=17 per=400->200/3 held= (17,3586,14.448001) (18,3763,15.308001) (19,4005,16.168001)
+  CL now=4208 x=14.814389 t=15.468581 st=3 cl=18 per=400->200/3 held= (18,3763,15.308001) (19,4005,16.168001) (20,4194,17.028)
+  CL now=4260 x=15.032454 t=15.654142 st=3 cl=18 per=400->200/3 held= (18,3763,15.308001) (19,4005,16.168001) (20,4194,17.028)
+  CL now=4312 x=15.239683 t=15.839703 st=3 cl=18 per=400->200/3 held= (18,3763,15.308001) (19,4005,16.168001) (20,4194,17.028)
+  CL now=4352 x=15.43969 t=15.982441 st=3 cl=18 per=400->200/3 held= (18,3763,15.308001) (19,4005,16.168001) (20,4194,17.028)
+  CL now=4409 x=15.620606 t=16.186203 st=3 cl=19 per=400->200/3 held= (19,4005,16.168001) (20,4194,17.028) (21,4379,17.888)
+  CL now=4464 x=15.809138 t=16.436466 st=3 cl=19 per=400->200/3 held= (19,4005,16.168001) (20,4194,17.028) (21,4379,17.888)
+  CL now=4510 x=16.018248 t=16.645779 st=3 cl=19 per=400->200/3 held= (19,4005,16.168001) (20,4194,17.028) (21,4379,17.888)
+  CL now=4554 x=16.227425 t=16.84599 st=3 cl=19 per=400->200/3 held= (19,4005,16.168001) (20,4194,17.028) (21,4379,17.888)
+  CL now=4608 x=16.433613 t=17.08876 st=3 cl=20 per=400->200/3 held= (20,4194,17.028) (21,4379,17.888) (22,4556,18.748001)
+  CL now=4651 x=16.651995 t=17.28974 st=3 cl=20 per=400->200/3 held= (20,4194,17.028) (21,4379,17.888) (22,4556,18.748001)
+  CL now=4702 x=16.864576 t=17.532784 st=3 cl=20 per=400->200/3 held= (20,4194,17.028) (21,4379,17.888) (22,4556,18.748001)
+  CL now=4760 x=17.087313 t=17.799196 st=3 cl=20 per=400->200/3 held= (20,4194,17.028) (21,4379,17.888) (22,4556,18.748001)
+  CL now=4806 x=17.324608 t=18.014328 st=3 cl=21 per=400->200/3 held= (21,4379,17.888) (22,4556,18.748001) (23,4749,19.608)
+  CL now=4855 x=17.554514 t=18.257267 st=3 cl=21 per=400->200/3 held= (21,4379,17.888) (22,4556,18.748001) (23,4749,19.608)
+  CL now=4913 x=17.788765 t=18.539074 st=3 cl=21 per=400->200/3 held= (21,4379,17.888) (22,4556,18.748001) (23,4749,19.608)
+  CL now=4953 x=18.038868 t=18.728565 st=3 cl=21 per=400->200/3 held= (21,4379,17.888) (22,4556,18.748001) (23,4749,19.608)
+  CL now=5009 x=18.268766 t=18.980917 st=3 cl=22 per=400->200/3 held= (22,4556,18.748001) (23,4749,19.608) (24,4994,20.468)
+  CL now=5060 x=18.50615 t=19.209354 st=3 cl=22 per=400->200/3 held= (22,4556,18.748001) (23,4749,19.608) (24,4994,20.468)
+  CL now=5103 x=18.740551 t=19.401958 st=3 cl=22 per=400->200/3 held= (22,4556,18.748001) (23,4749,19.608) (24,4994,20.468)
+  CL now=5160 x=18.96102 t=19.643103 st=3 cl=23 per=400->200/3 held= (23,4749,19.608) (24,4994,20.468)
+  CL now=5214 x=19.188381 t=19.836163 st=3 cl=23 per=400->200/3 held= (23,4749,19.608) (24,4994,20.468) (25,5178,21.328001)
+  CL now=5250 x=19.404308 t=19.95902 st=3 cl=23 per=400->200/3 held= (23,4749,19.608) (24,4994,20.468) (25,5178,21.328001)
+  CL now=5305 x=19.589212 t=20.152082 st=3 cl=23 per=400->200/3 held= (23,4749,19.608) (24,4994,20.468) (25,5178,21.328001)
+  CL now=5354 x=19.776836 t=20.324081 st=3 cl=23 per=400->200/3 held= (23,4749,19.608) (24,4994,20.468) (25,5178,21.328001)
+  CL now=5415 x=19.959251 t=20.561989 st=3 cl=24 per=400->200/3 held= (24,4994,20.468) (25,5178,21.328001) (26,5400,22.188)
+  CL now=5456 x=20.160164 t=20.754667 st=3 cl=24 per=400->200/3 held= (24,4994,20.468) (25,5178,21.328001) (26,5400,22.188)
+  CL now=5514 x=20.358332 t=21.027235 st=3 cl=24 per=400->200/3 held= (24,4994,20.468) (25,5178,21.328001) (26,5400,22.188)
+  CL now=5560 x=20.581299 t=21.24341 st=3 cl=24 per=400->200/3 held= (24,4994,20.468) (25,5178,21.328001) (26,5400,22.188)
+  CL now=5613 x=20.802002 t=21.463587 st=3 cl=25 per=400->200/3 held= (25,5178,21.328001) (26,5400,22.188) (27,5607,23.048)
+  CL now=5656 x=21.02253 t=21.62629 st=3 cl=25 per=400->200/3 held= (25,5178,21.328001) (26,5400,22.188) (27,5607,23.048)
+  CL now=5711 x=21.223783 t=21.843225 st=3 cl=25 per=400->200/3 held= (25,5178,21.328001) (26,5400,22.188) (27,5607,23.048)
+  CL now=5762 x=21.430264 t=22.040792 st=3 cl=25 per=400->200/3 held= (25,5178,21.328001) (26,5400,22.188) (27,5607,23.048)
+  CL now=5807 x=21.633774 t=22.213049 st=3 cl=26 per=400->200/3 held= (26,5400,22.188) (27,5607,23.048) (28,5752,23.908)
+  CL now=5863 x=21.826866 t=22.446835 st=3 cl=26 per=400->200/3 held= (26,5400,22.188) (27,5607,23.048) (28,5752,23.908)
+  CL now=5912 x=22.033522 t=22.655573 st=3 cl=26 per=400->200/3 held= (26,5400,22.188) (27,5607,23.048) (28,5752,23.908)
+sample input 30 set 4.0206075..4.450561 c81 4.223043 runclient 4.278574
+sample input 31 set 4.2355714..4.66554 c81 4.426429 runclient 4.4935493
+sample input 32 set 4.450547..4.8805265 c81 4.6279526 runclient 4.708533
+sample input 33 set 4.6655316..5.0955176 c81 4.857979 runclient 4.923522
+sample input 34 set 4.880521..5.3105116 c81 5.088018 runclient 5.1385145
+sample input 35 set 5.095514..5.5255075 c81 5.3454537 runclient 5.3535094
+sample input 36 set 5.310509..5.794254 c81 5.5846357 runclient 5.5685062
+sample input 37 set 5.2746725..6.0629997 c81 5.5961924 runclient 5.594304
+sample input 38 set 5.2507815..5.8608994 c81 5.667618 runclient 5.4911027
+sample input 39 set 5.226891..5.96195 c81 5.799412 runclient 5.3950686
+sample input 40 set 5.2189274..5.7447996 c81 5.8872743 runclient 5.3310456
+sample input 41 set 5.366985..5.9986787 c81 5.9458494 runclient 5.5277305
+sample input 42 set 5.647902..6.1948066 c81 6.0787272 runclient 5.787316
+sample input 43 set 5.9340806..6.3524337 c81 6.2686467 runclient 6.059273
+seen move sent 1410 after input 27 x 6.0629997
+seen move sent 1810 after input 35 x 6.7079997
+seen move sent 2010 after input 39 x 7.568
+seed 3 input 40 client 8 at 5.8015366 ex 0.0557368 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 11 at 5.8990293 ex 0.15322949 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 15 at 5.900347 ex 0.15454747 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 17 at 5.8822403 ex 0.13644053 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 19 at 5.8895097 ex 0.14370991 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 71 at 5.889172 ex 0.14337231 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 75 at 5.8922243 ex 0.14642455 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 78 at 5.8981123 ex 0.15231253 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 81 at 5.8872743 ex 0.1414745 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 95 at 5.8997293 ex 0.15392949 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 96 at 5.8831306 ex 0.13733079 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 100 at 5.8899326 ex 0.14413287 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 124 at 5.797789 ex 0.051989336 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 128 at 5.8917046 ex 0.1459048 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 129 at 5.8751435 ex 0.12934376 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 218 at 5.8872743 ex 0.1414745 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 221 at 5.878999 ex 0.13319947 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 227 at 5.8844633 ex 0.13866355 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 259 at 5.8934627 ex 0.1476629 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 280 at 5.896024 ex 0.15022446 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 302 at 5.883569 ex 0.137769 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 305 at 5.887473 ex 0.14167334 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 314 at 5.88173 ex 0.13593031 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 317 at 5.882125 ex 0.13632514 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 326 at 5.894428 ex 0.14862801 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 353 at 5.882443 ex 0.13664319 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 375 at 5.880693 ex 0.1348932 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 376 at 5.897123 ex 0.1513231 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 390 at 5.888368 ex 0.14256836 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 399 at 5.892182 ex 0.14638211 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 404 at 5.802276 ex 0.056476373 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 405 at 5.79929 ex 0.05349042 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 411 at 5.892432 ex 0.14663245 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 412 at 5.8973346 ex 0.15153481 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 413 at 5.802732 ex 0.05693223 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 414 at 5.808538 ex 0.062738195 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 415 at 5.9076395 ex 0.16183974 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 417 at 5.8920727 ex 0.14627291 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 421 at 5.8102045 ex 0.06440474 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 422 at 5.9002943 ex 0.15449454 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 430 at 5.886722 ex 0.14092232 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 436 at 5.894816 ex 0.14901616 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 438 at 5.8039083 ex 0.058108587 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 439 at 5.905052 ex 0.15925242 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 440 at 5.894718 ex 0.1489184 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 442 at 5.9078712 ex 0.16207148 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 443 at 5.8025026 ex 0.05670287 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 451 at 5.80458 ex 0.05878045 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 453 at 5.885821 ex 0.1400211 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 456 at 5.886561 ex 0.14076115 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 459 at 5.7981944 ex 0.052394647 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 463 at 5.901279 ex 0.15547921 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 465 at 5.8947597 ex 0.14895989 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 468 at 5.821167 ex 0.07536723 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 470 at 5.9024 ex 0.15660025 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 471 at 5.8894672 ex 0.14366747 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 480 at 5.90041 ex 0.15461041 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 484 at 5.8919873 ex 0.14618756 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 494 at 5.8966856 ex 0.15088584 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 504 at 5.8170753 ex 0.07127549 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 505 at 5.8751464 ex 0.12934662 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 507 at 5.874802 ex 0.12900235 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 511 at 5.905519 ex 0.15971924 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 512 at 5.79708 ex 0.05128028 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 514 at 5.9003053 ex 0.1545055 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 516 at 5.903336 ex 0.15753628 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 517 at 5.8999505 ex 0.15415074 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 518 at 5.8911595 ex 0.14535977 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 520 at 5.884569 ex 0.1387694 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 523 at 5.804719 ex 0.05891921 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 525 at 5.804193 ex 0.05839326 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 526 at 5.890916 ex 0.1451161 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 527 at 5.899635 ex 0.15383507 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 528 at 5.8840976 ex 0.13829781 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 530 at 5.8802376 ex 0.13443781 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 531 at 5.888354 ex 0.14255406 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 532 at 5.8104906 ex 0.06469084 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 534 at 5.8972993 ex 0.15149952 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 541 at 5.800327 ex 0.054527063 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 545 at 5.9026446 ex 0.15684487 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 546 at 5.808188 ex 0.0623882 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 547 at 5.8022556 ex 0.05645587 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 552 at 5.7989006 ex 0.053100843 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 553 at 5.90272 ex 0.15692021 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 557 at 5.89568 ex 0.14988019 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 558 at 5.8174844 ex 0.071684614 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 561 at 5.8046775 ex 0.058877725 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 564 at 5.806223 ex 0.060423154 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 571 at 5.801234 ex 0.055434007 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 585 at 5.90017 ex 0.15437008 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 591 at 5.805205 ex 0.059405107 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 593 at 5.806557 ex 0.060757417 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 595 at 5.7958922 ex 0.050092477 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 596 at 5.801307 ex 0.05550744 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 599 at 5.896569 ex 0.15076901 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 600 at 5.808905 ex 0.06310536 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 604 at 5.805139 ex 0.059339304 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 606 at 5.81977 ex 0.073970094 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 608 at 5.8827314 ex 0.13693167 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 609 at 5.899449 ex 0.1536491 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 611 at 5.9096704 ex 0.16387059 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 612 at 5.903235 ex 0.1574352 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 613 at 5.8760576 ex 0.13025786 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 615 at 5.8741803 ex 0.12838055 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 616 at 5.9145713 ex 0.16877152 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 617 at 5.8878627 ex 0.14206292 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 619 at 5.803724 ex 0.05792405 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 621 at 5.891043 ex 0.14524342 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 622 at 5.90751 ex 0.16171004 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 623 at 5.800303 ex 0.05450322 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 634 at 5.882555 ex 0.13675524 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 636 at 5.89109 ex 0.14529015 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 641 at 5.8097577 ex 0.063957945 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 644 at 5.811943 ex 0.06614329 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 645 at 5.8996606 ex 0.15386082 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 648 at 5.894598 ex 0.14879824 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 650 at 5.8105574 ex 0.0647576 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 653 at 5.7960424 ex 0.05024268 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 655 at 5.885463 ex 0.13966347 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 658 at 5.8825088 ex 0.13670899 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 660 at 5.802604 ex 0.056804437 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 668 at 5.8914294 ex 0.14562966 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 669 at 5.914409 ex 0.1686094 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 683 at 5.9026155 ex 0.15681578 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 684 at 5.808678 ex 0.062878385 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 692 at 5.891319 ex 0.14551903 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 694 at 5.884271 ex 0.13847138 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 695 at 5.889495 ex 0.14369513 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 699 at 5.901015 ex 0.15521504 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 704 at 5.805297 ex 0.059497137 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 706 at 5.8036857 ex 0.057885904 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 713 at 5.886089 ex 0.14028908 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 714 at 5.8059187 ex 0.060118932 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 719 at 5.800865 ex 0.055065412 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 724 at 5.8922563 ex 0.1464565 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 726 at 5.877581 ex 0.13178135 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 727 at 5.802963 ex 0.05716302 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 728 at 5.8860097 ex 0.14020993 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 732 at 5.801637 ex 0.05583741 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 741 at 5.80568 ex 0.059880037 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 742 at 5.893634 ex 0.14783408 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 743 at 5.8175435 ex 0.07174374 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 744 at 5.79649 ex 0.05069043 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 746 at 5.894723 ex 0.14892317 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 747 at 5.811761 ex 0.06596114 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 748 at 5.8774896 ex 0.1316898 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 751 at 5.893527 ex 0.14772727 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 754 at 5.8917084 ex 0.14590861 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 758 at 5.803019 ex 0.057219286 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 759 at 5.9003873 ex 0.15458752 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 761 at 5.8943095 ex 0.14850976 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 774 at 5.8101897 ex 0.06438996 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 776 at 5.798192 ex 0.052392263 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 777 at 5.80368 ex 0.05788018 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 782 at 5.8053427 ex 0.059542913 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 786 at 5.892247 ex 0.14644744 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 788 at 5.878906 ex 0.13310601 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 802 at 5.8965793 ex 0.1507795 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+seed 3 input 40 client 803 at 5.8098373 ex 0.06403758 set 5.2189274..5.7447996 newest 7.568 runclient 5.3310456
+stroll 200 250 70.0: 1344 of 190548 client places outside the set
+stroll 200 450 64.0: 0 of 190548 client places outside the set
+stroll 200 450 70.0: 862 of 190548 client places outside the set
+stroll 200 900 64.0: 0 of 190548 client places outside the set
+stroll 200 900 70.0: 499 of 190548 client places outside the set
+burst 50 x2: 7076 of 190548 client places outside the set
+burst 50 x3: 1041 of 190548 client places outside the set
+burst 50 x4: 2154 of 190548 client places outside the set
+burst 100 x2: 6396 of 190548 client places outside the set
+burst 100 x3: 15739 of 190548 client places outside the set
+burst 100 x4: 11827 of 190548 client places outside the set
+burst 50 x4 70: 0 of 190548 client places outside the set
+burst 100 x3 70: 0 of 190548 client places outside the set
+burst 100 x4 70: 0 of 190548 client places outside the set
+PASS theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients 3885 ms
+0 failed

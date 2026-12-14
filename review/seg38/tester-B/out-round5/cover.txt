@@ -1,0 +1,1 @@
+cover sets=4000 points=8760838 vertexChecks=760838 outside=0 worstOutside=0.00 coverVolume/ownBox mean=2.089 max=120.799 coverNs=2291

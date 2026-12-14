@@ -1,0 +1,30 @@
+steady P50 walk g        rtt100 outside 0.000  | reaches back past the furthest-back client by 0.168
+steady P50 walk g        j60    outside 0.000  | reaches back past the furthest-back client by 0.269
+steady P50 walk air      rtt100 outside 0.000  | reaches back past the furthest-back client by 0.112
+steady P50 walk air      j60    outside 0.029 (113, 'rand', 22.592, 22.62, 23.045) | reaches back past the furthest-back client by 0.151
+steady P100 walk g       rtt100 outside 0.000  | reaches back past the furthest-back client by 0.245
+steady P100 walk g       j60    outside 0.000  | reaches back past the furthest-back client by 0.232
+steady P200 walk g       rtt100 outside 0.000  | reaches back past the furthest-back client by 0.355
+steady P200 walk g       j60    outside 0.000  | reaches back past the furthest-back client by 0.307
+steady P200 walk air     rtt100 outside 0.000  | reaches back past the furthest-back client by 0.112
+steady P200 walk air     j60    outside 0.000  | reaches back past the furthest-back client by 0.127
+steady P400 sprint g     rtt100 outside 0.003  | reaches back past the furthest-back client by 0.776
+steady P400 sprint g     j60    outside 0.000  | reaches back past the furthest-back client by 0.747
+steady P400 sprint air   rtt100 outside 0.000  | reaches back past the furthest-back client by 0.146
+steady P400 sprint air   j60    outside 0.000  | reaches back past the furthest-back client by 0.164
+stroll P100 G450 g       rtt100 outside 0.239 (45, 'late', 6.928, 6.259, 6.689) | reaches back past the furthest-back client by 0.573
+stroll P100 G450 g       j60    outside 0.239 (46, 'late', 6.928, 6.259, 6.689) | reaches back past the furthest-back client by 0.573
+stroll P200 G450 air     rtt100 outside 0.079 (44, 'rand', 5.991, 5.291, 5.913) | reaches back past the furthest-back client by 0.666
+stroll P200 G450 air     j60    outside 0.079 (45, 'rand', 5.991, 5.291, 5.913) | reaches back past the furthest-back client by 0.659
+stroll P50 G1300 air     rtt100 outside 0.000  | reaches back past the furthest-back client by 0.217
+stroll P50 G1300 air     j60    outside 0.000  | reaches back past the furthest-back client by 0.277
+hops P100                rtt100 outside 0.000  | reaches back past the furthest-back client by 0.307
+hops P100                j60    outside 0.000  | reaches back past the furthest-back client by 0.306
+burst P50 x2 g           rtt100 outside 0.072 (49, 'rand', 9.302, 9.374, 9.675) | reaches back past the furthest-back client by 0.000
+burst P50 x2 g           j60    outside 0.000  | reaches back past the furthest-back client by 0.403
+burst P100 x2 g          rtt100 outside 0.000  | reaches back past the furthest-back client by 0.752
+burst P100 x2 g          j60    outside 0.000  | reaches back past the furthest-back client by 2.162
+burst P100 x3 air        rtt100 outside 0.133 (42, 'rand', 8.6, 7.412, 8.467) | reaches back past the furthest-back client by 0.859
+burst P100 x3 air        j60    outside 0.133 (55, 'rand', 11.18, 9.995, 11.047) | reaches back past the furthest-back client by 0.863
+burst P100 x4 g          rtt100 outside 0.233 (46, 'rand', 9.89, 8.644, 9.656) | reaches back past the furthest-back client by 0.773
+burst P100 x4 g          j60    outside 0.643 (40, 'late', 7.527, 8.17, 8.17) | reaches back past the furthest-back client by 1.135

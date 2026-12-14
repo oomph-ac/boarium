@@ -1,0 +1,45 @@
+tip38r7 exit=1 secs=1772
+TEST-ac.oomph.boarium.session.Seg30OffTest.xml ('16', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg30OnTest.xml ('16', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg30RetryTest.xml ('16', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg31ImmobileTest.xml ('29', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg31StopTest.xml ('25', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg32FreezeOffTest.xml ('44', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg32FreezeTest.xml ('44', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg32HighTest.xml ('69', '0', '1', '0')
+  FAIL dimension() org.opentest4j.AssertionFailedError: not within 10 seconds ==&gt; expected: &lt;true&gt; but was: &lt;false&gt;
+TEST-ac.oomph.boarium.session.Seg32RideOffTest.xml ('25', '1', '0', '0')
+TEST-ac.oomph.boarium.session.Seg32RideRetryTest.xml ('25', '1', '0', '0')
+TEST-ac.oomph.boarium.session.Seg32RideTest.xml ('25', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg33InsideTest.xml ('44', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg33PlaceOffTest.xml ('23', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg33PlaceTest.xml ('23', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34ContentTest.xml ('23', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev1001Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev2168Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev2169Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev2193Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev2225Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34Rev924Test.xml ('9', '0', '8', '0')
+  FAIL r3_transferHashed() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r3_transferSorted() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r5_componentsHashed() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r2_joinLeave100() java.lang.NullPointerException: Cannot read field &quot;gameContent&quot; because &quot;p&quot; is null
+  FAIL r1_twoPlayers() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r5_components() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r4_dimension() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r6_items() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+TEST-ac.oomph.boarium.session.Seg34Rev944Test.xml ('9', '0', '8', '0')
+  FAIL r3_transferHashed() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r3_transferSorted() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r5_componentsHashed() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r2_joinLeave100() java.lang.NullPointerException: Cannot read field &quot;gameContent&quot; because &quot;p&quot; is null
+  FAIL r1_twoPlayers() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r5_components() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r4_dimension() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+  FAIL r6_items() org.opentest4j.AssertionFailedError: no NetworkStackLatency after SetPlayerGameTypePacket within 10 seconds ==&gt; expected: not &lt;null&gt;
+TEST-ac.oomph.boarium.session.Seg34Rev975Test.xml ('9', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg34TableDumpTest.xml ('1', '0', '0', '0')
+TEST-ac.oomph.boarium.session.Seg35ContentTest.xml ('33', '0', '0', '0')
+541
+ALLDONE

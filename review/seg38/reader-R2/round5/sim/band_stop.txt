@@ -1,0 +1,6 @@
+stop P50 ground=True               ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 0/11520 (0.00%) max 0.000  keeps 0 no-keeper 0 (back 0.000)
+stop P50 ground=False              ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 0/11520 (0.00%) max 0.000  keeps 0 no-keeper 0 (back 0.000)
+stop P200 ground=True              ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 0/11520 (0.00%) max 0.000  keeps 0 no-keeper 0 (back 0.000)
+stop P200 ground=False             ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 0/11520 (0.00%) max 0.000  keeps 0 no-keeper 0 (back 0.000)
+stop P400 ground=True              ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 14/11520 (0.12%) max 0.104  keeps 0 no-keeper 0 (back 0.000)
+stop P400 ground=False             ticks  180  beyond band +0.000 ()  ahead of newest +0.000  outside 10/11520 (0.09%) max 0.027  keeps 0 no-keeper 0 (back 0.000)

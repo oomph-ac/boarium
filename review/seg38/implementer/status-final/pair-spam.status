@@ -1,0 +1,4 @@
+== r15-spam: Boar e8089ce2 + boarium aea779c exit=1
+TEST-ac.oomph.boarium.session.BoarRemoteActorReachTest.xml ('2', '0', '2', '0')
+  FAIL reportsHitsWithNoLookOnACow8BlocksAwayAfter4Attacks() org.opentest4j.AssertionFailedError: expected: &lt;false&gt; but was: &lt;true&gt;
+  FAIL reportsHitsWithNoLookOnACow8BlocksAwayAfter4AttacksWithMitigationsOff() org.opentest4j.AssertionFailedError: expected: &lt;false&gt; but was: &lt;true&gt;

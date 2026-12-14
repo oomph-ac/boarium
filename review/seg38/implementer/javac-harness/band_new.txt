@@ -1,0 +1,29 @@
+stroll 50 250 64.0: 0 of 190548 client places outside the set
+stroll 50 250 70.0: 0 of 190548 client places outside the set
+stroll 50 450 64.0: 0 of 190548 client places outside the set
+stroll 50 450 70.0: 19 of 190548 client places outside the set
+stroll 50 900 64.0: 0 of 190548 client places outside the set
+stroll 50 900 70.0: 0 of 190548 client places outside the set
+stroll 100 250 64.0: 7691 of 190548 client places outside the set
+stroll 100 250 70.0: 45 of 190548 client places outside the set
+stroll 100 450 64.0: 411 of 190548 client places outside the set
+stroll 100 450 70.0: 137 of 190548 client places outside the set
+stroll 100 900 64.0: 0 of 190548 client places outside the set
+stroll 100 900 70.0: 103 of 190548 client places outside the set
+stroll 200 250 64.0: 17137 of 190548 client places outside the set
+stroll 200 250 70.0: 2867 of 190548 client places outside the set
+stroll 200 450 64.0: 0 of 190548 client places outside the set
+stroll 200 450 70.0: 862 of 190548 client places outside the set
+stroll 200 900 64.0: 0 of 190548 client places outside the set
+stroll 200 900 70.0: 499 of 190548 client places outside the set
+burst 50 x2: 7076 of 190548 client places outside the set
+burst 50 x3: 6913 of 190548 client places outside the set
+burst 50 x4: 3028 of 190548 client places outside the set
+burst 100 x2: 6396 of 190548 client places outside the set
+burst 100 x3: 15739 of 190548 client places outside the set
+burst 100 x4: 12655 of 190548 client places outside the set
+burst 50 x4 70: 81 of 190548 client places outside the set
+burst 100 x3 70: 38 of 190548 client places outside the set
+burst 100 x4 70: 514 of 190548 client places outside the set
+PASS theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients 4366 ms
+0 failed

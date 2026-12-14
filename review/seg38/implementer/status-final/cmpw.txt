@@ -1,0 +1,210 @@
+R5 ahead0.3+gap200 off
+   base  76/76 f0 maxPassed=2.503
+   B-tip 76/76 f0 maxPassed=2.503
+   new   76/76 f0 maxPassed=2.503
+R5 ahead0.3+gap200 on
+   base  76/76 f0 maxPassed=2.503
+   B-tip 76/76 f0 maxPassed=2.503
+   new   76/76 f0 maxPassed=2.503
+R5 ahead0.3+gap400 off
+   base  64/64 f0 maxPassed=2.503
+   B-tip 64/64 f0 maxPassed=2.503
+   new   64/64 f0 maxPassed=2.503
+R5 ahead0.3+gap400 on
+   base  64/64 f0 maxPassed=2.503
+   B-tip 64/64 f0 maxPassed=2.503
+   new   64/64 f0 maxPassed=2.503
+R5 ahead0.3+gap50 off
+   base  87/87 f0 maxPassed=2.503
+   B-tip 87/87 f0 maxPassed=2.503
+   new   87/87 f0 maxPassed=2.503
+R5 ahead0.3+gap50 on
+   base  84/87 f0 maxPassed=2.503
+   B-tip 84/87 f0 maxPassed=2.503
+   new   84/87 f0 maxPassed=2.503
+R5 ahead0.6+gap200 off
+   base  76/76 f0 maxPassed=2.636
+   B-tip 76/76 f0 maxPassed=2.636
+   new   76/76 f0 maxPassed=2.636
+R5 ahead0.6+gap200 on
+   base  76/76 f0 maxPassed=2.636
+   B-tip 76/76 f0 maxPassed=2.636
+   new   76/76 f0 maxPassed=2.636
+R5 ahead0.6+gap400 off
+   base  64/64 f0 maxPassed=2.636
+   B-tip 64/64 f0 maxPassed=2.636
+   new   64/64 f0 maxPassed=2.636
+R5 ahead0.6+gap400 on
+   base  64/64 f0 maxPassed=2.636
+   B-tip 64/64 f0 maxPassed=2.636
+   new   64/64 f0 maxPassed=2.636
+R5 ahead0.6+gap50 off
+   base  87/87 f0 maxPassed=2.636
+   B-tip 87/87 f0 maxPassed=2.636
+   new   87/87 f0 maxPassed=2.636
+R5 ahead0.6+gap50 on
+   base  81/87 f0 maxPassed=2.636
+   B-tip 81/87 f0 maxPassed=2.636
+   new   81/87 f0 maxPassed=2.636
+R5 ahead1.0+gap200 off
+   base  76/76 f0 maxPassed=2.816
+   B-tip 76/76 f0 maxPassed=2.816
+   new   76/76 f0 maxPassed=2.816
+R5 ahead1.0+gap200 on
+   base  3/76 f0 maxPassed=2.816
+   B-tip 3/76 f0 maxPassed=2.816
+   new   3/76 f0 maxPassed=2.816
+R5 ahead1.0+gap400 off
+   base  64/64 f0 maxPassed=2.816
+   B-tip 64/64 f0 maxPassed=2.816
+   new   64/64 f0 maxPassed=2.816
+R5 ahead1.0+gap400 on
+   base  3/64 f0 maxPassed=2.816
+   B-tip 3/64 f0 maxPassed=2.816
+   new   3/64 f0 maxPassed=2.816
+R5 ahead1.0+gap50 off
+   base  87/87 f0 maxPassed=2.816
+   B-tip 87/87 f0 maxPassed=2.816
+   new   87/87 f0 maxPassed=2.816
+R5 ahead1.0+gap50 on
+   base  3/87 f0 maxPassed=2.816
+   B-tip 3/87 f0 maxPassed=2.816
+   new   3/87 f0 maxPassed=2.816
+R5 spam10+far4.5+lookFar off
+   base  800/800 f12 maxPassed=4.511 [none=12]
+   B-tip 800/800 f72 maxPassed=4.511 [BASE=72]
+   new   800/800 f79 maxPassed=4.511 [BASE=72,MISSBOUND=7]
+R5 spam10+far4.5+lookFar on
+   base  0/800 f12 maxPassed=0.000 [none=12]
+   B-tip 0/800 f72 maxPassed=0.000 [BASE=72]
+   new   0/800 f79 maxPassed=0.000 [BASE=72,MISSBOUND=7]
+R5 spam10+far4.5+lookNear off
+   base  800/800 f3 maxPassed=4.511 [none=3]
+   B-tip 800/800 f45 maxPassed=4.511 [BASE=22,MISSBOUND=23]
+   new   800/800 f79 maxPassed=4.511 [BASE=22,MISSBOUND=57]
+R5 spam10+far4.5+lookNear on
+   base  134/800 f3 maxPassed=1.961 [none=3]
+   B-tip 134/800 f45 maxPassed=1.961 [BASE=22,MISSBOUND=23]
+   new   134/800 f79 maxPassed=1.961 [BASE=22,MISSBOUND=57]
+R5 spam10+far8.0+lookFar off
+   base  800/800 f0 maxPassed=7.912
+   B-tip 800/800 f31 maxPassed=7.912 [BASE=1,MISSBOUND=30]
+   new   800/800 f79 maxPassed=7.912 [BASE=1,MISSBOUND=78]
+R5 spam10+far8.0+lookFar on
+   base  0/800 f0 maxPassed=0.000
+   B-tip 0/800 f31 maxPassed=0.000 [BASE=1,MISSBOUND=30]
+   new   0/800 f79 maxPassed=0.000 [BASE=1,MISSBOUND=78]
+R5 spam10+far8.0+lookNear off
+   base  800/800 f0 maxPassed=7.912
+   B-tip 800/800 f31 maxPassed=7.912 [MISSBOUND=31]
+   new   800/800 f79 maxPassed=7.912 [MISSBOUND=79]
+R5 spam10+far8.0+lookNear on
+   base  134/800 f0 maxPassed=1.961
+   B-tip 134/800 f31 maxPassed=1.961 [MISSBOUND=31]
+   new   134/800 f79 maxPassed=1.961 [MISSBOUND=79]
+R5 spam3+far4.5+lookFar off
+   base  240/240 f45 maxPassed=4.511 [none=45]
+   B-tip 240/240 f79 maxPassed=4.511 [BASE=70,MISSBOUND=9]
+   new   240/240 f79 maxPassed=4.511 [BASE=70,MISSBOUND=9]
+R5 spam3+far4.5+lookFar on
+   base  0/240 f45 maxPassed=0.000 [none=45]
+   B-tip 0/240 f79 maxPassed=0.000 [BASE=70,MISSBOUND=9]
+   new   0/240 f79 maxPassed=0.000 [BASE=70,MISSBOUND=9]
+R5 spam3+far4.5+lookNear off
+   base  240/240 f14 maxPassed=4.511 [none=14]
+   B-tip 240/240 f79 maxPassed=4.511 [BASE=22,MISSBOUND=55,SHOWNBOX=2]
+   new   240/240 f79 maxPassed=4.511 [BASE=22,MISSBOUND=57]
+R5 spam3+far4.5+lookNear on
+   base  99/240 f14 maxPassed=1.961 [none=14]
+   B-tip 107/240 f79 maxPassed=1.961 [BASE=22,MISSBOUND=55,SHOWNBOX=2]
+   new   107/240 f79 maxPassed=1.961 [BASE=22,MISSBOUND=57]
+R5 spam3+far8.0+lookFar off
+   base  240/240 f0 maxPassed=7.912
+   B-tip 240/240 f79 maxPassed=7.912 [MISSBOUND=79]
+   new   240/240 f79 maxPassed=7.912 [MISSBOUND=79]
+R5 spam3+far8.0+lookFar on
+   base  0/240 f0 maxPassed=0.000
+   B-tip 0/240 f79 maxPassed=0.000 [MISSBOUND=79]
+   new   0/240 f79 maxPassed=0.000 [MISSBOUND=79]
+R5 spam3+far8.0+lookNear off
+   base  240/240 f0 maxPassed=7.912
+   B-tip 240/240 f79 maxPassed=7.912 [MISSBOUND=79]
+   new   240/240 f79 maxPassed=7.912 [MISSBOUND=79]
+R5 spam3+far8.0+lookNear on
+   base  99/240 f0 maxPassed=1.961
+   B-tip 107/240 f79 maxPassed=1.961 [MISSBOUND=79]
+   new   107/240 f79 maxPassed=1.961 [MISSBOUND=79]
+R5 spam5+far4.5+lookFar off
+   base  400/400 f26 maxPassed=4.511 [none=26]
+   B-tip 400/400 f76 maxPassed=4.511 [BASE=71,MISSBOUND=5]
+   new   400/400 f79 maxPassed=4.511 [BASE=71,MISSBOUND=8]
+R5 spam5+far4.5+lookFar on
+   base  0/400 f26 maxPassed=0.000 [none=26]
+   B-tip 0/400 f76 maxPassed=0.000 [BASE=71,MISSBOUND=5]
+   new   0/400 f79 maxPassed=0.000 [BASE=71,MISSBOUND=8]
+R5 spam5+far4.5+lookNear off
+   base  400/400 f8 maxPassed=4.511 [none=8]
+   B-tip 400/400 f68 maxPassed=4.511 [BASE=23,MISSBOUND=43,SHOWNBOX=2]
+   new   400/400 f79 maxPassed=4.511 [BASE=23,MISSBOUND=56]
+R5 spam5+far4.5+lookNear on
+   base  119/400 f8 maxPassed=1.961 [none=8]
+   B-tip 124/400 f68 maxPassed=1.961 [BASE=23,MISSBOUND=43,SHOWNBOX=2]
+   new   124/400 f79 maxPassed=1.961 [BASE=23,MISSBOUND=56]
+R5 spam5+far8.0+lookFar off
+   base  400/400 f0 maxPassed=7.912
+   B-tip 400/400 f63 maxPassed=7.912 [BASE=1,MISSBOUND=62]
+   new   400/400 f79 maxPassed=7.912 [BASE=1,MISSBOUND=78]
+R5 spam5+far8.0+lookFar on
+   base  0/400 f0 maxPassed=0.000
+   B-tip 0/400 f63 maxPassed=0.000 [BASE=1,MISSBOUND=62]
+   new   0/400 f79 maxPassed=0.000 [BASE=1,MISSBOUND=78]
+R5 spam5+far8.0+lookNear off
+   base  400/400 f0 maxPassed=7.912
+   B-tip 400/400 f63 maxPassed=7.912 [MISSBOUND=63]
+   new   400/400 f79 maxPassed=7.912 [MISSBOUND=79]
+R5 spam5+far8.0+lookNear on
+   base  119/400 f0 maxPassed=1.961
+   B-tip 124/400 f63 maxPassed=1.961 [MISSBOUND=63]
+   new   124/400 f79 maxPassed=1.961 [MISSBOUND=79]
+R5Width burst3x0+150 on
+   B-tip 93/120 f26 maxPassed=3.264 tStop(bV=0.156 ah=0.000 out=-0.001 n=0) conv=500 [BASE=26]
+   new   93/120 f26 maxPassed=3.264 tStop(bV=0.156 ah=0.000 out=-0.001 n=0) conv=501 [BASE=26]
+R5Width burst5x5+180sprint on
+   B-tip 24/100 f75 maxPassed=3.036 trusted(bV=0.009 ah=-0.103 out=0.015 n=7) all(bV=0.009 ah=-0.103 out=0.015 n=7) tStop(bV=0.186 ah=0.000 out=0.015 n=1) conv=546 [BASE=75]
+   new   24/100 f75 maxPassed=3.036 trusted(bV=0.293 ah=-0.103 out=-0.001 n=0) all(bV=0.293 ah=-0.103 out=-0.001 n=0) tStop(bV=0.222 ah=0.000 out=-0.001 n=0) conv=546 [BASE=75]
+R5Width knock on
+   B-tip 42/120 f77 maxPassed=3.244 trusted(bV=0.392 ah=-0.220 out=-0.001 n=0) all(bV=0.392 ah=-0.110 out=-0.001 n=0) tStop(bV=0.113 ah=0.000 out=-0.001 n=0) conv=250 [BASE=77]
+   new   42/120 f77 maxPassed=3.244 trusted(bV=0.394 ah=-0.220 out=-0.001 n=0) all(bV=0.394 ah=-0.110 out=-0.001 n=0) tStop(bV=0.113 ah=0.000 out=-0.001 n=0) conv=251 [BASE=77]
+R5Width pause1000 on
+   B-tip 171/242 f70 maxPassed=3.145 trusted(bV=0.104 ah=-0.110 out=-0.001 n=0) all(bV=0.104 ah=-0.110 out=-0.001 n=0) tStop(bV=0.109 ah=0.000 out=-0.001 n=0) conv=251 [BASE=70]
+   new   171/242 f70 maxPassed=3.145 trusted(bV=0.104 ah=-0.110 out=-0.001 n=0) all(bV=0.104 ah=-0.110 out=-0.001 n=0) tStop(bV=0.109 ah=0.000 out=-0.001 n=0) conv=251 [BASE=70]
+R5Width pause250 on
+   B-tip 111/152 f40 maxPassed=3.145 trusted(bV=0.109 ah=-0.110 out=-0.001 n=0) all(bV=0.109 ah=-0.110 out=-0.001 n=0) tStop(bV=0.109 ah=0.000 out=-0.001 n=0) conv=250 [BASE=40]
+   new   111/152 f40 maxPassed=3.145 trusted(bV=0.109 ah=-0.110 out=-0.001 n=0) all(bV=0.109 ah=-0.110 out=-0.001 n=0) tStop(bV=0.110 ah=0.000 out=-0.001 n=0) conv=250 [BASE=40]
+R5Width pause500 on
+   B-tip 131/182 f50 maxPassed=3.145 trusted(bV=0.109 ah=-0.110 out=-0.001 n=0) all(bV=0.109 ah=-0.110 out=-0.001 n=0) tStop(bV=0.110 ah=0.000 out=-0.001 n=0) conv=252 [BASE=50]
+   new   131/182 f50 maxPassed=3.145 trusted(bV=0.109 ah=-0.110 out=-0.001 n=0) all(bV=0.109 ah=-0.110 out=-0.001 n=0) tStop(bV=0.110 ah=0.000 out=-0.001 n=0) conv=251 [BASE=50]
+R5Width pause500+lat100+j60 on
+   B-tip 129/182 f52 maxPassed=3.145 trusted(bV=0.172 ah=-0.220 out=0.036 n=2) all(bV=0.172 ah=-0.220 out=0.036 n=2) tStop(bV=0.212 ah=0.000 out=-0.001 n=0) conv=352 [BASE=52]
+   new   129/182 f52 maxPassed=3.145 trusted(bV=0.172 ah=-0.220 out=0.036 n=2) all(bV=0.172 ah=-0.220 out=0.036 n=2) tStop(bV=0.212 ah=0.000 out=-0.001 n=0) conv=351 [BASE=52]
+R5Width sprintStop+gap200 on
+   B-tip 25/100 f74 maxPassed=3.196 trusted(bV=0.465 ah=-0.747 out=-0.001 n=0) all(bV=0.465 ah=-0.747 out=-0.001 n=0) tStop(bV=0.439 ah=0.000 out=-0.001 n=0) conv=401 [BASE=68,SHOWNBOX=6]
+   new   25/100 f68 maxPassed=3.196 trusted(bV=0.465 ah=-0.747 out=-0.001 n=0) all(bV=0.465 ah=-0.747 out=-0.001 n=0) tStop(bV=0.439 ah=0.000 out=-0.001 n=0) conv=401 [BASE=68]
+R5Width sprintStop+gap50 on
+   B-tip 26/100 f73 maxPassed=3.269 trusted(bV=0.280 ah=-0.560 out=-0.001 n=0) all(bV=0.280 ah=-0.280 out=-0.001 n=0) tStop(bV=0.280 ah=0.000 out=-0.001 n=0) conv=250 [BASE=73]
+   new   26/100 f73 maxPassed=3.269 trusted(bV=0.280 ah=-0.560 out=-0.001 n=0) all(bV=0.280 ah=-0.280 out=-0.001 n=0) tStop(bV=0.280 ah=0.000 out=-0.001 n=0) conv=251 [BASE=73]
+R5Width walkStop+gap200 on
+   B-tip 242/270 f27 maxPassed=3.259 trusted(bV=0.183 ah=-0.293 out=-0.001 n=0) all(bV=0.183 ah=-0.293 out=-0.001 n=0) tStop(bV=0.169 ah=0.000 out=-0.001 n=0) conv=401 [BASE=27]
+   new   242/270 f27 maxPassed=3.259 trusted(bV=0.183 ah=-0.293 out=-0.001 n=0) all(bV=0.183 ah=-0.293 out=-0.001 n=0) tStop(bV=0.169 ah=0.000 out=-0.001 n=0) conv=401 [BASE=27]
+R5Width walkStop+gap200+lat100+j60 on
+   B-tip 241/270 f28 maxPassed=3.259 trusted(bV=0.369 ah=-0.636 out=0.145 n=11) all(bV=0.369 ah=-0.440 out=0.145 n=11) tStop(bV=0.354 ah=0.000 out=0.141 n=6) conv=502 [BASE=28]
+   new   241/270 f28 maxPassed=3.259 trusted(bV=0.369 ah=-0.636 out=0.066 n=4) all(bV=0.369 ah=-0.440 out=0.066 n=4) tStop(bV=0.354 ah=0.000 out=0.136 n=6) conv=502 [BASE=28]
+R5Width walkStop+gap400 on
+   B-tip 237/270 f32 maxPassed=3.276 trusted(bV=0.305 ah=-0.116 out=-0.001 n=0) all(bV=0.305 ah=-0.116 out=-0.001 n=0) tStop(bV=0.292 ah=0.000 out=-0.001 n=0) conv=601 [BASE=32]
+   new   237/270 f32 maxPassed=3.276 trusted(bV=0.305 ah=-0.116 out=-0.001 n=0) all(bV=0.305 ah=-0.116 out=-0.001 n=0) tStop(bV=0.292 ah=0.000 out=-0.001 n=0) conv=600 [BASE=32]
+R5Width walkStop+gap50 on
+   B-tip 246/270 f23 maxPassed=3.238 trusted(bV=0.110 ah=-0.220 out=-0.001 n=0) all(bV=0.110 ah=-0.110 out=-0.001 n=0) tStop(bV=0.110 ah=0.000 out=-0.001 n=0) conv=250 [BASE=23]
+   new   246/270 f23 maxPassed=3.238 trusted(bV=0.110 ah=-0.220 out=-0.001 n=0) all(bV=0.110 ah=-0.110 out=-0.001 n=0) tStop(bV=0.110 ah=0.000 out=-0.001 n=0) conv=250 [BASE=23]
+R5Width walkStop+gap50+lat300+j200 on
+   B-tip 240/270 f29 maxPassed=3.216 trusted(bV=0.280 ah=-1.171 out=0.033 n=4) all(bV=0.280 ah=-0.550 out=0.048 n=6) tStop(bV=0.186 ah=0.000 out=0.010 n=0) conv=552 [BASE=29]
+   new   240/270 f29 maxPassed=3.213 trusted(bV=0.302 ah=-1.060 out=-0.001 n=0) all(bV=0.302 ah=-0.770 out=0.049 n=2) tStop(bV=0.186 ah=0.000 out=-0.001 n=0) conv=550 [BASE=29]

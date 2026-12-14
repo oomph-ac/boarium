@@ -1,0 +1,3 @@
+== r15-band: Boar e8089ce2 + boarium aea779c exit=1
+TEST-ac.oomph.boarium.boar.PredictedMovementTest.xml ('1', '0', '1', '0')
+  FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients() org.opentest4j.AssertionFailedError: stroll 100 250 64.0: 0.0403625333249365 of the clients outside the set ==&gt; expected: &lt;true&gt; but was: &lt;false&gt;

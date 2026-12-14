@@ -1,0 +1,3 @@
+proxy exit=1 secs=71
+TEST-ac.oomph.boarium.BoariumConfigTest.xml ('20', '0', '1', '0')
+  FAIL readsTheNetherNetHttpsFilesRelativeToTheConfigFolder(Path) org.opentest4j.AssertionFailedError: expected: &lt;NetherNetHttps[certificate=C:\Users\benji\AppData\Local\Temp\junit-11227818864174458058\tls\chain.pem, privateKey=\etc\boarium\key.pem, password=***]&gt; but was: &lt;NetherNetHttps[certificate=C:\Users\benji\AppData\Local\Temp\junit-112278188641744

@@ -1,0 +1,4 @@
+== r15-shown-old: Boar 8f279ab0 + boarium aea779c exit=1
+TEST-ac.oomph.boarium.session.BoarRemoteActorReachTest.xml ('2', '0', '2', '0')
+  FAIL flagsNoHitWhoseLookPassesOnToTheShownSetPastReachWithMitigationsOff() org.opentest4j.AssertionFailedError: [Reach distance=3.178448, Reach distance=3.543608, Reach distance=3.7870476, Reach distance=3.9493332, Reach distance=4.057516, Reach distance=3.3021524, Reach distance=3.6260781, Reach distance=3.8420203, Reach distance=3.985972, Reach distance=3.326081, Reach d
+  FAIL flagsNoHitWhoseLookPassesOnToTheShownSetPastReach() org.opentest4j.AssertionFailedError: [Reach distance=3.178551, Reach distance=3.5436773, Reach distance=3.7870948, Reach distance=3.9493647, Reach distance=4.057534, Reach distance=3.3021524, Reach distance=3.6260781, Reach distance=3.8420203, Reach distance=3.985972, Reach distance=3.326081, Reach 

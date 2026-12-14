@@ -1,0 +1,1 @@
+nowalk noahead nobehind noside nodrop noadv

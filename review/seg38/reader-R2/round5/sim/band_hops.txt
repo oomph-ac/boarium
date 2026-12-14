@@ -1,0 +1,3 @@
+hops P50                           ticks  240  beyond band +0.000 ()  ahead of newest -0.840  outside 2/15360 (0.01%) max 0.017  keeps 0 no-keeper 0 (back 0.000)
+hops P100                          ticks  240  beyond band +0.000 ()  ahead of newest -1.008  outside 13/15360 (0.08%) max 0.027  keeps 0 no-keeper 0 (back 0.000)
+hops P200                          ticks  240  beyond band +0.000 ()  ahead of newest -1.396  outside 33/15360 (0.21%) max 0.026  keeps 0 no-keeper 0 (back 0.000)

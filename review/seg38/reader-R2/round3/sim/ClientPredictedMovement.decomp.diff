@@ -1,0 +1,18 @@
+77c77,78
+<         if (lower == null && this.cachedLower == null && this.entries.size() == 2) {
+---
+>         // With no lower entry, and the last one not before the lookup, two entries are picked as a pair even when both are after the lookup.
+>         if (lower == null && (this.cachedLower == null || this.cachedLower.stamp >= lookup) && this.entries.size() == 2) {
+93c94
+<         // A lookup past the newest entry lerps to it once, then picks nothing until a new entry comes.
+---
+>         // No entry after the lower one: the client picks the first two entries it holds, or nothing (tickNextPosition 1048000c8, 1048007a8).
+95c96
+<             if (lower == this.cachedLower) {
+---
+>             if (this.entries.size() < 2) {
+98c99,100
+<             upper = lower;
+---
+>             lower = this.entries.getFirst();
+>             upper = this.entries.get(1);

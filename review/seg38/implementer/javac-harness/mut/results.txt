@@ -1,0 +1,25 @@
+== nowalk
+FAIL holdsTheClientAsItWalksThroughBurstsOf4: org.opentest4j.AssertionFailedError: the client is 1.0137533 blocks outside the set ==> expected: <true> but was: <false>
+1 failed
+FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients: org.opentest4j.AssertionFailedError: stroll 200 450 70.0: 0.06340659571341604 of the clients outside the set ==> expected: <true> but was: <false>
+1 failed
+== noahead
+0 failed
+FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients: org.opentest4j.AssertionFailedError: stroll 100 450 64.0: 0.04350085017948233 of the clients outside the set ==> expected: <true> but was: <false>
+1 failed
+== nobehind
+0 failed
+0 failed
+== noside
+0 failed
+FAIL canLoseTheClientWithDownlinkJitter: org.opentest4j.AssertionFailedError: walk 0.12599649 ==> expected: <true> but was: <false>
+FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients: org.opentest4j.AssertionFailedError: burst 50 x3: 0.03627957260112937 of the clients outside the set ==> expected: <true> but was: <false>
+2 failed
+== nodrop
+0 failed
+FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients: org.opentest4j.AssertionFailedError: stroll 200 250 70.0: 0.012075697462056804 of the clients outside the set ==> expected: <true> but was: <false>
+1 failed
+== noadv
+0 failed
+FAIL theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients: org.opentest4j.AssertionFailedError: stroll 200 250 70.0: 0.007053340890484288 of the clients outside the set ==> expected: <true> but was: <false>
+1 failed

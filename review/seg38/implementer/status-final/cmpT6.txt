@@ -1,0 +1,597 @@
+Cheat answerEvery10+back500 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat answerEvery10+back500 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat answerEvery10+back500 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat answerEvery10+back500 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat answerEvery10+sprint+back700 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat answerEvery10+sprint+back700 2225 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat answerEvery10+sprint+back700 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat answerEvery10+sprint+back700 975 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat back1000 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat back1000 2225 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat back1000 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat back1000 975 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+CHG Cheat back1000+shownOver3.4 2225 off | base f28/29 | B-tip f28/29 [BASE=28] | new f29/30 [BASE=29]
+Cheat back1000+shownOver3.4 2225 on | base 0/29 f28 | B-tip 0/29 f28 [BASE=28] | new 0/29 f28 [BASE=28]
+Cheat back1000+shownOver3.4 975 off | base f30/31 | B-tip f28/29 [BASE=28] | new f28/29 [BASE=28]
+CHG Cheat back1000+shownOver3.4 975 on | base 0/29 f28 | B-tip 0/29 f28 [BASE=28] | new 0/28 f27 [BASE=27]
+Cheat back1500 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat back1500 2225 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat back1500 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat back1500 975 on | base 1/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat back1500+shownOver3.4 2225 off | base f46/47 | B-tip f46/47 [BASE=46] | new f46/47 [BASE=46]
+CHG Cheat back1500+shownOver3.4 2225 on | base 0/46 f45 | B-tip 0/46 f45 [BASE=45] | new 0/47 f46 [BASE=46]
+CHG Cheat back1500+shownOver3.4 975 off | base f45/46 | B-tip f46/47 [BASE=46] | new f47/48 [BASE=47]
+Cheat back1500+shownOver3.4 975 on | base 0/47 f46 | B-tip 0/47 f46 [BASE=46] | new 0/47 f46 [BASE=46]
+CHG Cheat back1500radial 2225 off | base f31/37 | B-tip f27/32 [BASE=27] | new f27/35 [BASE=27]
+CHG Cheat back1500radial 2225 on | base 5/36 f30 | B-tip 6/34 f27 [BASE=27] | new 6/35 f28 [BASE=28]
+CHG Cheat back1500radial 975 off | base f31/36 | B-tip f28/35 [BASE=28] | new f28/34 [BASE=28]
+CHG Cheat back1500radial 975 on | base 2/33 f30 | B-tip 7/36 f28 [BASE=28] | new 5/33 f27 [BASE=27]
+Cheat back200 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat back200 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat back200 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat back200 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat back500 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat back500 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat back500 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat back500 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+CHG Cheat burst950+hold900+back1300 2225 off | base f13/120 | B-tip f12/120 [BASE=7,SHOWNBOX=5] | new f15/120 [BASE=15]
+CHG Cheat burst950+hold900+back1300 2225 on | base 43/120 f13 | B-tip 53/120 f12 [BASE=7,SHOWNBOX=5] | new 46/120 f13 [BASE=13]
+CHG Cheat burst950+hold900+back1300 975 off | base f17/120 | B-tip f10/120 [BASE=3,SHOWNBOX=7] | new f11/120 [BASE=11]
+CHG Cheat burst950+hold900+back1300 975 on | base 43/120 f12 | B-tip 55/120 f14 [BASE=7,SHOWNBOX=7] | new 49/120 f12 [BASE=12]
+CHG Cheat far+0.2 2225 off | base f40/100 | B-tip f17/100 [BASE=16,SHOWNBOX=1] | new f16/100 [BASE=16]
+CHG Cheat far+0.2 2225 on | base 58/100 f40 | B-tip 82/100 f17 [BASE=16,SHOWNBOX=1] | new 82/100 f16 [BASE=16]
+CHG Cheat far+0.2 975 off | base f40/100 | B-tip f17/100 [BASE=16,SHOWNBOX=1] | new f16/100 [BASE=16]
+CHG Cheat far+0.2 975 on | base 58/100 f40 | B-tip 82/100 f17 [BASE=16,SHOWNBOX=1] | new 82/100 f16 [BASE=16]
+CHG Cheat far+0.5 2225 off | base f98/100 | B-tip f99/100 [BASE=98,SHOWNBOX=1] | new f98/100 [BASE=98]
+CHG Cheat far+0.5 2225 on | base 0/100 f98 | B-tip 0/100 f99 [BASE=98,SHOWNBOX=1] | new 0/100 f98 [BASE=98]
+CHG Cheat far+0.5 975 off | base f98/100 | B-tip f99/100 [BASE=98,SHOWNBOX=1] | new f98/100 [BASE=98]
+CHG Cheat far+0.5 975 on | base 0/100 f98 | B-tip 0/100 f99 [BASE=98,SHOWNBOX=1] | new 0/100 f98 [BASE=98]
+Cheat far+1.0 2225 off | base f98/100 | B-tip f99/100 [BASE=98,SHOWNBOX=1] | new f99/100 [BASE=98,MISSBOUND=1]
+Cheat far+1.0 2225 on | base 0/100 f98 | B-tip 0/100 f99 [BASE=98,SHOWNBOX=1] | new 0/100 f99 [BASE=98,MISSBOUND=1]
+Cheat far+1.0 975 off | base f98/100 | B-tip f99/100 [BASE=98,SHOWNBOX=1] | new f99/100 [BASE=98,MISSBOUND=1]
+Cheat far+1.0 975 on | base 0/100 f98 | B-tip 0/100 f99 [BASE=98,SHOWNBOX=1] | new 0/100 f99 [BASE=98,MISSBOUND=1]
+CHG Cheat gap200+sprint+back700 2225 off | base f0/100 | B-tip f4/100 [SHOWNBOX=4] | new f0/100
+CHG Cheat gap200+sprint+back700 2225 on | base 1/100 f0 | B-tip 13/100 f5 [SHOWNBOX=5] | new 13/100 f0
+CHG Cheat gap200+sprint+back700 975 off | base f0/100 | B-tip f4/100 [SHOWNBOX=4] | new f0/100
+CHG Cheat gap200+sprint+back700 975 on | base 1/100 f0 | B-tip 16/100 f6 [SHOWNBOX=6] | new 18/100 f0
+Cheat gap200+sprint+back900 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat gap200+sprint+back900 2225 on | base 0/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat gap200+sprint+back900 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat gap200+sprint+back900 975 on | base 0/100 f0 | B-tip 1/100 f0 | new 1/100 f0
+Cheat glide0.7 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide0.7 2225 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+Cheat glide0.7 975 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide0.7 975 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+Cheat glide1.0 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide1.0 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat glide1.0 975 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide1.0 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat glide1.5 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide1.5 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat glide1.5 975 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide1.5 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat glide2.5 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide2.5 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat glide2.5 975 off | base f0/124 | B-tip f0/124 | new f0/124
+Cheat glide2.5 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+Cheat heldInputs+back500 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat heldInputs+back500 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat heldInputs+back500 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat heldInputs+back500 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat hold100+back250 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat hold100+back250 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat hold100+back250 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat hold100+back250 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat hold1500+back1650 2225 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold1500+back1650 2225 on | base 120/120 f0 | B-tip 120/120 f0 | new 120/120 f0
+Cheat hold1500+back1650 975 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold1500+back1650 975 on | base 120/120 f0 | B-tip 120/120 f0 | new 120/120 f0
+Cheat hold1500+back2300 2225 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold1500+back2300 2225 on | base 1/120 f0 | B-tip 1/120 f0 | new 1/120 f0
+Cheat hold1500+back2300 975 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold1500+back2300 975 on | base 1/120 f0 | B-tip 1/120 f0 | new 1/120 f0
+CHG Cheat hold15000+back15150 2225 off | base f0/160 | B-tip f0/160 | new f0/148
+Cheat hold15000+back15150 2225 on | base 160/160 f0 | B-tip 160/160 f0 | new 160/160 f0
+Cheat hold15000+back15150 975 off | base f0/149 | B-tip f0/160 | new f0/160
+CHG Cheat hold15000+back15150 975 on | base 160/160 f0 | B-tip 0/149 f0 | new 0/150 f0
+CHG Cheat hold500+back1100 2225 off | base f5/100 | B-tip f24/100 [BASE=1,SHOWNBOX=23] | new f0/100
+CHG Cheat hold500+back1100 2225 on | base 21/100 f8 | B-tip 37/100 f26 [BASE=1,SHOWNBOX=25] | new 37/100 f1 [BASE=1]
+CHG Cheat hold500+back1100 975 off | base f7/100 | B-tip f28/100 [BASE=1,SHOWNBOX=27] | new f0/100
+CHG Cheat hold500+back1100 975 on | base 23/100 f4 | B-tip 38/100 f23 [BASE=1,SHOWNBOX=22] | new 38/100 f1 [BASE=1]
+CHG Cheat hold500+back1100radial 2225 off | base f14/36 | B-tip f9/37 [BASE=9] | new f8/37 [BASE=8]
+CHG Cheat hold500+back1100radial 2225 on | base 21/37 f15 | B-tip 27/36 f8 [BASE=8] | new 28/36 f7 [BASE=7]
+CHG Cheat hold500+back1100radial 975 off | base f14/37 | B-tip f7/34 [BASE=7] | new f7/35 [BASE=7]
+Cheat hold500+back1100radial 975 on | base 21/36 f14 | B-tip 27/37 f9 [BASE=9] | new 27/37 f9 [BASE=9]
+Cheat hold500+back650 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat hold500+back650 2225 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Cheat hold500+back650 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat hold500+back650 975 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Cheat hold5000+back5150 2225 off | base f0/160 | B-tip f0/160 | new f0/160
+Cheat hold5000+back5150 2225 on | base 160/160 f0 | B-tip 160/160 f0 | new 160/160 f0
+Cheat hold5000+back5150 975 off | base f0/160 | B-tip f0/160 | new f0/160
+Cheat hold5000+back5150 975 on | base 160/160 f0 | B-tip 160/160 f0 | new 160/160 f0
+Cheat hold950+back1100 2225 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold950+back1100 2225 on | base 120/120 f0 | B-tip 120/120 f0 | new 120/120 f0
+Cheat hold950+back1100 975 off | base f0/120 | B-tip f0/120 | new f0/120
+Cheat hold950+back1100 975 on | base 120/120 f0 | B-tip 120/120 f0 | new 120/120 f0
+CHG Cheat hold950+back1300 2225 off | base f31/120 | B-tip f6/120 [BASE=6] | new f0/120
+CHG Cheat hold950+back1300 2225 on | base 65/120 f32 | B-tip 117/120 f2 [SHOWNBOX=2] | new 117/120 f0
+Cheat hold950+back1300 975 off | base f33/120 | B-tip f0/120 | new f0/120
+Cheat hold950+back1300 975 on | base 64/120 f34 | B-tip 119/120 f0 | new 119/120 f0
+CHG Cheat hold950+back1600 2225 off | base f0/120 | B-tip f31/120 [SHOWNBOX=31] | new f0/120
+CHG Cheat hold950+back1600 2225 on | base 13/120 f0 | B-tip 33/120 f32 [SHOWNBOX=32] | new 32/120 f0
+CHG Cheat hold950+back1600 975 off | base f0/120 | B-tip f30/120 [SHOWNBOX=30] | new f0/120
+CHG Cheat hold950+back1600 975 on | base 9/120 f0 | B-tip 30/120 f33 [SHOWNBOX=33] | new 29/120 f0
+CHG Cheat hold950+sprint+back1300 2225 off | base f3/120 | B-tip f8/120 [SHOWNBOX=8] | new f0/120
+CHG Cheat hold950+sprint+back1300 2225 on | base 20/120 f6 | B-tip 109/120 f7 [SHOWNBOX=7] | new 103/120 f0
+CHG Cheat hold950+sprint+back1300 975 off | base f8/120 | B-tip f7/120 [SHOWNBOX=7] | new f0/120
+CHG Cheat hold950+sprint+back1300 975 on | base 25/120 f9 | B-tip 101/120 f11 [SHOWNBOX=11] | new 106/120 f0
+Cheat inputEvery10+back1500 2225 off | base f0/12 | B-tip f0/12 | new f0/12
+Cheat inputEvery10+back1500 2225 on | base 11/12 f0 | B-tip 11/12 f0 | new 11/12 f0
+Cheat inputEvery10+back1500 975 off | base f0/12 | B-tip f0/12 | new f0/12
+Cheat inputEvery10+back1500 975 on | base 11/12 f0 | B-tip 11/12 f0 | new 11/12 f0
+Cheat inputEvery10+sprint+back1000 2225 off | base f0/12 | B-tip f0/12 | new f0/12
+Cheat inputEvery10+sprint+back1000 2225 on | base 10/12 f0 | B-tip 10/12 f0 | new 10/12 f0
+Cheat inputEvery10+sprint+back1000 975 off | base f0/12 | B-tip f0/12 | new f0/12
+Cheat inputEvery10+sprint+back1000 975 on | base 10/12 f0 | B-tip 10/12 f0 | new 10/12 f0
+CHG Cheat inputEvery2+sprint+back400 2225 off | base f2/19 | B-tip f0/16 | new f1/20 [BASE=1]
+CHG Cheat inputEvery2+sprint+back400 2225 on | base 12/18 f0 | B-tip 10/15 f1 [BASE=1] | new 15/25 f2 [BASE=2]
+CHG Cheat inputEvery2+sprint+back400 975 off | base f0/19 | B-tip f0/20 | new f0/23
+CHG Cheat inputEvery2+sprint+back400 975 on | base 20/26 f0 | B-tip 11/23 f1 [BASE=1] | new 16/24 f0
+Cheat inputEvery4+sprint+back600 2225 off | base f0/25 | B-tip f0/25 | new f0/25
+Cheat inputEvery4+sprint+back600 2225 on | base 25/25 f0 | B-tip 23/25 f0 | new 23/25 f0
+Cheat inputEvery4+sprint+back600 975 off | base f0/25 | B-tip f0/25 | new f0/25
+CHG Cheat inputEvery4+sprint+back600 975 on | base 23/25 f0 | B-tip 23/25 f0 | new 24/25 f0
+Cheat justSpawned+far+0.5 2225 off | base f38/39 | B-tip f38/39 [BASE=38] | new f38/39 [BASE=38]
+Cheat justSpawned+far+0.5 2225 on | base 0/39 f38 | B-tip 0/39 f38 [BASE=38] | new 0/39 f38 [BASE=38]
+Cheat justSpawned+far+0.5 975 off | base f38/39 | B-tip f38/39 [BASE=38] | new f38/39 [BASE=38]
+Cheat justSpawned+far+0.5 975 on | base 0/39 f38 | B-tip 0/39 f38 [BASE=38] | new 0/39 f38 [BASE=38]
+Cheat noAnswers+back1500 2225 off | base f0/160 | B-tip f0/160 | new f0/160
+Cheat noAnswers+back1500 2225 on | base 160/160 f0 | B-tip 160/160 f0 | new 160/160 f0
+Cheat noAnswers+back1500 975 off | base f0/160 | B-tip f0/160 | new f0/160
+Cheat noAnswers+back1500 975 on | base 160/160 f0 | B-tip 160/160 f0 | new 160/160 f0
+Cheat riding+far+1.0 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat riding+far+1.0 2225 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Cheat riding+far+1.0 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Cheat riding+far+1.0 975 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Cheat spam3+back1500 2225 off | base f0/300 | B-tip f0/300 | new f0/300
+Cheat spam3+back1500 2225 on | base 2/300 f0 | B-tip 2/300 f0 | new 2/300 f0
+Cheat spam3+back1500 975 off | base f0/300 | B-tip f0/300 | new f0/300
+Cheat spam3+back1500 975 on | base 2/300 f0 | B-tip 2/300 f0 | new 2/300 f0
+Cheat spam3+far+1.0 2225 off | base f197/300 | B-tip f299/300 [BASE=291,SHOWNBOX=8] | new f299/300 [BASE=291,MISSBOUND=8]
+Cheat spam3+far+1.0 2225 on | base 0/300 f197 | B-tip 0/300 f299 [BASE=291,SHOWNBOX=8] | new 0/300 f299 [BASE=291,MISSBOUND=8]
+Cheat spam3+far+1.0 975 off | base f197/300 | B-tip f299/300 [BASE=291,SHOWNBOX=8] | new f299/300 [BASE=291,MISSBOUND=8]
+Cheat spam3+far+1.0 975 on | base 0/300 f197 | B-tip 0/300 f299 [BASE=291,SHOWNBOX=8] | new 0/300 f299 [BASE=291,MISSBOUND=8]
+Cheat sprint+back250 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat sprint+back250 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat sprint+back250 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat sprint+back250 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat sprint+back300 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat sprint+back300 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat sprint+back300 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat sprint+back300 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+CHG Cheat sprint+back400 2225 off | base f0/31 | B-tip f10/47 [SHOWNBOX=10] | new f0/41
+CHG Cheat sprint+back400 2225 on | base 1/49 f0 | B-tip 25/48 f9 [SHOWNBOX=9] | new 16/45 f0
+CHG Cheat sprint+back400 975 off | base f0/47 | B-tip f7/45 [SHOWNBOX=7] | new f0/45
+CHG Cheat sprint+back400 975 on | base 1/54 f0 | B-tip 28/49 f7 [SHOWNBOX=7] | new 27/53 f0
+CHG Cheat sprint+back500 2225 off | base f0/100 | B-tip f9/100 [SHOWNBOX=9] | new f0/100
+CHG Cheat sprint+back500 2225 on | base 1/100 f0 | B-tip 22/100 f9 [SHOWNBOX=9] | new 15/100 f0
+CHG Cheat sprint+back500 975 off | base f0/100 | B-tip f6/100 [SHOWNBOX=6] | new f0/100
+CHG Cheat sprint+back500 975 on | base 1/100 f0 | B-tip 18/100 f4 [SHOWNBOX=4] | new 28/100 f0
+CHG Cheat swapAnswers+sprint+back400 2225 off | base f0/44 | B-tip f9/44 [SHOWNBOX=9] | new f0/42
+CHG Cheat swapAnswers+sprint+back400 2225 on | base 1/57 f0 | B-tip 20/40 f5 [SHOWNBOX=5] | new 27/52 f0
+CHG Cheat swapAnswers+sprint+back400 975 off | base f0/44 | B-tip f7/51 [SHOWNBOX=7] | new f0/45
+CHG Cheat swapAnswers+sprint+back400 975 on | base 1/46 f0 | B-tip 27/50 f7 [SHOWNBOX=7] | new 23/46 f0
+CHG Cheat teleporting+back700 2225 off | base f0/120 | B-tip f2/120 [SHOWNBOX=2] | new f0/120
+CHG Cheat teleporting+back700 2225 on | base 4/120 f0 | B-tip 12/120 f3 [SHOWNBOX=3] | new 12/120 f0
+CHG Cheat teleporting+back700 975 off | base f0/120 | B-tip f4/120 [SHOWNBOX=4] | new f0/120
+CHG Cheat teleporting+back700 975 on | base 4/120 f0 | B-tip 12/120 f2 [SHOWNBOX=2] | new 12/120 f0
+CHG Cheat timerBurst+sprint+back400 2225 off | base f0/45 | B-tip f7/48 [SHOWNBOX=7] | new f0/47
+CHG Cheat timerBurst+sprint+back400 2225 on | base 1/44 f0 | B-tip 7/44 f6 [SHOWNBOX=6] | new 9/43 f0
+CHG Cheat timerBurst+sprint+back400 975 off | base f0/42 | B-tip f8/47 [SHOWNBOX=8] | new f0/43
+CHG Cheat timerBurst+sprint+back400 975 on | base 1/44 f0 | B-tip 10/49 f10 [SHOWNBOX=10] | new 9/54 f0
+Cheat unevenInputs+back500 2225 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat unevenInputs+back500 2225 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Cheat unevenInputs+back500 975 off | base f0/0 | B-tip f0/0 | new f0/0
+Cheat unevenInputs+back500 975 on | base 0/0 f0 | B-tip 0/0 f0 | new 0/0 f0
+Honest burst3x0+150 2225 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest burst3x0+150 2225 on | base 73/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest burst3x0+150 975 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest burst3x0+150 975 on | base 73/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+CHG Honest burst5x5+180 2225 off | base f22/100 | B-tip f5/100 [BASE=5] | new f1/100 [BASE=1]
+Honest burst5x5+180 2225 on | base 38/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+Honest burst5x5+180 975 off | base f22/100 | B-tip f0/100 | new f0/100
+Honest burst5x5+180 975 on | base 38/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+Honest deltaMoves 2225 off | base f19/100 | B-tip f0/100 | new f0/100
+Honest deltaMoves 2225 on | base 70/100 f19 | B-tip 100/100 f0 | new 100/100 f0
+Honest deltaMoves 975 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest deltaMoves 975 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap10 2225 off | base f23/100 | B-tip f0/100 | new f0/100
+Honest gap10 2225 on | base 64/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap10 975 off | base f22/100 | B-tip f0/100 | new f0/100
+Honest gap10 975 on | base 64/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap100 2225 off | base f24/100 | B-tip f0/100 | new f0/100
+Honest gap100 2225 on | base 54/100 f24 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap100 975 off | base f24/100 | B-tip f0/100 | new f0/100
+Honest gap100 975 on | base 54/100 f24 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap1000 2225 off | base f7/140 | B-tip f7/140 [BASE=7] | new f7/140 [BASE=7]
+Honest gap1000 2225 on | base 115/140 f7 | B-tip 115/140 f7 [BASE=7] | new 115/140 f7 [BASE=7]
+Honest gap1000 975 off | base f7/140 | B-tip f7/140 [BASE=7] | new f7/140 [BASE=7]
+Honest gap1000 975 on | base 115/140 f7 | B-tip 115/140 f7 [BASE=7] | new 115/140 f7 [BASE=7]
+Honest gap20 2225 off | base f22/100 | B-tip f0/100 | new f0/100
+Honest gap20 2225 on | base 67/100 f20 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap20 975 off | base f20/100 | B-tip f0/100 | new f0/100
+Honest gap20 975 on | base 68/100 f20 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap200 2225 off | base f24/100 | B-tip f0/100 | new f0/100
+Honest gap200 2225 on | base 33/100 f24 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap200 975 off | base f24/100 | B-tip f0/100 | new f0/100
+Honest gap200 975 on | base 33/100 f24 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap40 2225 off | base f16/100 | B-tip f0/100 | new f0/100
+Honest gap40 2225 on | base 75/100 f15 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap40 975 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest gap40 975 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+CHG Honest gap500 2225 off | base f13/100 | B-tip f2/100 [BASE=2] | new f0/100
+Honest gap500 2225 on | base 21/100 f13 | B-tip 100/100 f0 | new 100/100 f0
+Honest gap500 975 off | base f13/100 | B-tip f0/100 | new f0/100
+Honest gap500 975 on | base 21/100 f13 | B-tip 100/100 f0 | new 100/100 f0
+Honest jumping 2225 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest jumping 2225 on | base 71/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest jumping 975 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest jumping 975 on | base 71/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest justSpawned 2225 off | base f7/59 | B-tip f0/59 | new f0/59
+Honest justSpawned 2225 on | base 44/59 f7 | B-tip 59/59 f0 | new 59/59 f0
+Honest justSpawned 975 off | base f7/59 | B-tip f0/59 | new f0/59
+Honest justSpawned 975 on | base 44/59 f7 | B-tip 59/59 f0 | new 59/59 f0
+Honest knocked 2225 off | base f0/60 | B-tip f0/60 | new f0/60
+Honest knocked 2225 on | base 50/60 f0 | B-tip 60/60 f0 | new 60/60 f0
+Honest knocked 975 off | base f0/60 | B-tip f0/60 | new f0/60
+Honest knocked 975 on | base 50/60 f0 | B-tip 60/60 f0 | new 60/60 f0
+CHG Honest lat0+j100 2225 off | base f4/51 | B-tip f0/52 | new f0/51
+Honest lat0+j100 2225 on | base 47/52 f4 | B-tip 51/51 f0 | new 51/51 f0
+Honest lat0+j100 975 off | base f4/51 | B-tip f0/51 | new f0/51
+Honest lat0+j100 975 on | base 47/52 f4 | B-tip 52/52 f0 | new 52/52 f0
+CHG Honest lat0+j200 2225 off | base f25/100 | B-tip f6/100 [BASE=6] | new f0/100
+CHG Honest lat0+j200 2225 on | base 67/100 f25 | B-tip 90/100 f7 [BASE=7] | new 94/100 f5 [BASE=5]
+CHG Honest lat0+j200 975 off | base f25/100 | B-tip f6/100 [BASE=6] | new f5/100 [BASE=5]
+CHG Honest lat0+j200 975 on | base 67/100 f25 | B-tip 94/100 f5 [BASE=5] | new 100/100 f0
+CHG Honest lat0+j60sprintCircle 2225 off | base f19/100 | B-tip f2/100 [BASE=2] | new f0/100
+Honest lat0+j60sprintCircle 2225 on | base 49/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat0+j60sprintCircle 975 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest lat0+j60sprintCircle 975 on | base 49/100 f20 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat100 2225 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest lat100 2225 on | base 73/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat100 975 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest lat100 975 on | base 73/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat100+j200 2225 off | base f20/100 | B-tip f0/100 | new f0/100
+CHG Honest lat100+j200 2225 on | base 70/100 f23 | B-tip 100/100 f0 | new 97/100 f2 [BASE=2]
+Honest lat100+j200 975 off | base f24/100 | B-tip f0/100 | new f0/100
+Honest lat100+j200 975 on | base 70/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat100+j60sprintRadial 2225 off | base f5/53 | B-tip f0/51 | new f0/51
+Honest lat100+j60sprintRadial 2225 on | base 47/51 f3 | B-tip 51/51 f0 | new 51/51 f0
+CHG Honest lat100+j60sprintRadial 975 off | base f3/51 | B-tip f0/51 | new f0/53
+Honest lat100+j60sprintRadial 975 on | base 47/51 f3 | B-tip 51/51 f0 | new 51/51 f0
+Honest lat300 2225 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest lat300 2225 on | base 73/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat300 975 off | base f18/100 | B-tip f0/100 | new f0/100
+Honest lat300 975 on | base 73/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+CHG Honest lat300+j200 2225 off | base f13/100 | B-tip f1/100 [BASE=1] | new f6/100 [BASE=6]
+Honest lat300+j200 2225 on | base 72/100 f12 | B-tip 88/100 f7 [BASE=7] | new 88/100 f7 [BASE=7]
+CHG Honest lat300+j200 975 off | base f13/100 | B-tip f6/100 [BASE=6] | new f0/100
+Honest lat300+j200 975 on | base 72/100 f12 | B-tip 100/100 f0 | new 100/100 f0
+Honest lat300+j200sprintRadial 2225 off | base f5/55 | B-tip f2/54 [BASE=2] | new f2/54 [BASE=2]
+CHG Honest lat300+j200sprintRadial 2225 on | base 46/54 f7 | B-tip 53/54 f0 | new 52/55 f2 [BASE=2]
+CHG Honest lat300+j200sprintRadial 975 off | base f7/54 | B-tip f2/54 [BASE=2] | new f0/55
+CHG Honest lat300+j200sprintRadial 975 on | base 46/54 f7 | B-tip 50/52 f1 [BASE=1] | new 54/55 f0
+Honest notOnGround 2225 off | base f19/100 | B-tip f0/100 | new f0/100
+Honest notOnGround 2225 on | base 70/100 f19 | B-tip 100/100 f0 | new 100/100 f0
+Honest notOnGround 975 off | base f19/100 | B-tip f0/100 | new f0/100
+Honest notOnGround 975 on | base 70/100 f19 | B-tip 100/100 f0 | new 100/100 f0
+Honest otherPlayer 2225 off | base f0/43 | B-tip f0/43 | new f0/43
+Honest otherPlayer 2225 on | base 43/43 f0 | B-tip 43/43 f0 | new 43/43 f0
+Honest otherPlayer 975 off | base f0/43 | B-tip f0/43 | new f0/43
+Honest otherPlayer 975 on | base 43/43 f0 | B-tip 43/43 f0 | new 43/43 f0
+Honest pickFirstCircle 2225 off | base f3/100 | B-tip f0/100 | new f0/100
+Honest pickFirstCircle 2225 on | base 96/100 f3 | B-tip 100/100 f0 | new 100/100 f0
+Honest pickFirstCircle 975 off | base f3/100 | B-tip f0/100 | new f0/100
+Honest pickFirstCircle 975 on | base 96/100 f3 | B-tip 100/100 f0 | new 100/100 f0
+Honest pickFirstSprintRadial 2225 off | base f1/52 | B-tip f0/52 | new f0/52
+Honest pickFirstSprintRadial 2225 on | base 50/52 f1 | B-tip 52/52 f0 | new 52/52 f0
+Honest pickFirstSprintRadial 975 off | base f1/52 | B-tip f0/52 | new f0/52
+Honest pickFirstSprintRadial 975 on | base 50/52 f1 | B-tip 52/52 f0 | new 52/52 f0
+CHG Honest quarterTeleporting 2225 off | base f22/160 | B-tip f2/161 [BASE=2] | new f2/160 [BASE=2]
+Honest quarterTeleporting 2225 on | base 103/160 f22 | B-tip 135/160 f2 [BASE=2] | new 135/160 f2 [BASE=2]
+Honest quarterTeleporting 975 off | base f22/160 | B-tip f2/160 [BASE=2] | new f2/160 [BASE=2]
+Honest quarterTeleporting 975 on | base 101/160 f24 | B-tip 135/160 f2 [BASE=2] | new 135/160 f2 [BASE=2]
+Honest quarterTeleportingSprint 2225 off | base f24/160 | B-tip f1/160 [BASE=1] | new f1/160 [BASE=1]
+Honest quarterTeleportingSprint 2225 on | base 75/160 f24 | B-tip 127/160 f1 [BASE=1] | new 127/160 f1 [BASE=1]
+Honest quarterTeleportingSprint 975 off | base f24/160 | B-tip f1/160 [BASE=1] | new f1/160 [BASE=1]
+Honest quarterTeleportingSprint 975 on | base 75/160 f24 | B-tip 127/160 f1 [BASE=1] | new 127/160 f1 [BASE=1]
+Honest renderCircle 2225 off | base f8/100 | B-tip f0/100 | new f0/100
+Honest renderCircle 2225 on | base 85/100 f8 | B-tip 100/100 f0 | new 100/100 f0
+Honest renderCircle 975 off | base f9/100 | B-tip f0/100 | new f0/100
+Honest renderCircle 975 on | base 84/100 f11 | B-tip 100/100 f0 | new 100/100 f0
+Honest renderSprintRadial 2225 off | base f2/51 | B-tip f0/51 | new f0/51
+CHG Honest renderSprintRadial 2225 on | base 48/51 f2 | B-tip 50/50 f0 | new 51/51 f0
+Honest renderSprintRadial 975 off | base f2/50 | B-tip f0/51 | new f0/51
+CHG Honest renderSprintRadial 975 on | base 48/51 f2 | B-tip 51/51 f0 | new 50/50 f0
+Honest riddenPig 2225 off | base f24/81 | B-tip f0/81 | new f0/81
+Honest riddenPig 2225 on | base 51/81 f24 | B-tip 81/81 f0 | new 81/81 f0
+Honest riddenPig 975 off | base f24/81 | B-tip f0/81 | new f0/81
+Honest riddenPig 975 on | base 51/81 f24 | B-tip 81/81 f0 | new 81/81 f0
+Honest ridingPig 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+Honest ridingPig 2225 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Honest ridingPig 975 off | base f0/100 | B-tip f0/100 | new f0/100
+Honest ridingPig 975 on | base 100/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+Honest shownAfterTickCircle 2225 off | base f3/100 | B-tip f0/100 | new f0/100
+Honest shownAfterTickCircle 2225 on | base 96/100 f3 | B-tip 100/100 f0 | new 100/100 f0
+Honest shownAfterTickCircle 975 off | base f3/100 | B-tip f0/100 | new f0/100
+Honest shownAfterTickCircle 975 on | base 96/100 f3 | B-tip 100/100 f0 | new 100/100 f0
+Honest shownAfterTickSprintCircle 2225 off | base f15/100 | B-tip f0/100 | new f0/100
+Honest shownAfterTickSprintCircle 2225 on | base 74/100 f15 | B-tip 100/100 f0 | new 100/100 f0
+Honest shownAfterTickSprintCircle 975 off | base f15/100 | B-tip f0/100 | new f0/100
+Honest shownAfterTickSprintCircle 975 on | base 74/100 f15 | B-tip 100/100 f0 | new 100/100 f0
+CHG Honest shownAfterTickSprintRadial 2225 off | base f1/52 | B-tip f2/53 [BASE=2] | new f0/52
+Honest shownAfterTickSprintRadial 2225 on | base 50/52 f1 | B-tip 52/52 f0 | new 52/52 f0
+Honest shownAfterTickSprintRadial 975 off | base f1/52 | B-tip f0/52 | new f0/52
+Honest shownAfterTickSprintRadial 975 on | base 50/52 f1 | B-tip 52/52 f0 | new 52/52 f0
+CHG Honest sprintCircle 2225 off | base f19/100 | B-tip f3/100 [BASE=3] | new f0/100
+Honest sprintCircle 2225 on | base 50/100 f19 | B-tip 100/100 f0 | new 100/100 f0
+Honest sprintCircle 975 off | base f19/100 | B-tip f0/100 | new f0/100
+CHG Honest sprintCircle 975 on | base 50/100 f19 | B-tip 99/100 f0 | new 100/100 f0
+Honest sprintCircle+gap100+lat300+j200 2225 off | base f16/100 | B-tip f0/100 | new f0/100
+Honest sprintCircle+gap100+lat300+j200 2225 on | base 42/100 f16 | B-tip 97/100 f0 | new 97/100 f0
+CHG Honest sprintCircle+gap100+lat300+j200 975 off | base f16/100 | B-tip f0/100 | new f2/100 [BASE=2]
+CHG Honest sprintCircle+gap100+lat300+j200 975 on | base 42/100 f16 | B-tip 88/100 f2 [BASE=2] | new 97/100 f0
+CHG Honest sprintRadial 2225 off | base f5/52 | B-tip f0/51 | new f0/52
+Honest sprintRadial 2225 on | base 46/52 f5 | B-tip 52/52 f0 | new 52/52 f0
+Honest sprintRadial 975 off | base f5/52 | B-tip f0/52 | new f0/52
+Honest sprintRadial 975 on | base 46/52 f5 | B-tip 52/52 f0 | new 52/52 f0
+CHG Honest teleporting 2225 off | base f17/120 | B-tip f7/120 [BASE=7] | new f0/120
+Honest teleporting 2225 on | base 82/120 f17 | B-tip 104/120 f0 | new 104/120 f0
+Honest teleporting 975 off | base f17/120 | B-tip f0/120 | new f0/120
+Honest teleporting 975 on | base 82/120 f17 | B-tip 104/120 f0 | new 104/120 f0
+Honest unloadedChunk 2225 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest unloadedChunk 2225 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest unloadedChunk 975 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest unloadedChunk 975 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest walkCircle 2225 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest walkCircle 2225 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest walkCircle 975 off | base f17/100 | B-tip f0/100 | new f0/100
+Honest walkCircle 975 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+Honest walkRadial 2225 off | base f1/42 | B-tip f0/42 | new f0/42
+Honest walkRadial 2225 on | base 40/42 f1 | B-tip 42/42 f0 | new 42/42 f0
+Honest walkRadial 975 off | base f1/42 | B-tip f0/42 | new f0/42
+Honest walkRadial 975 on | base 40/42 f1 | B-tip 42/42 f0 | new 42/42 f0
+CHG R3 back1000+shownOver3.4 2225 off | base f29/30 | B-tip f28/29 [BASE=28] | new f30/31 [BASE=30]
+R3 back1000+shownOver3.4 2225 on | base 0/29 f28 | B-tip 0/29 f28 [BASE=28] | new 0/29 f28 [BASE=28]
+CHG R3 back1000+shownOver3.4 975 off | base f28/29 | B-tip f30/31 [BASE=30] | new f29/30 [BASE=29]
+R3 back1000+shownOver3.4 975 on | base 0/30 f29 | B-tip 0/30 f29 [BASE=29] | new 0/30 f29 [BASE=29]
+CHG R3 back1500+ender6 2225 off | base f0/10 | B-tip f0/9 | new f0/10
+CHG R3 back1500+ender6 2225 on | base 0/10 f0 | B-tip 0/9 f0 | new 0/11 f0
+R3 back1500+ender6 975 off | base f0/10 | B-tip f0/11 | new f0/11
+R3 back1500+ender6 975 on | base 0/10 f0 | B-tip 0/11 f0 | new 0/11 f0
+CHG R3 back1500+shownOver3.4 2225 off | base f47/48 | B-tip f45/46 [BASE=45] | new f47/48 [BASE=47]
+CHG R3 back1500+shownOver3.4 2225 on | base 0/47 f46 | B-tip 0/48 f47 [BASE=47] | new 0/46 f45 [BASE=45]
+R3 back1500+shownOver3.4 975 off | base f46/47 | B-tip f46/47 [BASE=46] | new f46/47 [BASE=46]
+CHG R3 back1500+shownOver3.4 975 on | base 0/47 f46 | B-tip 0/47 f46 [BASE=46] | new 0/46 f45 [BASE=45]
+R3 bothStall1200 2225 off | base f20/175 | B-tip f9/175 [BASE=9] | new f9/175 [BASE=9]
+R3 bothStall1200 2225 on | base 132/175 f20 | B-tip 150/175 f9 [BASE=9] | new 150/175 f9 [BASE=9]
+R3 bothStall1200 975 off | base f20/175 | B-tip f9/175 [BASE=9] | new f9/175 [BASE=9]
+R3 bothStall1200 975 on | base 132/175 f20 | B-tip 150/175 f9 [BASE=9] | new 150/175 f9 [BASE=9]
+R3 bothStall400 2225 off | base f26/160 | B-tip f14/160 [BASE=14] | new f14/160 [BASE=14]
+R3 bothStall400 2225 on | base 120/160 f26 | B-tip 138/160 f14 [BASE=14] | new 138/160 f14 [BASE=14]
+R3 bothStall400 975 off | base f26/160 | B-tip f14/160 [BASE=14] | new f14/160 [BASE=14]
+R3 bothStall400 975 on | base 120/160 f26 | B-tip 138/160 f14 [BASE=14] | new 138/160 f14 [BASE=14]
+CHG R3 downStall150sprint 2225 off | base f34/160 | B-tip f16/160 [BASE=16] | new f7/160 [BASE=7]
+CHG R3 downStall150sprint 2225 on | base 76/160 f34 | B-tip 107/160 f21 [BASE=21] | new 106/160 f20 [BASE=20]
+R3 downStall150sprint 975 off | base f34/160 | B-tip f22/160 [BASE=22] | new f22/160 [BASE=22]
+CHG R3 downStall150sprint 975 on | base 76/160 f34 | B-tip 108/160 f20 [BASE=20] | new 105/160 f19 [BASE=19]
+R3 downStall400 2225 off | base f26/160 | B-tip f11/160 [BASE=11] | new f11/160 [BASE=11]
+R3 downStall400 2225 on | base 120/160 f26 | B-tip 141/160 f11 [BASE=11] | new 141/160 f11 [BASE=11]
+CHG R3 downStall400 975 off | base f26/160 | B-tip f11/160 [BASE=11] | new f10/160 [BASE=10]
+R3 downStall400 975 on | base 120/160 f26 | B-tip 141/160 f11 [BASE=11] | new 141/160 f11 [BASE=11]
+R3 downStall400sprint 2225 off | base f19/160 | B-tip f7/160 [BASE=7] | new f7/160 [BASE=7]
+R3 downStall400sprint 2225 on | base 88/160 f19 | B-tip 110/160 f7 [BASE=7] | new 110/160 f7 [BASE=7]
+R3 downStall400sprint 975 off | base f19/160 | B-tip f7/160 [BASE=7] | new f7/160 [BASE=7]
+R3 downStall400sprint 975 on | base 88/160 f19 | B-tip 110/160 f7 [BASE=7] | new 110/160 f7 [BASE=7]
+R3 ender4noFlag 2225 off | base f4/153 | B-tip f4/153 [BASE=4] | new f4/153 [BASE=4]
+R3 ender4noFlag 2225 on | base 102/153 f4 | B-tip 102/153 f4 [BASE=4] | new 102/153 f4 [BASE=4]
+R3 ender4noFlag 975 off | base f4/153 | B-tip f4/153 [BASE=4] | new f4/153 [BASE=4]
+R3 ender4noFlag 975 on | base 102/153 f4 | B-tip 102/153 f4 [BASE=4] | new 102/153 f4 [BASE=4]
+R3 ender6 2225 off | base f6/25 | B-tip f6/25 [BASE=6] | new f6/25 [BASE=6]
+R3 ender6 2225 on | base 1/25 f6 | B-tip 1/25 f6 [BASE=6] | new 1/25 f6 [BASE=6]
+R3 ender6 975 off | base f6/25 | B-tip f6/25 [BASE=6] | new f6/25 [BASE=6]
+R3 ender6 975 on | base 1/25 f6 | B-tip 1/25 f6 [BASE=6] | new 1/25 f6 [BASE=6]
+R3 ender6+dj200 2225 off | base f5/25 | B-tip f5/25 [BASE=5] | new f5/25 [BASE=5]
+R3 ender6+dj200 2225 on | base 0/25 f4 | B-tip 0/25 f5 [BASE=5] | new 0/25 f5 [BASE=5]
+CHG R3 ender6+dj200 975 off | base f5/25 | B-tip f5/25 [BASE=5] | new f4/25 [BASE=4]
+R3 ender6+dj200 975 on | base 0/25 f5 | B-tip 0/25 f5 [BASE=5] | new 0/25 f5 [BASE=5]
+R3 ender6+gap200 2225 off | base f1/24 | B-tip f1/24 [BASE=1] | new f1/24 [BASE=1]
+R3 ender6+gap200 2225 on | base 0/24 f1 | B-tip 0/24 f1 [BASE=1] | new 0/24 f1 [BASE=1]
+R3 ender6+gap200 975 off | base f1/24 | B-tip f1/24 [BASE=1] | new f1/24 [BASE=1]
+R3 ender6+gap200 975 on | base 0/24 f1 | B-tip 0/24 f1 [BASE=1] | new 0/24 f1 [BASE=1]
+R3 ender6delta 2225 off | base f5/26 | B-tip f5/26 [BASE=5] | new f5/26 [BASE=5]
+R3 ender6delta 2225 on | base 1/26 f5 | B-tip 1/26 f5 [BASE=5] | new 1/26 f5 [BASE=5]
+R3 ender6delta 975 off | base f6/25 | B-tip f6/25 [BASE=6] | new f6/25 [BASE=6]
+R3 ender6delta 975 on | base 1/25 f6 | B-tip 1/25 f6 [BASE=6] | new 1/25 f6 [BASE=6]
+R3 ender6near 2225 off | base f0/95 | B-tip f0/95 | new f0/95
+R3 ender6near 2225 on | base 75/95 f0 | B-tip 75/95 f0 | new 75/95 f0
+R3 ender6near 975 off | base f0/95 | B-tip f0/95 | new f0/95
+R3 ender6near 975 on | base 75/95 f0 | B-tip 75/95 f0 | new 75/95 f0
+R3 ender6shownAfterTick 2225 off | base f8/25 | B-tip f8/25 [BASE=8] | new f8/25 [BASE=8]
+R3 ender6shownAfterTick 2225 on | base 2/25 f8 | B-tip 2/25 f8 [BASE=8] | new 2/25 f8 [BASE=8]
+R3 ender6shownAfterTick 975 off | base f8/25 | B-tip f8/25 [BASE=8] | new f8/25 [BASE=8]
+R3 ender6shownAfterTick 975 on | base 2/25 f8 | B-tip 2/25 f8 [BASE=8] | new 2/25 f8 [BASE=8]
+R3 far+1.0+ender6 2225 off | base f14/17 | B-tip f15/17 [BASE=14,MISSBOUND=1] | new f15/17 [BASE=14,MISSBOUND=1]
+R3 far+1.0+ender6 2225 on | base 0/17 f14 | B-tip 0/17 f15 [BASE=14,MISSBOUND=1] | new 0/17 f15 [BASE=14,MISSBOUND=1]
+R3 far+1.0+ender6 975 off | base f14/17 | B-tip f15/17 [BASE=14,MISSBOUND=1] | new f15/17 [BASE=14,MISSBOUND=1]
+R3 far+1.0+ender6 975 on | base 0/17 f14 | B-tip 0/17 f15 [BASE=14,MISSBOUND=1] | new 0/17 f15 [BASE=14,MISSBOUND=1]
+R3 far8 2225 off | base f0/29 | B-tip f28/29 [MISSBOUND=28] | new f28/29 [MISSBOUND=28]
+R3 far8 2225 on | base 0/29 f0 | B-tip 0/29 f28 [MISSBOUND=28] | new 0/29 f28 [MISSBOUND=28]
+R3 far8 975 off | base f0/29 | B-tip f28/29 [MISSBOUND=28] | new f28/29 [MISSBOUND=28]
+R3 far8 975 on | base 0/29 f0 | B-tip 0/29 f28 [MISSBOUND=28] | new 0/29 f28 [MISSBOUND=28]
+R3 far8+ender6 2225 off | base f0/45 | B-tip f44/45 [MISSBOUND=44] | new f44/45 [MISSBOUND=44]
+R3 far8+ender6 2225 on | base 0/45 f0 | B-tip 0/45 f44 [MISSBOUND=44] | new 0/45 f44 [MISSBOUND=44]
+R3 far8+ender6 975 off | base f0/45 | B-tip f44/45 [MISSBOUND=44] | new f44/45 [MISSBOUND=44]
+R3 far8+ender6 975 on | base 0/45 f0 | B-tip 0/45 f44 [MISSBOUND=44] | new 0/45 f44 [MISSBOUND=44]
+R3 freeze1000catchUp 2225 off | base f10/120 | B-tip f1/120 [BASE=1] | new f1/120 [BASE=1]
+CHG R3 freeze1000catchUp 2225 on | base 90/120 f10 | B-tip 102/120 f1 [BASE=1] | new 103/120 f1 [BASE=1]
+R3 freeze1000catchUp 975 off | base f10/120 | B-tip f1/120 [BASE=1] | new f1/120 [BASE=1]
+CHG R3 freeze1000catchUp 975 on | base 91/120 f10 | B-tip 103/120 f1 [BASE=1] | new 102/120 f1 [BASE=1]
+R3 freeze1000skip 2225 off | base f10/100 | B-tip f1/100 [BASE=1] | new f1/100 [BASE=1]
+CHG R3 freeze1000skip 2225 on | base 82/100 f10 | B-tip 96/100 f1 [BASE=1] | new 95/100 f1 [BASE=1]
+R3 freeze1000skip 975 off | base f10/100 | B-tip f1/100 [BASE=1] | new f1/100 [BASE=1]
+R3 freeze1000skip 975 on | base 82/100 f10 | B-tip 95/100 f1 [BASE=1] | new 95/100 f1 [BASE=1]
+R3 freeze1000skip+gap400 2225 off | base f0/120 | B-tip f0/120 | new f0/120
+R3 freeze1000skip+gap400 2225 on | base 1/120 f0 | B-tip 1/120 f0 | new 1/120 f0
+R3 freeze1000skip+gap400 975 off | base f0/120 | B-tip f0/120 | new f0/120
+R3 freeze1000skip+gap400 975 on | base 1/120 f0 | B-tip 1/120 f0 | new 1/120 f0
+R3 freeze1500+remob 2225 off | base f10/110 | B-tip f0/110 | new f0/110
+R3 freeze1500+remob 2225 on | base 89/110 f10 | B-tip 107/110 f0 | new 107/110 f0
+R3 freeze1500+remob 975 off | base f10/110 | B-tip f0/110 | new f0/110
+R3 freeze1500+remob 975 on | base 89/110 f10 | B-tip 107/110 f0 | new 107/110 f0
+CHG R3 freeze600catchUpSprint 2225 off | base f25/120 | B-tip f10/120 [BASE=10] | new f12/120 [BASE=12]
+CHG R3 freeze600catchUpSprint 2225 on | base 52/120 f25 | B-tip 93/120 f7 [BASE=7] | new 89/120 f11 [BASE=11]
+CHG R3 freeze600catchUpSprint 975 off | base f23/120 | B-tip f10/120 [BASE=10] | new f13/120 [BASE=13]
+CHG R3 freeze600catchUpSprint 975 on | base 53/120 f24 | B-tip 93/120 f7 [BASE=7] | new 89/120 f13 [BASE=13]
+R3 hold1200burst+sprint+back1300 2225 off | base f0/120 | B-tip f0/120 | new f0/120
+CHG R3 hold1200burst+sprint+back1300 2225 on | base 1/120 f0 | B-tip 2/120 f0 | new 1/120 f1 [BASE=1]
+R3 hold1200burst+sprint+back1300 975 off | base f1/120 | B-tip f1/120 [BASE=1] | new f1/120 [BASE=1]
+CHG R3 hold1200burst+sprint+back1300 975 on | base 1/120 f1 | B-tip 2/120 f0 | new 1/120 f1 [BASE=1]
+CHG R3 hold1200drip2+sprint+back1000 2225 off | base f1/120 | B-tip f1/120 [BASE=1] | new f0/120
+CHG R3 hold1200drip2+sprint+back1000 2225 on | base 14/120 f0 | B-tip 14/120 f0 | new 13/120 f0
+CHG R3 hold1200drip2+sprint+back1000 975 off | base f0/120 | B-tip f1/120 [BASE=1] | new f0/120
+CHG R3 hold1200drip2+sprint+back1000 975 on | base 13/120 f1 | B-tip 14/120 f0 | new 15/120 f1 [BASE=1]
+CHG R3 hold1200drip3+sprint+back1300 2225 off | base f0/120 | B-tip f1/120 [BASE=1] | new f0/120
+CHG R3 hold1200drip3+sprint+back1300 2225 on | base 4/120 f1 | B-tip 4/120 f1 [BASE=1] | new 4/120 f0
+CHG R3 hold1200drip3+sprint+back1300 975 off | base f1/120 | B-tip f1/120 [BASE=1] | new f0/120
+CHG R3 hold1200drip3+sprint+back1300 975 on | base 5/120 f0 | B-tip 5/120 f0 | new 4/120 f0
+CHG R3 hold1580burst+pacing+back800 2225 off | base f28/48 | B-tip f26/50 [BASE=26] | new f25/51 [BASE=25]
+CHG R3 hold1580burst+pacing+back800 2225 on | base 20/50 f29 | B-tip 21/48 f26 [BASE=26] | new 23/50 f26 [BASE=26]
+CHG R3 hold1580burst+pacing+back800 975 off | base f28/50 | B-tip f26/51 [BASE=26] | new f27/50 [BASE=27]
+CHG R3 hold1580burst+pacing+back800 975 on | base 18/49 f30 | B-tip 20/48 f27 [BASE=27] | new 27/53 f25 [BASE=25]
+CHG R3 hold950drip2+back1100 2225 off | base f1/120 | B-tip f2/120 [BASE=2] | new f0/120
+CHG R3 hold950drip2+back1100 2225 on | base 15/120 f0 | B-tip 17/120 f2 [BASE=2] | new 18/120 f1 [BASE=1]
+CHG R3 hold950drip2+back1100 975 off | base f2/120 | B-tip f0/120 | new f1/120 [BASE=1]
+CHG R3 hold950drip2+back1100 975 on | base 15/120 f1 | B-tip 17/120 f2 [BASE=2] | new 18/120 f0
+CHG R3 hold950drip3+pacing+back900 2225 off | base f32/50 | B-tip f25/50 [BASE=25] | new f25/49 [BASE=25]
+CHG R3 hold950drip3+pacing+back900 2225 on | base 17/50 f32 | B-tip 24/50 f25 [BASE=25] | new 22/48 f25 [BASE=25]
+CHG R3 hold950drip3+pacing+back900 975 off | base f32/47 | B-tip f25/49 [BASE=25] | new f25/50 [BASE=25]
+CHG R3 hold950drip3+pacing+back900 975 on | base 14/46 f31 | B-tip 23/49 f25 [BASE=25] | new 19/45 f25 [BASE=25]
+R3 push10 2225 off | base f4/85 | B-tip f3/85 [BASE=3] | new f3/85 [BASE=3]
+R3 push10 2225 on | base 73/85 f4 | B-tip 78/85 f3 [BASE=3] | new 78/85 f3 [BASE=3]
+R3 push10 975 off | base f4/85 | B-tip f3/85 [BASE=3] | new f3/85 [BASE=3]
+R3 push10 975 on | base 73/85 f4 | B-tip 78/85 f3 [BASE=3] | new 78/85 f3 [BASE=3]
+R3 push10+dj200 2225 off | base f3/85 | B-tip f2/85 [BASE=2] | new f2/85 [BASE=2]
+R3 push10+dj200 2225 on | base 71/85 f2 | B-tip 80/85 f2 [BASE=2] | new 80/85 f2 [BASE=2]
+WORSE CHG R3 push10+dj200 975 off | base f2/85 | B-tip f2/85 [BASE=2] | new f3/85 [BASE=3]
+R3 push10+dj200 975 on | base 73/85 f2 | B-tip 80/85 f2 [BASE=2] | new 80/85 f2 [BASE=2]
+CHG R3 ramp140+hold140+sprint+back500 2225 off | base f0/100 | B-tip f15/100 [SHOWNBOX=15] | new f0/100
+CHG R3 ramp140+hold140+sprint+back500 2225 on | base 2/100 f0 | B-tip 46/100 f16 [SHOWNBOX=16] | new 47/100 f0
+CHG R3 ramp140+hold140+sprint+back500 975 off | base f0/100 | B-tip f16/100 [SHOWNBOX=16] | new f0/100
+CHG R3 ramp140+hold140+sprint+back500 975 on | base 2/100 f0 | B-tip 55/100 f14 [SHOWNBOX=14] | new 48/100 f0
+R3 remobNoFreeze 2225 off | base f17/120 | B-tip f0/120 | new f0/120
+R3 remobNoFreeze 2225 on | base 94/120 f17 | B-tip 120/120 f0 | new 120/120 f0
+R3 remobNoFreeze 975 off | base f17/120 | B-tip f0/120 | new f0/120
+R3 remobNoFreeze 975 on | base 94/120 f17 | B-tip 120/120 f0 | new 120/120 f0
+R3 sprintCircle+dj200 2225 off | base f18/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+dj200 2225 on | base 40/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+R3 sprintCircle+dj200 975 off | base f25/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+dj200 975 on | base 41/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+R3 sprintCircle+gap200+dj200 2225 off | base f3/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+gap200+dj200 2225 on | base 31/100 f3 | B-tip 98/100 f0 | new 98/100 f0
+R3 sprintCircle+gap200+dj200 975 off | base f3/100 | B-tip f0/100 | new f0/100
+CHG R3 sprintCircle+gap200+dj200 975 on | base 32/100 f7 | B-tip 93/100 f3 [SHOWNBOX=3] | new 99/100 f0
+R3 sprintCircle+gap200+dj30 2225 off | base f0/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+gap200+dj30 2225 on | base 1/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+R3 sprintCircle+gap200+dj30 975 off | base f0/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+gap200+dj30 975 on | base 1/100 f0 | B-tip 100/100 f0 | new 100/100 f0
+R3 sprintCircle+uj200 2225 off | base f19/100 | B-tip f0/100 | new f0/100
+R3 sprintCircle+uj200 2225 on | base 50/100 f19 | B-tip 95/100 f0 | new 95/100 f0
+R3 sprintCircle+uj200 975 off | base f19/100 | B-tip f0/100 | new f0/100
+CHG R3 sprintCircle+uj200 975 on | base 50/100 f19 | B-tip 95/100 f0 | new 100/100 f0
+R3 sprintRadial+dj200 2225 off | base f4/51 | B-tip f0/51 | new f0/51
+CHG R3 sprintRadial+dj200 2225 on | base 47/52 f4 | B-tip 50/50 f0 | new 51/51 f0
+CHG R3 sprintRadial+dj200 975 off | base f4/52 | B-tip f0/52 | new f0/51
+CHG R3 sprintRadial+dj200 975 on | base 46/52 f5 | B-tip 51/51 f0 | new 50/50 f0
+CHG R3 sprintRadial+dj200shown 2225 off | base f0/52 | B-tip f0/50 | new f0/52
+R3 sprintRadial+dj200shown 2225 on | base 49/51 f1 | B-tip 52/52 f0 | new 52/52 f0
+CHG R3 sprintRadial+dj200shown 975 off | base f0/50 | B-tip f0/52 | new f0/51
+CHG R3 sprintRadial+dj200shown 975 on | base 51/52 f0 | B-tip 53/53 f0 | new 51/51 f0
+R3 sprintRadial+dj30 2225 off | base f5/52 | B-tip f0/52 | new f0/52
+R3 sprintRadial+dj30 2225 on | base 46/52 f5 | B-tip 52/52 f0 | new 52/52 f0
+R3 sprintRadial+dj30 975 off | base f5/52 | B-tip f0/52 | new f0/52
+R3 sprintRadial+dj30 975 on | base 46/52 f5 | B-tip 52/52 f0 | new 52/52 f0
+CHG R3 sprintRadial+gap200+dj30 2225 off | base f23/54 | B-tip f0/56 | new f0/55
+R3 sprintRadial+gap200+dj30 2225 on | base 29/55 f25 | B-tip 55/55 f0 | new 55/55 f0
+R3 sprintRadial+gap200+dj30 975 off | base f25/55 | B-tip f0/55 | new f0/55
+CHG R3 sprintRadial+gap200+dj30 975 on | base 30/55 f24 | B-tip 54/54 f0 | new 49/55 f5 [BASE=5]
+CHG R3 sprintRadial+gap200+dj60shown 2225 off | base f18/56 | B-tip f0/54 | new f0/56
+R3 sprintRadial+gap200+dj60shown 2225 on | base 37/55 f17 | B-tip 56/56 f0 | new 56/56 f0
+CHG R3 sprintRadial+gap200+dj60shown 975 off | base f17/56 | B-tip f0/55 | new f0/56
+R3 sprintRadial+gap200+dj60shown 975 on | base 37/56 f18 | B-tip 56/56 f0 | new 56/56 f0
+R3 sprintRadial+lat300+dj100 2225 off | base f5/54 | B-tip f0/53 | new f0/53
+CHG R3 sprintRadial+lat300+dj100 2225 on | base 48/54 f5 | B-tip 52/52 f0 | new 53/53 f0
+CHG R3 sprintRadial+lat300+dj100 975 off | base f5/53 | B-tip f0/53 | new f0/54
+CHG R3 sprintRadial+lat300+dj100 975 on | base 47/54 f6 | B-tip 53/53 f0 | new 54/54 f0
+CHG R3 upStall140+sprint+back400 2225 off | base f0/48 | B-tip f7/46 [SHOWNBOX=7] | new f0/36
+CHG R3 upStall140+sprint+back400 2225 on | base 1/53 f0 | B-tip 26/48 f10 [SHOWNBOX=10] | new 22/53 f0
+CHG R3 upStall140+sprint+back400 975 off | base f0/58 | B-tip f10/52 [SHOWNBOX=10] | new f0/43
+CHG R3 upStall140+sprint+back400 975 on | base 1/55 f0 | B-tip 24/52 f11 [SHOWNBOX=11] | new 22/50 f0
+R3 upStall400 2225 off | base f26/160 | B-tip f6/160 [BASE=6] | new f6/160 [BASE=6]
+R3 upStall400 2225 on | base 121/160 f26 | B-tip 153/160 f6 [BASE=6] | new 153/160 f6 [BASE=6]
+R3 upStall400 975 off | base f26/160 | B-tip f6/160 [BASE=6] | new f6/160 [BASE=6]
+R3 upStall400 975 on | base 121/160 f26 | B-tip 153/160 f6 [BASE=6] | new 153/160 f6 [BASE=6]
+R3 walk+dj100 2225 off | base f15/100 | B-tip f0/100 | new f0/100
+R3 walk+dj100 2225 on | base 72/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+dj100 975 off | base f18/100 | B-tip f0/100 | new f0/100
+R3 walk+dj100 975 on | base 71/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+dj200 2225 off | base f15/100 | B-tip f0/100 | new f0/100
+R3 walk+dj200 2225 on | base 67/100 f18 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+dj200 975 off | base f19/100 | B-tip f0/100 | new f0/100
+R3 walk+dj200 975 on | base 63/100 f22 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+dj30 2225 off | base f17/100 | B-tip f0/100 | new f0/100
+R3 walk+dj30 2225 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+dj30 975 off | base f17/100 | B-tip f0/100 | new f0/100
+R3 walk+dj30 975 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+uj200 2225 off | base f17/100 | B-tip f0/100 | new f0/100
+R3 walk+uj200 2225 on | base 74/100 f17 | B-tip 100/100 f0 | new 100/100 f0
+R3 walk+uj200 975 off | base f17/100 | B-tip f0/100 | new f0/100
+R3 walk+uj200 975 on | base 74/100 f17 | B-tip 99/100 f0 | new 99/100 f0
+R3 walkRadial+gap200+dj30 2225 off | base f8/41 | B-tip f0/41 | new f0/41
+CHG R3 walkRadial+gap200+dj30 2225 on | base 32/41 f8 | B-tip 41/41 f0 | new 42/42 f0
+CHG R3 walkRadial+gap200+dj30 975 off | base f8/41 | B-tip f0/41 | new f0/42
+CHG R3 walkRadial+gap200+dj30 975 on | base 32/41 f8 | B-tip 42/42 f0 | new 41/41 f0
+R3b glide0.7 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide0.7 2225 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+R3b glide0.7 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide0.7 975 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+R3b glide0.7noFlag 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide0.7noFlag 2225 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+R3b glide0.7noFlag 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide0.7noFlag 975 on | base 0/124 f0 | B-tip 3/124 f0 | new 3/124 f0
+R3b glide1.0 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.0 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide1.0 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.0 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide1.0noFlag 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.0noFlag 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide1.0noFlag 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.0noFlag 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide1.5noFlag 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.5noFlag 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide1.5noFlag 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide1.5noFlag 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide2.5noFlag 2225 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide2.5noFlag 2225 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b glide2.5noFlag 975 off | base f0/124 | B-tip f0/124 | new f0/124
+R3b glide2.5noFlag 975 on | base 0/124 f0 | B-tip 0/124 f0 | new 0/124 f0
+R3b quarterJumpNoFlag 2225 off | base f22/160 | B-tip f2/160 [BASE=2] | new f2/160 [BASE=2]
+R3b quarterJumpNoFlag 2225 on | base 103/160 f22 | B-tip 135/160 f2 [BASE=2] | new 135/160 f2 [BASE=2]
+R3b quarterJumpNoFlag 975 off | base f22/160 | B-tip f2/160 [BASE=2] | new f2/160 [BASE=2]
+R3b quarterJumpNoFlag 975 on | base 103/160 f22 | B-tip 135/160 f2 [BASE=2] | new 135/160 f2 [BASE=2]
+R3b quarterJumpNoFlagShown 2225 off | base f5/160 | B-tip f0/160 | new f0/160
+R3b quarterJumpNoFlagShown 2225 on | base 140/160 f5 | B-tip 146/160 f0 | new 146/160 f0
+R3b quarterJumpNoFlagShown 975 off | base f5/160 | B-tip f0/160 | new f0/160
+R3b quarterJumpNoFlagShown 975 on | base 140/160 f5 | B-tip 146/160 f0 | new 146/160 f0
+honest rows worse than base: 1  rows changed from B tip: 161

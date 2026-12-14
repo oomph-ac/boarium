@@ -1,0 +1,61 @@
+PASS holdsAWalkingMobAt0And100And300MsWithJitterUpToTheCap 155 ms
+PASS holdsARunningJumpingMob 57 ms
+PASS holdsAKnockedBackMob 22 ms
+PASS holdsTheClientWhenItsInputsAreHeld 12 ms
+PASS holdsTheClientWithFramesOf25Ms 12 ms
+worst outside the set with downlink jitter: run 0.5400673, walk -9.974557E-4
+PASS canLoseTheClientWithDownlinkJitter 28 ms
+PASS holdsAMobTheServerMovesEvery10And20And40MsAndInBursts 56 ms
+PASS holdsTheClientWhenMovesComeInBursts 7 ms
+PASS canLoseTheClientWithFramesPastTheCap 10 ms
+PASS movesPastTheCapLeaveTheMissReportQuietFor40InputsOnly 1 ms
+PASS theRecentMovesHoldTheClientUnderDownlinkJitter 127 ms
+PASS reportsNoMissOnAHoveringMobThatJumps 16 ms
+PASS leavesOutWhereTheClientShowedTheMob2TicksBefore 10 ms
+widest backtrack, moves 50 ms apart, walk: 0.2150116 blocks, 50 ms
+widest backtrack, moves 50 ms apart, sprint: 0.28001022 blocks, 50 ms
+widest backtrack, moves 50 ms apart, knockback: 0.41718864 blocks
+widest backtrack, moves 200 ms apart, walk: 0.35723686 blocks, 83 ms
+widest backtrack, moves 200 ms apart, sprint: 0.46524048 blocks, 83 ms
+widest backtrack, moves 200 ms apart, knockback: 0.67087746 blocks
+PASS printsTheWidestBacktrack 18 ms
+PASS lateAnswersAndUnevenInputsDoNotWidenTheSet 2 ms
+PASS answersSentTogetherDoNotLetTheSetReachBack 3 ms
+PASS skippedInputsDoNotWidenTheSet 4 ms
+PASS skippedInputsDoNotWidenTheSetOfAMobThatMovesRarely 1 ms
+PASS aLongHoldOfAnswersLeavesTheSetUntrustedUntilItCatchesUp 5 ms
+PASS aTrustedSetAfterHeldAnswersReachesNoFurtherBackThanWithPromptAnswers 48 ms
+PASS heldInputsAndAnswersDoNotLetATrustedSetReachBack 4 ms
+stroll 50 250 64.0: 0 of 190548 client places outside the set
+stroll 50 250 70.0: 0 of 190548 client places outside the set
+stroll 50 450 64.0: 0 of 190548 client places outside the set
+stroll 50 450 70.0: 19 of 190548 client places outside the set
+stroll 50 900 64.0: 0 of 190548 client places outside the set
+stroll 50 900 70.0: 0 of 190548 client places outside the set
+stroll 100 250 64.0: 7691 of 190548 client places outside the set
+stroll 100 250 70.0: 45 of 190548 client places outside the set
+stroll 100 450 64.0: 411 of 190548 client places outside the set
+stroll 100 450 70.0: 137 of 190548 client places outside the set
+stroll 100 900 64.0: 0 of 190548 client places outside the set
+stroll 100 900 70.0: 103 of 190548 client places outside the set
+stroll 200 250 64.0: 17137 of 190548 client places outside the set
+stroll 200 250 70.0: 2301 of 190548 client places outside the set
+stroll 200 450 64.0: 0 of 190548 client places outside the set
+stroll 200 450 70.0: 862 of 190548 client places outside the set
+stroll 200 900 64.0: 0 of 190548 client places outside the set
+stroll 200 900 70.0: 499 of 190548 client places outside the set
+burst 50 x2: 7076 of 190548 client places outside the set
+burst 50 x3: 1041 of 190548 client places outside the set
+burst 50 x4: 2154 of 190548 client places outside the set
+burst 100 x2: 6396 of 190548 client places outside the set
+burst 100 x3: 15739 of 190548 client places outside the set
+burst 100 x4: 11827 of 190548 client places outside the set
+burst 50 x4 70: 0 of 190548 client places outside the set
+burst 100 x3 70: 0 of 190548 client places outside the set
+burst 100 x4 70: 0 of 190548 client places outside the set
+PASS theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients 3642 ms
+PASS theSetOfAMobThatStopsShrinksToItsLastPlace 6 ms
+PASS trustsNoSetAlongAJumpOnTheGroundAfterAPause 0 ms
+PASS theCoverHoldsTheClient 1 ms
+PASS trustsTheSetOnlyAfterTwoMovesAndOnceItLeavesATeleportsJump 1 ms
+0 failed

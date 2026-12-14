@@ -1,0 +1,6 @@
+mutant none applied
+mut-none exit=0
+mutant noguardtrust applied
+mut-noguardtrust exit=1
+TEST-ac.oomph.boarium.boar.PredictedMovementTest.xml ('26', '0', '1', '0')
+  FAIL aTrustedSetAfterHeldAnswersReachesNoFurtherBackThanWithPromptAnswers() org.opentest4j.AssertionFailedError: 15000 ms, apart true, seed 1, tick 417: 9.801933 against 3.6025543 ==&gt; expected: &lt;true&gt; but was: &lt;false&gt;

@@ -1,0 +1,295 @@
+stroll 50 250 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 50 250 70.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 50 450 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 50 450 70.0: 19 of 190548 client places outside the set, by up to 3.7421705E-6
+stroll 50 900 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 50 900 70.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 100 250 64.0: 12 of 190548 client places outside the set, by up to 0.060049802
+stroll 100 250 70.0: 45 of 190548 client places outside the set, by up to 0.011792968
+stroll 100 450 64.0: 6 of 190548 client places outside the set, by up to 0.060049936
+stroll 100 450 70.0: 137 of 190548 client places outside the set, by up to 0.014178752
+stroll 100 900 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 100 900 70.0: 103 of 190548 client places outside the set, by up to 0.014193509
+  FE advance from 0.043..0.043 mask=1
+  FE t=1 both keep E=null L=null tgt=0.043..0.043
+  FE advance from 0.043..0.043 mask=1
+  FE t=2 now=50..50 E=null L=[0-0 a=1.0 k=false s=true ah=false pl=true pt=0.043] tgt=0.043..0.043 mask=1001 side=null from=null/0 reached=null/0 ent= (0,-75,25,0.043)
+  FE advance from 0.043..0.043 mask=1001
+  FE t=3 both keep E=null L=[0-0 a=1.0 k=true s=true ah=false pl=true pt=0.043] tgt=0.043..0.043
+  FE advance from 0.042999998..0.042999998 mask=101
+  FE t=4 now=150..150 E=[0-0 a=1.0 k=false s=true ah=false pl=true pt=0.043] L=[0-0 a=1.0 k=true s=true ah=false pl=true pt=0.043] tgt=0.043..0.043 mask=1011 side=null from=0/0 reached=0/0 ent= (0,-75,25,0.043)
+  FE advance from 0.042999998..0.042999998 mask=1011
+  FE t=5 now=200..200 E=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] L=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] tgt=0.90300006..0.90300006 mask=1000 side=null from=0/0 reached=1/1 ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.042999998..0.042999998 mask=1000
+  FE t=6 now=250..250 E=[0-1 a=1.0 k=true s=false ah=false pl=false pt=0.90300006] L=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] tgt=0.90300006..0.90300006 mask=1100 side=null from=0/0 reached=1/1 ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.3296667..0.3296667 mask=1100
+  FE t=7 both keep E=[0-1 a=1.0 k=true s=false ah=false pl=false pt=0.90300006] L=[0-1 a=1.0 k=true s=false ah=false pl=false pt=0.90300006] tgt=0.90300006..0.90300006
+  FE advance from 0.5207778..0.61633337 mask=110
+  FE t=8 now=350..350 E=[0-1 a=1.0 k=true s=false ah=false pl=false pt=0.90300006] L=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] tgt=0.90300006..0.90300006 mask=1011 side=null from=0/0 reached=1/1 ent= (0,-75,25,0.043) (1,125,225,0.90300006)
+  FE advance from 0.71188897..0.90300006 mask=1011
+  FE t=9 now=400..400 E=[0-1 a=1.0 k=true s=false ah=true pl=false pt=0.90300006] L=[0-1 a=1.0 k=false s=false ah=true pl=false pt=0.90300006] tgt=0.9030001..1.763 mask=1101 side=null from=0/1 reached=1/2 ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.71188897..0.90300006 mask=1101
+  FE t=10 now=450..450 E=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] L=[1-2 a=1.0 k=true s=false ah=false pl=false pt=1.763] tgt=0.9030001..1.763 mask=1111 side=null from=0/1 reached=1/2 ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.711889..1.333 mask=1111
+  FE t=11 now=500..500 E=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] L=[1-2 a=1.0 k=true s=false ah=false pl=false pt=1.763] tgt=0.9030001..1.763 mask=1111 side=null from=0/1 reached=1/2 ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.711889..1.763 mask=1111
+  FE t=12 now=550..550 E=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] L=[1-2 a=1.0 k=false s=false ah=false pl=false pt=1.763] tgt=0.9030001..1.763 mask=1000 side=null from=0/1 reached=1/2 ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763)
+  FE advance from 0.711889..1.763 mask=1000
+  FE t=13 now=600..600 E=[0-1 a=1.0 k=false s=false ah=false pl=false pt=0.90300006] L=[1-2 a=1.0 k=false s=false ah=true pl=false pt=1.763] tgt=0.9030001..2.6230001 mask=1000 side=null from=0/2 reached=1/3 ent= (0,-75,25,0.043) (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.77559274..1.763 mask=1000
+  FE t=14 now=650..650 E=[1-2 a=1.0 k=false s=false ah=false pl=false pt=1.763] L=[2-3 a=1.0 k=true s=false ah=false pl=false pt=2.6230001] tgt=1.763..2.6230001 mask=1100 side=null from=1/2 reached=2/3 ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 0.8180619..2.049667 mask=1100
+  FE t=15 now=700..700 E=[1-2 a=1.0 k=false s=false ah=false pl=false pt=1.763] L=[2-3 a=1.0 k=true s=false ah=false pl=false pt=2.6230001] tgt=1.763..2.6230001 mask=1110 side=null from=1/2 reached=2/3 ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 1.1330411..2.3363335 mask=1110
+  FE t=16 now=750..750 E=[1-2 a=1.0 k=false s=false ah=false pl=false pt=1.763] L=[2-3 a=1.0 k=false s=false ah=false pl=false pt=2.6230001] tgt=1.763..2.6230001 mask=1000 side=null from=1/2 reached=2/3 ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001)
+  FE advance from 1.3430276..2.6230001 mask=1000
+  FE t=17 now=800..800 E=[1-2 a=1.0 k=false s=false ah=false pl=false pt=1.763] L=[2-3 a=1.0 k=false s=false ah=true pl=false pt=2.6230001] tgt=1.763..3.4830003 mask=1000 side=null from=1/3 reached=2/4 ent= (1,125,225,0.90300006) (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.4830184..2.6230001 mask=1000
+  FE t=18 now=850..850 E=[2-3 a=1.0 k=false s=false ah=false pl=false pt=2.6230001] L=[3-4 a=1.0 k=true s=false ah=false pl=false pt=3.4830003] tgt=2.6230001..3.4830003 mask=1100 side=null from=2/3 reached=3/4 ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.5763456..2.909667 mask=1100
+  FE t=19 now=900..900 E=[2-3 a=1.0 k=false s=false ah=false pl=false pt=2.6230001] L=[3-4 a=1.0 k=true s=false ah=false pl=false pt=3.4830003] tgt=2.6230001..3.4830003 mask=1110 side=null from=2/3 reached=3/4 ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 1.9252305..3.1963334 mask=1110
+  FE t=20 now=950..950 E=[2-3 a=1.0 k=false s=false ah=false pl=false pt=2.6230001] L=[3-4 a=1.0 k=false s=false ah=false pl=false pt=3.4830003] tgt=2.6230001..3.4830003 mask=1000 side=null from=2/3 reached=3/4 ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003)
+  FE advance from 2.1578202..3.4830003 mask=1000
+  FE t=21 now=1000..1000 E=[2-3 a=1.0 k=false s=false ah=false pl=false pt=2.6230001] L=[3-4 a=1.0 k=false s=false ah=true pl=false pt=3.4830003] tgt=2.6230001..4.3430004 mask=1000 side=null from=2/4 reached=3/5 ent= (2,325,425,1.763) (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.3128803..3.483 mask=1000
+  FE t=22 now=1050..1050 E=[3-4 a=1.0 k=false s=false ah=false pl=false pt=3.4830003] L=[4-5 a=1.0 k=true s=false ah=false pl=false pt=4.3430004] tgt=3.4830003..4.3430004 mask=1100 side=null from=3/4 reached=4/5 ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.4162536..3.7696667 mask=1100
+  FE t=23 now=1100..1100 E=[3-4 a=1.0 k=false s=false ah=false pl=false pt=3.4830003] L=[4-5 a=1.0 k=true s=false ah=false pl=false pt=4.3430004] tgt=3.4830003..4.3430004 mask=1110 side=null from=3/4 reached=4/5 ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 2.7718358..4.0563335 mask=1110
+  FE t=24 now=1150..1150 E=[3-4 a=1.0 k=false s=false ah=false pl=false pt=3.4830003] L=[4-5 a=1.0 k=false s=false ah=false pl=false pt=4.3430004] tgt=3.4830003..4.3430004 mask=1000 side=null from=3/4 reached=4/5 ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004)
+  FE advance from 3.0088906..4.3430004 mask=1000
+  FE t=25 now=1200..1200 E=[3-4 a=1.0 k=false s=false ah=false pl=false pt=3.4830003] L=[4-5 a=1.0 k=false s=false ah=true pl=false pt=4.3430004] tgt=3.4830005..5.203 mask=1000 side=null from=3/5 reached=4/6 ent= (3,525,625,2.6230001) (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.166927..4.3430004 mask=1000
+  FE t=26 now=1250..1250 E=[4-5 a=1.0 k=false s=false ah=false pl=false pt=4.3430004] L=[5-6 a=1.0 k=true s=false ah=false pl=false pt=5.203] tgt=4.3430004..5.203 mask=1100 side=null from=4/5 reached=5/6 ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.272285..4.629667 mask=1100
+  FE t=27 now=1300..1300 E=[4-5 a=1.0 k=false s=false ah=false pl=false pt=4.3430004] L=[5-6 a=1.0 k=true s=false ah=false pl=false pt=5.203] tgt=4.3430004..5.203 mask=1110 side=null from=4/5 reached=5/6 ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.62919..4.9163337 mask=1110
+  FE t=28 now=1350..1350 E=[4-5 a=1.0 k=false s=false ah=false pl=false pt=4.3430004] L=[5-6 a=1.0 k=false s=false ah=false pl=false pt=5.203] tgt=4.3430004..5.203 mask=1000 side=null from=4/5 reached=5/6 ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203)
+  FE advance from 3.8671265..5.203 mask=1000
+  FE t=29 now=1400..1400 E=[4-5 a=1.0 k=false s=false ah=false pl=false pt=4.3430004] L=[5-6 a=1.0 k=false s=false ah=true pl=false pt=5.203] tgt=4.3430004..6.0629997 mask=1000 side=null from=4/6 reached=5/7 ent= (4,725,825,3.4830003) (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.0257506..5.2029996 mask=1000
+  FE t=30 now=1450..1450 E=[5-6 a=1.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=1.0 k=true s=false ah=false pl=false pt=6.0629997] tgt=5.203..6.0629997 mask=1100 side=null from=5/6 reached=6/7 ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.1315002..5.489666 mask=1100
+  FE t=31 now=1500..1500 E=[5-6 a=1.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=1.0 k=true s=false ah=false pl=false pt=6.0629997] tgt=5.203..6.0629997 mask=1110 side=null from=5/6 reached=6/7 ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.4886665..5.776333 mask=1110
+  FE t=32 now=1550..1550 E=[5-6 a=1.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] tgt=5.203..6.0629997 mask=1000 side=null from=5/6 reached=6/7 ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.726778..6.0629997 mask=1000
+  FE t=33 now=1600..1600 E=[5-6 a=1.0 k=false s=false ah=false pl=false pt=5.203] L=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] tgt=5.203..6.0629997 mask=1000 side=null from=5/6 reached=6/7 ent= (5,925,1025,4.3430004) (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.8855186..6.063 mask=1000
+  FE t=34 now=1650..1650 E=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] L=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] tgt=6.0629997..6.0629997 mask=1000 side=null from=6/6 reached=7/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 4.991346..6.063 mask=1000
+  FE t=35 now=1700..1700 E=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] L=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] tgt=6.0629997..6.0629997 mask=1000 side=null from=6/6 reached=7/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 5.348564..6.0629997 mask=1000
+  FE t=36 now=1750..1750 E=[6-7 a=1.0 k=false s=false ah=false pl=false pt=6.0629997] L=[7-7 a=1.0 k=true s=true ah=false pl=true pt=6.0629997] tgt=6.0629997..6.0629997 mask=1100 side=null from=6/6 reached=7/7 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997)
+  FE advance from 5.586709..6.0629997 mask=1100
+  FE t=37 now=1800..1800 E=[6-7 a=1.0 k=true s=false ah=true pl=false pt=6.0629997] L=[6-7 a=1.0 k=false s=false ah=true pl=false pt=6.0629997] tgt=6.0629997..6.708 mask=1110 side=null from=6/7 reached=7/8 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.7454724..6.0629992 mask=1110
+  FE t=38 now=1850..1850 E=[6-7 a=1.0 k=true s=false ah=true pl=false pt=6.0629997] L=[7-8 a=1.0 k=true s=false ah=false pl=false pt=6.7079997] tgt=6.0629997..6.708 mask=1111 side=null from=6/7 reached=7/8 ent= (6,1125,1225,5.203) (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.8513145..6.708 mask=1111
+  FE t=39 now=1900..1900 E=[7-8 a=1.0 k=false s=false ah=false pl=false pt=6.7079997] L=[7-8 a=1.0 k=true s=false ah=false pl=false pt=6.7079997] tgt=6.7079997..6.7079997 mask=1111 side=null from=7/7 reached=8/8 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997)
+  FE advance from 5.8513145..6.708 mask=1111
+  FE t=40 both keep E=[7-8 a=1.0 k=true s=false ah=false pl=false pt=6.7079997] L=[7-8 a=1.0 k=true s=false ah=false pl=false pt=6.7079997] tgt=6.7079997..6.7079997
+  FE advance from 5.8513145..6.708 mask=111
+  FE t=41 now=2000..2000 E=[7-8 a=1.0 k=true s=false ah=true pl=false pt=6.7079997] L=[7-8 a=1.0 k=false s=false ah=true pl=false pt=6.7079997] tgt=6.707999..7.568 mask=1011 side=null from=7/8 reached=8/9 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.8513145..6.708 mask=1011
+  FE t=42 now=2050..2050 E=[7-8 a=1.0 k=false s=false ah=false pl=false pt=6.7079997] L=[8-9 a=1.0 k=true s=false ah=false pl=false pt=7.568] tgt=6.707999..7.568 mask=1101 side=null from=7/8 reached=8/9 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.8513145..7.568 mask=1101
+  FE t=43 now=2100..2100 E=[7-8 a=1.0 k=false s=false ah=false pl=false pt=6.7079997] L=[8-9 a=1.0 k=true s=false ah=false pl=false pt=7.568] tgt=6.707999..7.568 mask=1111 side=null from=7/8 reached=8/9 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.8513145..7.568 mask=1111
+  FE t=44 now=2150..2150 E=[7-8 a=1.0 k=false s=false ah=false pl=false pt=6.7079997] L=[8-9 a=1.0 k=false s=false ah=false pl=false pt=7.568] tgt=6.707999..7.568 mask=1000 side=null from=7/8 reached=8/9 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568)
+  FE advance from 5.8513145..7.568 mask=1000
+  FE t=45 now=2200..2200 E=[7-8 a=1.0 k=false s=false ah=false pl=false pt=6.7079997] L=[8-9 a=1.0 k=false s=false ah=true pl=false pt=7.568] tgt=6.708..8.4279995 mask=1000 side=null from=7/9 reached=8/10 ent= (7,1325,1425,6.0629997) (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.136876..7.568 mask=1000
+  FE t=46 now=2250..2250 E=[8-9 a=1.0 k=false s=false ah=false pl=false pt=7.568] L=[9-10 a=1.0 k=true s=false ah=false pl=false pt=8.4279995] tgt=7.568..8.4279995 mask=1100 side=null from=8/9 reached=9/10 ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.327251..7.854666 mask=1100
+  FE t=47 now=2300..2300 E=[8-9 a=1.0 k=false s=false ah=false pl=false pt=7.568] L=[9-10 a=1.0 k=true s=false ah=false pl=false pt=8.4279995] tgt=7.568..8.4279995 mask=1110 side=null from=8/9 reached=9/10 ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 6.7408333..8.141334 mask=1110
+  FE t=48 now=2350..2350 E=[8-9 a=1.0 k=false s=false ah=false pl=false pt=7.568] L=[9-10 a=1.0 k=false s=false ah=false pl=false pt=8.4279995] tgt=7.568..8.4279995 mask=1000 side=null from=8/9 reached=9/10 ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995)
+  FE advance from 7.016556..8.4279995 mask=1000
+  FE t=49 now=2400..2400 E=[8-9 a=1.0 k=false s=false ah=false pl=false pt=7.568] L=[9-10 a=1.0 k=false s=false ah=true pl=false pt=8.4279995] tgt=7.5679994..9.288 mask=1000 side=null from=8/10 reached=9/11 ent= (8,1725,1825,6.7079997) (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.20037..8.4279995 mask=1000
+  FE t=50 now=2450..2450 E=[9-10 a=1.0 k=false s=false ah=false pl=false pt=8.4279995] L=[10-11 a=1.0 k=true s=false ah=false pl=false pt=9.288] tgt=8.4279995..9.288 mask=1100 side=null from=9/10 reached=10/11 ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.3229127..8.714665 mask=1100
+  FE t=51 now=2500..2500 E=[9-10 a=1.0 k=false s=false ah=false pl=false pt=8.4279995] L=[10-11 a=1.0 k=true s=false ah=false pl=false pt=9.288] tgt=8.4279995..9.288 mask=1110 side=null from=9/10 reached=10/11 ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.6912746..9.001333 mask=1110
+  FE t=52 now=2550..2550 E=[9-10 a=1.0 k=false s=false ah=false pl=false pt=8.4279995] L=[10-11 a=1.0 k=false s=false ah=false pl=false pt=9.288] tgt=8.4279995..9.288 mask=1000 side=null from=9/10 reached=10/11 ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288)
+  FE advance from 7.9368496..9.288 mask=1000
+  FE t=53 now=2600..2600 E=[9-10 a=1.0 k=false s=false ah=false pl=false pt=8.4279995] L=[10-11 a=1.0 k=false s=false ah=true pl=false pt=9.288] tgt=8.4279995..10.148001 mask=1000 side=null from=9/11 reached=10/12 ent= (9,1925,2025,7.568) (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.100565..9.288 mask=1000
+  FE t=54 now=2650..2650 E=[10-11 a=1.0 k=false s=false ah=false pl=false pt=9.288] L=[11-12 a=1.0 k=true s=false ah=false pl=false pt=10.148] tgt=9.288..10.148001 mask=1100 side=null from=10/11 reached=11/12 ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.20971..9.574666 mask=1100
+  FE t=55 now=2700..2700 E=[10-11 a=1.0 k=false s=false ah=false pl=false pt=9.288] L=[11-12 a=1.0 k=true s=false ah=false pl=false pt=10.148] tgt=9.288..10.148001 mask=1110 side=null from=10/11 reached=11/12 ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.5691395..9.861334 mask=1110
+  FE t=56 now=2750..2750 E=[10-11 a=1.0 k=false s=false ah=false pl=false pt=9.288] L=[11-12 a=1.0 k=false s=false ah=false pl=false pt=10.148] tgt=9.288..10.148001 mask=1000 side=null from=10/11 reached=11/12 ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148)
+  FE advance from 8.80876..10.148001 mask=1000
+  FE t=57 now=2800..2800 E=[10-11 a=1.0 k=false s=false ah=false pl=false pt=9.288] L=[11-12 a=1.0 k=false s=false ah=true pl=false pt=10.148] tgt=9.288..11.008001 mask=1000 side=null from=10/12 reached=11/13 ent= (10,2125,2225,8.4279995) (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 8.968506..10.148001 mask=1000
+  FE t=58 now=2850..2850 E=[11-12 a=1.0 k=false s=false ah=false pl=false pt=10.148] L=[12-13 a=1.0 k=true s=false ah=false pl=false pt=11.008] tgt=10.148..11.008 mask=1100 side=null from=11/12 reached=12/13 ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 9.075004..10.434667 mask=1100
+  FE t=59 now=2900..2900 E=[11-12 a=1.0 k=false s=false ah=false pl=false pt=10.148] L=[12-13 a=1.0 k=true s=false ah=false pl=false pt=11.008] tgt=10.148..11.008 mask=1110 side=null from=11/12 reached=12/13 ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 9.432669..10.721334 mask=1110
+  FE t=60 now=2950..2950 E=[11-12 a=1.0 k=false s=false ah=false pl=false pt=10.148] L=[12-13 a=1.0 k=false s=false ah=false pl=false pt=11.008] tgt=10.148..11.008 mask=1000 side=null from=11/12 reached=12/13 ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008)
+  FE advance from 9.671112..11.008001 mask=1000
+  FE t=61 now=3000..3000 E=[11-12 a=1.0 k=false s=false ah=false pl=false pt=10.148] L=[12-13 a=1.0 k=false s=false ah=true pl=false pt=11.008] tgt=10.147999..11.868 mask=1000 side=null from=11/13 reached=12/14 ent= (11,2325,2425,9.288) (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 9.830073..11.008 mask=1000
+  FE t=62 now=3050..3050 E=[12-13 a=1.0 k=false s=false ah=false pl=false pt=11.008] L=[13-14 a=1.0 k=true s=false ah=false pl=false pt=11.868] tgt=11.007999..11.868 mask=1100 side=null from=12/13 reached=13/14 ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 9.9360485..11.294666 mask=1100
+  FE t=63 now=3100..3100 E=[12-13 a=1.0 k=false s=false ah=false pl=false pt=11.008] L=[13-14 a=1.0 k=true s=false ah=false pl=false pt=11.868] tgt=11.007999..11.868 mask=1110 side=null from=12/13 reached=13/14 ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 10.2933655..11.581333 mask=1110
+  FE t=64 now=3150..3150 E=[12-13 a=1.0 k=false s=false ah=false pl=false pt=11.008] L=[13-14 a=1.0 k=false s=false ah=false pl=false pt=11.868] tgt=11.007999..11.868 mask=1000 side=null from=12/13 reached=13/14 ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868)
+  FE advance from 10.531578..11.868 mask=1000
+  FE t=65 now=3200..3200 E=[12-13 a=1.0 k=false s=false ah=false pl=false pt=11.008] L=[13-14 a=1.0 k=false s=false ah=true pl=false pt=11.868] tgt=11.007999..12.728001 mask=1000 side=null from=12/14 reached=13/15 ent= (12,2525,2625,10.148) (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.690384..11.868 mask=1000
+  FE t=66 now=3250..3250 E=[13-14 a=1.0 k=false s=false ah=false pl=false pt=11.868] L=[14-15 a=1.0 k=true s=false ah=false pl=false pt=12.728001] tgt=11.868..12.728001 mask=1100 side=null from=13/14 reached=14/15 ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 10.796256..12.154666 mask=1100
+  FE t=67 now=3300..3300 E=[13-14 a=1.0 k=false s=false ah=false pl=false pt=11.868] L=[14-15 a=1.0 k=true s=false ah=false pl=false pt=12.728001] tgt=11.868..12.728001 mask=1110 side=null from=13/14 reached=14/15 ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 11.153503..12.441334 mask=1110
+  FE t=68 now=3350..3350 E=[13-14 a=1.0 k=false s=false ah=false pl=false pt=11.868] L=[14-15 a=1.0 k=false s=false ah=false pl=false pt=12.728001] tgt=11.868..12.728001 mask=1000 side=null from=13/14 reached=14/15 ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001)
+  FE advance from 11.39167..12.728001 mask=1000
+  FE t=69 now=3400..3400 E=[13-14 a=1.0 k=false s=false ah=false pl=false pt=11.868] L=[14-15 a=1.0 k=false s=false ah=true pl=false pt=12.728001] tgt=11.868..13.588001 mask=1000 side=null from=13/15 reached=14/16 ent= (13,2725,2825,11.008) (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.550446..12.728001 mask=1000
+  FE t=70 now=3450..3450 E=[14-15 a=1.0 k=false s=false ah=false pl=false pt=12.728001] L=[15-16 a=1.0 k=true s=false ah=false pl=false pt=13.588] tgt=12.728001..13.588001 mask=1100 side=null from=14/15 reached=15/16 ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 11.656297..13.014667 mask=1100
+  FE t=71 now=3500..3500 E=[14-15 a=1.0 k=false s=false ah=false pl=false pt=12.728001] L=[15-16 a=1.0 k=true s=false ah=false pl=false pt=13.588] tgt=12.728001..13.588001 mask=1110 side=null from=14/15 reached=15/16 ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 12.013532..13.301333 mask=1110
+  FE t=72 now=3550..3550 E=[14-15 a=1.0 k=false s=false ah=false pl=false pt=12.728001] L=[15-16 a=1.0 k=false s=false ah=false pl=false pt=13.588] tgt=12.728001..13.588001 mask=1000 side=null from=14/15 reached=15/16 ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588)
+  FE advance from 12.251688..13.588001 mask=1000
+  FE t=73 now=3600..3600 E=[14-15 a=1.0 k=false s=false ah=false pl=false pt=12.728001] L=[15-16 a=1.0 k=false s=false ah=true pl=false pt=13.588] tgt=12.728001..14.448002 mask=1000 side=null from=14/16 reached=15/17 ent= (14,2925,3025,11.868) (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.410459..13.588 mask=1000
+  FE t=74 now=3650..3650 E=[15-16 a=1.0 k=false s=false ah=false pl=false pt=13.588] L=[16-17 a=1.0 k=true s=false ah=false pl=false pt=14.448001] tgt=13.588..14.448001 mask=1100 side=null from=15/16 reached=16/17 ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.516305..13.874667 mask=1100
+  FE t=75 now=3700..3700 E=[15-16 a=1.0 k=false s=false ah=false pl=false pt=13.588] L=[16-17 a=1.0 k=true s=false ah=false pl=false pt=14.448001] tgt=13.588..14.448001 mask=1110 side=null from=15/16 reached=16/17 ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 12.873537..14.161333 mask=1110
+  FE t=76 now=3750..3750 E=[15-16 a=1.0 k=false s=false ah=false pl=false pt=13.588] L=[16-17 a=1.0 k=false s=false ah=false pl=false pt=14.448001] tgt=13.588..14.448001 mask=1000 side=null from=15/16 reached=16/17 ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001)
+  FE advance from 13.111692..14.448 mask=1000
+  FE t=77 now=3800..3800 E=[15-16 a=1.0 k=false s=false ah=false pl=false pt=13.588] L=[16-17 a=1.0 k=false s=false ah=true pl=false pt=14.448001] tgt=13.587999..15.308001 mask=1000 side=null from=15/17 reached=16/18 ent= (15,3125,3225,12.728001) (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.27046..14.448 mask=1000
+  FE t=78 now=3850..3850 E=[16-17 a=1.0 k=false s=false ah=false pl=false pt=14.448001] L=[17-18 a=1.0 k=true s=false ah=false pl=false pt=15.308001] tgt=14.448..15.308001 mask=1100 side=null from=16/17 reached=17/18 ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.376306..14.734666 mask=1100
+  FE t=79 now=3900..3900 E=[16-17 a=1.0 k=false s=false ah=false pl=false pt=14.448001] L=[17-18 a=1.0 k=true s=false ah=false pl=false pt=15.308001] tgt=14.448..15.308001 mask=1110 side=null from=16/17 reached=17/18 ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.733538..15.021334 mask=1110
+  FE t=80 now=3950..3950 E=[16-17 a=1.0 k=false s=false ah=false pl=false pt=14.448001] L=[17-18 a=1.0 k=false s=false ah=false pl=false pt=15.308001] tgt=14.448..15.308001 mask=1000 side=null from=16/17 reached=17/18 ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001)
+  FE advance from 13.971691..15.308001 mask=1000
+  FE t=81 now=4000..4000 E=[16-17 a=1.0 k=false s=false ah=false pl=false pt=14.448001] L=[17-18 a=1.0 k=false s=false ah=true pl=false pt=15.308001] tgt=14.448..16.168001 mask=1000 side=null from=16/18 reached=17/19 ent= (16,3325,3425,13.588) (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.13046..15.308 mask=1000
+  FE t=82 now=4050..4050 E=[17-18 a=1.0 k=false s=false ah=false pl=false pt=15.308001] L=[18-19 a=1.0 k=true s=false ah=false pl=false pt=16.168001] tgt=15.308001..16.168001 mask=1100 side=null from=17/18 reached=18/19 ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.236306..15.5946665 mask=1100
+  FE t=83 now=4100..4100 E=[17-18 a=1.0 k=false s=false ah=false pl=false pt=15.308001] L=[18-19 a=1.0 k=true s=false ah=false pl=false pt=16.168001] tgt=15.308001..16.168001 mask=1110 side=null from=17/18 reached=18/19 ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.593538..15.881334 mask=1110
+  FE t=84 now=4150..4150 E=[17-18 a=1.0 k=false s=false ah=false pl=false pt=15.308001] L=[18-19 a=1.0 k=false s=false ah=false pl=false pt=16.168001] tgt=15.308001..16.168001 mask=1000 side=null from=17/18 reached=18/19 ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001)
+  FE advance from 14.83169..16.168001 mask=1000
+  FE t=85 now=4200..4200 E=[17-18 a=1.0 k=false s=false ah=false pl=false pt=15.308001] L=[18-19 a=1.0 k=false s=false ah=true pl=false pt=16.168001] tgt=15.308..17.028 mask=1000 side=null from=17/19 reached=18/20 ent= (17,3525,3625,14.448001) (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 14.99046..16.168001 mask=1000
+  FE t=86 now=4250..4250 E=[18-19 a=1.0 k=false s=false ah=false pl=false pt=16.168001] L=[19-20 a=1.0 k=true s=false ah=false pl=false pt=17.028] tgt=16.168..17.028 mask=1100 side=null from=18/19 reached=19/20 ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 15.096306..16.454666 mask=1100
+  FE t=87 now=4300..4300 E=[18-19 a=1.0 k=false s=false ah=false pl=false pt=16.168001] L=[19-20 a=1.0 k=true s=false ah=false pl=false pt=17.028] tgt=16.168..17.028 mask=1110 side=null from=18/19 reached=19/20 ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 15.453537..16.741333 mask=1110
+  FE t=88 now=4350..4350 E=[18-19 a=1.0 k=false s=false ah=false pl=false pt=16.168001] L=[19-20 a=1.0 k=false s=false ah=false pl=false pt=17.028] tgt=16.168..17.028 mask=1000 side=null from=18/19 reached=19/20 ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028)
+  FE advance from 15.691692..17.028 mask=1000
+  FE t=89 now=4400..4400 E=[18-19 a=1.0 k=false s=false ah=false pl=false pt=16.168001] L=[19-20 a=1.0 k=false s=false ah=true pl=false pt=17.028] tgt=16.168..17.888 mask=1000 side=null from=18/20 reached=19/21 ent= (18,3725,3825,15.308001) (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 15.850461..17.028 mask=1000
+  FE t=90 now=4450..4450 E=[19-20 a=1.0 k=false s=false ah=false pl=false pt=17.028] L=[20-21 a=1.0 k=true s=false ah=false pl=false pt=17.888] tgt=17.028..17.888 mask=1100 side=null from=19/20 reached=20/21 ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 15.956307..17.314667 mask=1100
+  FE t=91 now=4500..4500 E=[19-20 a=1.0 k=false s=false ah=false pl=false pt=17.028] L=[20-21 a=1.0 k=true s=false ah=false pl=false pt=17.888] tgt=17.028..17.888 mask=1110 side=null from=19/20 reached=20/21 ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 16.313538..17.601334 mask=1110
+  FE t=92 now=4550..4550 E=[19-20 a=1.0 k=false s=false ah=false pl=false pt=17.028] L=[20-21 a=1.0 k=false s=false ah=false pl=false pt=17.888] tgt=17.028..17.888 mask=1000 side=null from=19/20 reached=20/21 ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888)
+  FE advance from 16.55169..17.888 mask=1000
+  FE t=93 now=4600..4600 E=[19-20 a=1.0 k=false s=false ah=false pl=false pt=17.028] L=[20-21 a=1.0 k=false s=false ah=true pl=false pt=17.888] tgt=17.028..18.748001 mask=1000 side=null from=19/21 reached=20/22 ent= (19,3925,4025,16.168001) (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.710459..17.887999 mask=1000
+  FE t=94 now=4650..4650 E=[20-21 a=1.0 k=false s=false ah=false pl=false pt=17.888] L=[21-22 a=1.0 k=true s=false ah=false pl=false pt=18.748001] tgt=17.888..18.748001 mask=1100 side=null from=20/21 reached=21/22 ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 16.816305..18.174665 mask=1100
+  FE t=95 now=4700..4700 E=[20-21 a=1.0 k=false s=false ah=false pl=false pt=17.888] L=[21-22 a=1.0 k=true s=false ah=false pl=false pt=18.748001] tgt=17.888..18.748001 mask=1110 side=null from=20/21 reached=21/22 ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 17.173536..18.461332 mask=1110
+  FE t=96 now=4750..4750 E=[20-21 a=1.0 k=false s=false ah=false pl=false pt=17.888] L=[21-22 a=1.0 k=false s=false ah=false pl=false pt=18.748001] tgt=17.888..18.748001 mask=1000 side=null from=20/21 reached=21/22 ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001)
+  FE advance from 17.41169..18.748001 mask=1000
+  FE t=97 now=4800..4800 E=[20-21 a=1.0 k=false s=false ah=false pl=false pt=17.888] L=[21-22 a=1.0 k=false s=false ah=true pl=false pt=18.748001] tgt=17.888..19.608002 mask=1000 side=null from=20/22 reached=21/23 ent= (20,4125,4225,17.028) (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.57046..18.748 mask=1000
+  FE t=98 now=4850..4850 E=[21-22 a=1.0 k=false s=false ah=false pl=false pt=18.748001] L=[22-23 a=1.0 k=true s=false ah=false pl=false pt=19.608] tgt=18.748001..19.608002 mask=1100 side=null from=21/22 reached=22/23 ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 17.676306..19.034666 mask=1100
+  FE t=99 now=4900..4900 E=[21-22 a=1.0 k=false s=false ah=false pl=false pt=18.748001] L=[22-23 a=1.0 k=true s=false ah=false pl=false pt=19.608] tgt=18.748001..19.608002 mask=1110 side=null from=21/22 reached=22/23 ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 18.033537..19.321333 mask=1110
+  FE t=100 now=4950..4950 E=[21-22 a=1.0 k=false s=false ah=false pl=false pt=18.748001] L=[22-23 a=1.0 k=false s=false ah=false pl=false pt=19.608] tgt=18.748001..19.608002 mask=1000 side=null from=21/22 reached=22/23 ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608)
+  FE advance from 18.27169..19.608002 mask=1000
+  FE t=101 now=5000..5000 E=[21-22 a=1.0 k=false s=false ah=false pl=false pt=18.748001] L=[22-23 a=1.0 k=false s=false ah=true pl=false pt=19.608] tgt=18.748001..20.468002 mask=1000 side=null from=21/23 reached=22/24 ent= (21,4325,4425,17.888) (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.43046..19.608 mask=1000
+  FE t=102 now=5050..5050 E=[22-23 a=1.0 k=false s=false ah=false pl=false pt=19.608] L=[23-24 a=1.0 k=true s=false ah=false pl=false pt=20.468] tgt=19.608..20.468 mask=1100 side=null from=22/23 reached=23/24 ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.536306..19.894667 mask=1100
+  FE t=103 now=5100..5100 E=[22-23 a=1.0 k=false s=false ah=false pl=false pt=19.608] L=[23-24 a=1.0 k=true s=false ah=false pl=false pt=20.468] tgt=19.608..20.468 mask=1110 side=null from=22/23 reached=23/24 ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 18.893538..20.181334 mask=1110
+  FE t=104 now=5150..5150 E=[22-23 a=1.0 k=false s=false ah=false pl=false pt=19.608] L=[23-24 a=1.0 k=false s=false ah=false pl=false pt=20.468] tgt=19.608..20.468 mask=1000 side=null from=22/23 reached=23/24 ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468)
+  FE advance from 19.131691..20.468002 mask=1000
+  FE t=105 now=5200..5200 E=[22-23 a=1.0 k=false s=false ah=false pl=false pt=19.608] L=[23-24 a=1.0 k=false s=false ah=true pl=false pt=20.468] tgt=19.608..21.328001 mask=1000 side=null from=22/24 reached=23/25 ent= (22,4525,4625,18.748001) (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.29046..20.468 mask=1000
+  FE t=106 now=5250..5250 E=[23-24 a=1.0 k=false s=false ah=false pl=false pt=20.468] L=[24-25 a=1.0 k=true s=false ah=false pl=false pt=21.328001] tgt=20.468..21.328001 mask=1100 side=null from=23/24 reached=24/25 ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.396307..20.754667 mask=1100
+  FE t=107 now=5300..5300 E=[23-24 a=1.0 k=false s=false ah=false pl=false pt=20.468] L=[24-25 a=1.0 k=true s=false ah=false pl=false pt=21.328001] tgt=20.468..21.328001 mask=1110 side=null from=23/24 reached=24/25 ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.753538..21.041334 mask=1110
+  FE t=108 now=5350..5350 E=[23-24 a=1.0 k=false s=false ah=false pl=false pt=20.468] L=[24-25 a=1.0 k=false s=false ah=false pl=false pt=21.328001] tgt=20.468..21.328001 mask=1000 side=null from=23/24 reached=24/25 ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001)
+  FE advance from 19.99169..21.328001 mask=1000
+  FE t=109 now=5400..5400 E=[23-24 a=1.0 k=false s=false ah=false pl=false pt=20.468] L=[24-25 a=1.0 k=false s=false ah=true pl=false pt=21.328001] tgt=20.467999..22.188 mask=1000 side=null from=23/25 reached=24/26 ent= (23,4725,4825,19.608) (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.150461..21.328001 mask=1000
+  FE t=110 now=5450..5450 E=[24-25 a=1.0 k=false s=false ah=false pl=false pt=21.328001] L=[25-26 a=1.0 k=true s=false ah=false pl=false pt=22.188] tgt=21.328..22.188 mask=1100 side=null from=24/25 reached=25/26 ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.256306..21.614666 mask=1100
+  FE t=111 now=5500..5500 E=[24-25 a=1.0 k=false s=false ah=false pl=false pt=21.328001] L=[25-26 a=1.0 k=true s=false ah=false pl=false pt=22.188] tgt=21.328..22.188 mask=1110 side=null from=24/25 reached=25/26 ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.613537..21.901333 mask=1110
+  FE t=112 now=5550..5550 E=[24-25 a=1.0 k=false s=false ah=false pl=false pt=21.328001] L=[25-26 a=1.0 k=false s=false ah=false pl=false pt=22.188] tgt=21.328..22.188 mask=1000 side=null from=24/25 reached=25/26 ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188)
+  FE advance from 20.851688..22.188 mask=1000
+  FE t=113 now=5600..5600 E=[24-25 a=1.0 k=false s=false ah=false pl=false pt=21.328001] L=[25-26 a=1.0 k=false s=false ah=true pl=false pt=22.188] tgt=21.328..23.048 mask=1000 side=null from=24/26 reached=25/27 ent= (24,4925,5025,20.468) (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.010458..22.187998 mask=1000
+  FE t=114 now=5650..5650 E=[25-26 a=1.0 k=false s=false ah=false pl=false pt=22.188] L=[26-27 a=1.0 k=true s=false ah=false pl=false pt=23.048] tgt=22.188..23.048 mask=1100 side=null from=25/26 reached=26/27 ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.116304..22.474665 mask=1100
+  FE t=115 now=5700..5700 E=[25-26 a=1.0 k=false s=false ah=false pl=false pt=22.188] L=[26-27 a=1.0 k=true s=false ah=false pl=false pt=23.048] tgt=22.188..23.048 mask=1110 side=null from=25/26 reached=26/27 ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.473537..22.761333 mask=1110
+  FE t=116 now=5750..5750 E=[25-26 a=1.0 k=false s=false ah=false pl=false pt=22.188] L=[26-27 a=1.0 k=false s=false ah=false pl=false pt=23.048] tgt=22.188..23.048 mask=1000 side=null from=25/26 reached=26/27 ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048)
+  FE advance from 21.711693..23.048 mask=1000
+  FE t=117 now=5800..5800 E=[25-26 a=1.0 k=false s=false ah=false pl=false pt=22.188] L=[26-27 a=1.0 k=false s=false ah=true pl=false pt=23.048] tgt=22.188..23.908 mask=1000 side=null from=25/27 reached=26/28 ent= (25,5125,5225,21.328001) (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+  FE advance from 21.87046..23.048 mask=1000
+  FE t=118 now=5850..5850 E=[26-27 a=1.0 k=false s=false ah=false pl=false pt=23.048] L=[27-28 a=1.0 k=true s=false ah=false pl=false pt=23.908] tgt=23.048..23.908 mask=1100 side=null from=26/27 reached=27/28 ent= (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+  FE advance from 21.976307..23.334667 mask=1100
+  FE t=119 now=5900..5900 E=[26-27 a=1.0 k=false s=false ah=false pl=false pt=23.048] L=[27-28 a=1.0 k=true s=false ah=false pl=false pt=23.908] tgt=23.048..23.908 mask=1110 side=null from=26/27 reached=27/28 ent= (26,5325,5425,22.188) (27,5525,5625,23.048) (28,5725,5825,23.908)
+S input 34 untrusted=null set 5.348564..6.0629997 clients 5.359538 (#682)..5.745557 newest 6.0629997
+S input 35 untrusted=null set 5.586709..6.0629997 clients 5.594025 (#682)..5.8513713 newest 6.0629997
+S input 36 untrusted=null set 5.7454724..6.0629992 clients 5.7518287 (#531)..5.9571857 newest 6.7079997
+S input 37 untrusted=null set 5.8513145..6.708 clients 5.855552 (#531)..5.992457 newest 6.7079997
+S input 38 untrusted=null set 5.8513145..6.708 clients 5.961463 (#77)..6.212085 newest 6.7079997
+S input 39 untrusted=null set 5.8513145..6.708 clients 6.2103086 (#77)..6.460042 newest 6.7079997
+S input 40 untrusted=null set 5.8513145..6.708 clients 6.459154 (#77)..6.7079997 newest 7.568
+BEYOND stroll 200 250 64.0 seed 1 input 40
+S input 41 untrusted=null set 5.8513145..7.568 clients 6.54753 (#750)..6.9946666 newest 7.568
+BEYOND stroll 200 250 64.0 seed 1 input 41
+S input 42 untrusted=null set 5.8513145..7.568 clients 6.60102 (#750)..7.281333 newest 7.568
+BEYOND stroll 200 250 64.0 seed 1 input 42
+S input 43 untrusted=null set 5.8513145..7.568 clients 6.6366796 (#750)..7.568 newest 7.568
+BEYOND stroll 200 250 64.0 seed 1 input 43
+S input 44 untrusted=null set 6.136876..7.568 clients 6.660528 (#653)..7.568 newest 8.4279995
+BEYOND stroll 200 250 64.0 seed 1 input 44
+S input 45 untrusted=null set 6.327251..7.854666 clients 6.676754 (#743)..7.854666 newest 8.4279995
+S input 46 untrusted=null set 6.7408333..8.141334 clients 6.973836 (#743)..8.141333 newest 8.4279995
+BEYOND stroll 200 250 64.0 seed 2 input 40
+BEYOND stroll 200 250 64.0 seed 2 input 41
+BEYOND stroll 200 250 64.0 seed 2 input 42
+BEYOND stroll 200 250 64.0 seed 2 input 43
+BEYOND stroll 200 250 64.0 seed 2 input 44
+BEYOND stroll 200 250 64.0 seed 3 input 40
+BEYOND stroll 200 250 64.0 seed 3 input 41
+BEYOND stroll 200 250 64.0 seed 3 input 42
+BEYOND stroll 200 250 64.0 seed 3 input 43
+BEYOND stroll 200 250 64.0 seed 3 input 44
+stroll 200 250 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 200 250 70.0: 451 of 190548 client places outside the set, by up to 0.024661941
+stroll 200 450 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 200 450 70.0: 862 of 190548 client places outside the set, by up to 0.023862353
+stroll 200 900 64.0: 0 of 190548 client places outside the set, by up to 0.0
+stroll 200 900 70.0: 499 of 190548 client places outside the set, by up to 0.023840567
+burst 50 x2: 7076 of 190548 client places outside the set, by up to 0.070663854
+burst 50 x3: 1041 of 190548 client places outside the set, by up to 0.20489638
+burst 50 x4: 2154 of 190548 client places outside the set, by up to 0.16600935
+burst 100 x2: 6396 of 190548 client places outside the set, by up to 0.18107042
+burst 100 x3: 15739 of 190548 client places outside the set, by up to 0.015302913
+burst 100 x4: 11827 of 190548 client places outside the set, by up to 0.21893638
+burst 50 x4 70: 0 of 190548 client places outside the set, by up to 0.0
+burst 100 x3 70: 0 of 190548 client places outside the set, by up to 0.0
+burst 100 x4 70: 0 of 190548 client places outside the set, by up to 0.0
+PASS theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients 3374 ms
+0 failed
