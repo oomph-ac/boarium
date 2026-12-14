@@ -3,15 +3,20 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.entity.component.PredictedMovementComponent;
 import ac.boar.anticheat.prediction.vehicle.FollowerEnvelope;
 import ac.boar.anticheat.prediction.vehicle.PositionSet;
+import ac.boar.anticheat.util.math.MoveHull;
+import ac.boar.anticheat.util.math.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.LongFunction;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,7 +116,7 @@ class PredictedMovementTest {
     // late: where the client showed the mob 2 ticks before, which a backtrack shows now. boarTick: the input by Boar's count. newest: the newest move Boar
     // had, and newestTick the input its answer came after.
     private record Sample(long tick, float[] client, float[] clientBefore, float[] late, PositionSet shown, PositionSet render, String untrusted,
-                          List<float[]> cover, long boarTick, float[] newest, long newestTick) {}
+                          List<float[]> cover, Predicate<float[]> missOutside, long boarTick, float[] newest, long newestTick) {}
 
     // What Boar saw, in order: a move ({when it was sent, the input its answer came after} and its place), or an input (its tick).
     private record Seen(long[] move, float[] place, long tick) {}
@@ -261,7 +266,7 @@ class PredictedMovementTest {
             final FollowerEnvelope envelope = component.envelope();
             samples.add(new Sample(message.tick, clientAfterTick.get((int) message.tick), message.tick == 0 ? null : clientAfterTick.get((int) message.tick - 1),
                     clientAfterTick.get((int) Math.max(0, message.tick - 2)), envelope.shownSet().copy(), envelope.renderSet().copy(), component.untrustedReason(boarTick),
-                    envelope.shownSet().cover(0.125F, 16), boarTick, newest, newestTick));
+                    envelope.shownSet().cover(0.125F, 16), missOutside(component, boarTick), boarTick, newest, newestTick));
         }
         return samples;
     }
@@ -369,6 +374,60 @@ class PredictedMovementTest {
             worst = Math.max(worst, worstExcess(run(path, net, seed, 12)));
         }
         return worst;
+    }
+
+    // Where Reach can report a miss from, past the shown set: certainly outside the hull of the moves the client can blend between. Nowhere while a move is
+    // off the ground.
+    private static Predicate<float[]> missOutside(final PredictedMovementComponent component, final long tick) {
+        final List<float[]> moves = component.groundMoves(tick);
+        return moves == null ? p -> false : p -> new MoveHull(moves, 0, 0, 0).distanceAtLeast(new Vec3(p[0], p[1], p[2]), SLACK, 0) > SLACK;
+    }
+
+    private static void assertNoMissReport(final LongFunction<float[]> path, final Net net) {
+        for (long seed = 1; seed <= 5; seed++) {
+            for (final Sample sample : run(path, net, seed, 12)) {
+                if (sample.tick >= 40 && sample.shown.excess(sample.client[0], sample.client[1], sample.client[2], SLACK) > 0) {
+                    assertFalse(sample.missOutside.test(sample.client), net + " seed " + seed + " tick " + sample.tick + ": " + Arrays.toString(sample.client));
+                }
+            }
+        }
+    }
+
+    // 170 moves held and then answered together after one input, more than the cap keeps: they give no miss report for RECENT_TICKS (40) of the player's
+    // inputs after that one, and then they do again, though no move comes after them, as while the next answers are held.
+    @Test
+    void movesPastTheCapLeaveTheMissReportQuietFor40InputsOnly() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (int i = 1; i <= 170; i++) {
+            component.addMove(i * TICK, 100, 0.1F * i, 64, 0, 0, true, false);
+        }
+        for (long tick = 101; tick <= 200; tick++) {
+            component.tick(0, tick, false);
+            assertEquals(tick <= 140, component.groundMoves(tick) == null, "input " + tick);
+        }
+    }
+
+    // With downlink jitter up to 200 ms the client can show the mob well outside the set, trusted or not, but not outside the hull of the moves it can blend
+    // between, which bounds where Reach reports a miss from.
+    @Test
+    void theRecentMovesHoldTheClientUnderDownlinkJitter() {
+        for (final Net net : new Net[]{Net.of(100, 100).gaps(200), Net.of(100, 200).gaps(200), Net.of(300, 200).gaps(200), Net.of(100, 200).upJitter(100),
+                Net.of(100, 100).bursts(3)}) {
+            for (final LongFunction<float[]> path : List.of(RUN, SPRINT, KNOCKBACK)) {
+                assertNoMissReport(path, net);
+            }
+        }
+    }
+
+    // A hovering mob, moves 100 ms apart, then 300 ms later a jump of 10 blocks, and again. The client can pick the two entries it holds with a step below 0
+    // and show the mob behind both, away from the jump (tickNextPosition 1047fff08). Reach must not report a miss from there.
+    @Test
+    void reportsNoMissOnAHoveringMobThatJumps() {
+        final LongFunction<float[]> hover = t -> new float[]{0.0002F * t / MS + 10 * ((t / MS - 10) / 1300), 70, 0};
+        final long[] gaps = {100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 300};
+        for (final Net net : new Net[]{Net.of(0, 0).gaps(gaps), Net.of(100, 0).gaps(gaps), Net.of(100, 30).gaps(gaps), Net.of(100, 200).gaps(gaps)}) {
+            assertNoMissReport(hover, net);
+        }
     }
 
     // Where the client showed the mob 2 ticks before, with moves 50 or 200 ms apart, is outside the set.

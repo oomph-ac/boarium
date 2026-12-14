@@ -4,6 +4,7 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.entity.component.PredictedMovementComponent;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.prediction.vehicle.FollowerEnvelope;
 import ac.boar.anticheat.prediction.vehicle.PositionSet;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
@@ -16,7 +17,9 @@ import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
+import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
@@ -25,11 +28,14 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BoarRemoteActorReachTest extends BoarSessionBase {
     private static final float EYES = 1.62001F;
     private static final long MOB_RUNTIME_ID = 30;
+    private static final long FAR_RUNTIME_ID = 100;
+    private static final long PLAYER_RUNTIME_ID = 31;
 
     // A mob the server moves. A pig can be ridden, so Boar also keeps a vehicle's history of it. A cow cannot.
     private record Mob(String identifier, float halfWidth, float height) {}
@@ -66,8 +74,12 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
 
     // How far each move of the walk takes the mob, in blocks.
     private float step = 1;
+    // Whether the server's moves put the mob on the ground. Reach reports a look that misses only while every move it bounds the client by is on the ground.
+    private boolean onGround;
     // How late each input leaves after the client's tick, at least and at most, in ms.
     private long[] inputLateMs = {0, 0};
+    // The most each move reaches the client later than it left the server, in ms. Its latency answer waits as long.
+    private long downJitterMs;
     private final Random random = new Random(1);
 
     // Where the player looks and hits: where the client shows the mob, where the server had it 1.5 seconds ago, where a client the hold behind would show it,
@@ -171,6 +183,30 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         });
         assertTrue(attacks[0] >= 3, attacks[0] + " attacks");
         assertEquals(0, this.attacksToServer);
+        this.assertNothingFailed();
+    }
+
+    // Moves 200 ms apart reach the client up to 30 ms late, each by its own amount, so the client's time between moves is not Boar's. The player hits the
+    // cow where the client shows it, within 2.6 blocks. Reach flags none of the hits, with mitigations on and off.
+    @Test
+    void flagsNoHitWhereTheClientShowsTheCowWithDownlinkJitter() throws Exception {
+        this.stand();
+        this.assertNoFlagWithDownlinkJitter();
+    }
+
+    @Test
+    void flagsNoHitWhereTheClientShowsTheCowWithDownlinkJitterAndMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.assertNoFlagWithDownlinkJitter();
+    }
+
+    private void assertNoFlagWithDownlinkJitter() throws Exception {
+        this.downJitterMs = 30;
+        int[] attacks = new int[1];
+        List<String> reach = this.reachWhile(() -> attacks[0] = this.walkTheMob(Aim.SHOWN, (shown, server, aimed) -> shown <= 2.6F));
+        assertTrue(attacks[0] >= 3, attacks[0] + " attacks");
+        assertTrue(reach.isEmpty(), reach.toString());
         this.assertNothingFailed();
     }
 
@@ -289,6 +325,29 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player hits the cow where the client shows it, 8 or more blocks away, past the end of the look Reach traces. Reach flags it with mitigations on and off.
+    @Test
+    void flagsHitsFrom8BlocksAway() throws Exception {
+        this.stand();
+        this.assertFlagsHitsFrom8BlocksAway();
+    }
+
+    @Test
+    void flagsHitsFrom8BlocksAwayWithMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.assertFlagsHitsFrom8BlocksAway();
+    }
+
+    private void assertFlagsHitsFrom8BlocksAway() throws Exception {
+        this.onGround = true;
+        int[] attacks = new int[1];
+        List<String> reach = this.reachWhile(() -> attacks[0] = this.walkTheMob(Aim.SHOWN, (shown, server, aimed) -> shown >= 8));
+        assertTrue(attacks[0] >= 3, attacks[0] + " attacks");
+        assertFalse(reach.isEmpty());
+        this.assertNothingFailed();
+    }
+
     // With mitigations off, the player attacks a cow 4 blocks away three times before one input. Reach checks all three. The first fail only fills Reach's buffer, so the second and third flag.
     @Test
     void checksEachOfThreeAttacksBeforeAnInputWithMitigationsOff() throws Exception {
@@ -401,6 +460,384 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         assertEquals(24, untrusted);
     }
 
+    // The server teleports a cow from 1.5 to 11.5 blocks in front of the player. The client glides across from its last move, and the player hits the cow
+    // where the client shows it on the way, within reach. Boar does not trust the cow's shown set then, so Reach takes only the cow's own boxes, far
+    // away, and holds the hits back. It flags none.
+    @Test
+    void holdsBackButDoesNotFlagHitsAlongATeleportsGlide() throws Exception {
+        this.stand();
+        assertEquals(List.of(), this.hitAlongATeleportsGlide());
+        assertEquals(0, this.attacksToServer);
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void doesNotFlagHitsAlongATeleportsGlideWithMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        assertEquals(List.of(), this.hitAlongATeleportsGlide());
+        this.assertNothingFailed();
+    }
+
+    // Adds the cow 1.5 blocks in front of the player and moves it a little every 400 ms, then teleports it 10 blocks on. Before each input the player attacks
+    // the cow while the client shows it within reach on the way. Returns the Reach flags while the cow glides.
+    private List<String> hitAlongATeleportsGlide() throws Exception {
+        final float startX = this.feet.x + 1.5F;
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(startX, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        long arrived = System.nanoTime();
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        ClientPredictedMovement client = new ClientPredictedMovement(new float[]{startX, this.feet.y, this.feet.z});
+        client.add(arrived, new float[]{startX, this.feet.y, this.feet.z}, false);
+        for (int i = 0; i < 40; i++) {
+            if (i % 8 == 0) {
+                float x = startX + 0.05F * (i / 8 + 1);
+                this.move(x, false);
+                client.add(System.nanoTime(), new float[]{x, this.feet.y, this.feet.z}, false);
+            }
+            this.answerOthers();
+            this.nextTick();
+            client.tick(System.nanoTime());
+            this.input(client.position()[0]);
+        }
+        final int[] attacks = {0};
+        List<String> reach = this.reachWhile(() -> {
+            float to = this.feet.x + 11.5F;
+            this.move(to, true);
+            client.add(System.nanoTime(), new float[]{to, this.feet.y, this.feet.z}, false);
+            for (int i = 0; i < 30; i++) {
+                this.answerOthers();
+                this.nextTick();
+                long now = System.nanoTime();
+                float shownX = client.position()[0];
+                if (shownX > startX + 0.3F && this.distance(shownX) <= 2.9F) {
+                    this.client.session.get().sendPacket(attack());
+                    attacks[0]++;
+                }
+                client.tick(now);
+                this.input(shownX);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.input(this.feet.x + 20);
+            return null;
+        });
+        assertTrue(attacks[0] >= 2, attacks[0] + " attacks");
+        return reach;
+    }
+
+    // The server teleports a cow from 5.5 to 14.5 blocks in front of the player, out of reach all the way, and the player keeps hitting it as if it were
+    // 3 blocks away. Boar does not trust the cow's shown set while the client glides across, but every place the client can show it is out of reach, so
+    // Reach flags the hits and holds them back.
+    @Test
+    void flagsHitsOnACowTeleportedOutOfReach() throws Exception {
+        this.stand();
+        this.onGround = true;
+        final float startX = this.feet.x + 5.5F;
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(startX, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        for (int i = 0; i < 16; i++) {
+            if (i % 4 == 0) {
+                this.move(startX + 0.05F * (i / 4 + 1), false);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.input(startX);
+        }
+        final float nearX = this.feet.x + 3 + this.mob.halfWidth();
+        List<String> reach = this.reachWhile(() -> {
+            this.move(this.feet.x + 14.5F, true);
+            for (int i = 0; i < 12; i++) {
+                this.answerOthers();
+                this.nextTick();
+                this.client.session.get().sendPacket(attack());
+                this.input(nearX);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.input(nearX);
+            return null;
+        });
+        assertFalse(reach.isEmpty());
+        assertEquals(0, this.attacksToServer);
+        this.assertNothingFailed();
+    }
+
+    // A cow walks on the ground along a line that passes 6 blocks from the player, a quarter block a tick. With mitigations off the player hits it each tick
+    // with a look straight up, which misses every box. The box around the cow's moves of the last 2 seconds comes within reach, but the moves stay 6 blocks
+    // away, so Reach reports the hits.
+    @Test
+    void reportsHitsWithNoLookOnACowPassing6BlocksAway() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.onGround = true;
+        final float half = (float) Math.sqrt(0.5);
+        // Along the line (1, 1) / sqrt 2, 6 blocks out along (1, -1) / sqrt 2.
+        final float[] along = {-6};
+        final Callable<Void> moveOn = () -> {
+            this.moveTo(this.feet.x + (6 + along[0]) * half, this.feet.z + (along[0] - 6) * half, false);
+            along[0] += 0.25F;
+            return null;
+        };
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(this.feet.x, this.feet.y, this.feet.z - 6 * 2 * half));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        List<String> reach = this.reachWhile(() -> {
+            for (int i = 0; i < 48; i++) {
+                moveOn.call();
+                this.answerOthers();
+                this.nextTick();
+                if (i >= 40) {
+                    this.client.session.get().sendPacket(attack());
+                }
+                this.inputWithLook(-89, 0);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.inputWithLook(-89, 0);
+            return null;
+        });
+        assertFalse(reach.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A cow 20 blocks away, past where Boar ticks its moves. With mitigations off the player hits it with a look straight up. Reach reports the hits from
+    // the cow's moves.
+    @Test
+    void reportsHitsWithNoLookOnACow20BlocksAway() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.onGround = true;
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(this.feet.x + 20, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        List<String> reach = this.reachWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                if (i < 4) {
+                    this.move(this.feet.x + 20 + 0.1F * (i + 1), false);
+                }
+                this.answerOthers();
+                this.nextTick();
+                if (i >= 8) {
+                    this.client.session.get().sendPacket(attack());
+                }
+                this.inputWithLook(-89, 0);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.inputWithLook(-89, 0);
+            return null;
+        });
+        assertFalse(reach.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A cow on the ground stands with its box 3.6 blocks from the player's eyes, half a block past reach. The player hits it with a look straight up, which
+    // misses every box. Reach reports the hits, with mitigations on and off: no place the client can show the cow comes within reach.
+    @Test
+    void reportsHitsWithNoLookOnACowHalfABlockPastReach() throws Exception {
+        this.stand();
+        this.assertReportsHitsHalfABlockPastReach();
+    }
+
+    @Test
+    void reportsHitsWithNoLookOnACowHalfABlockPastReachWithMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.assertReportsHitsHalfABlockPastReach();
+    }
+
+    private void assertReportsHitsHalfABlockPastReach() throws Exception {
+        this.onGround = true;
+        final float x = this.feet.x + 3.6F + this.mob.halfWidth();
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(x, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        List<String> reach = this.reachWhile(() -> {
+            for (int i = 0; i < 40; i++) {
+                if (i % 4 == 0 && i < 16) {
+                    this.move(x, false);
+                }
+                this.answerOthers();
+                this.nextTick();
+                if (i >= 30) {
+                    this.client.session.get().sendPacket(attack());
+                }
+                this.inputWithLook(-89, 0);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.inputWithLook(-89, 0);
+            return null;
+        });
+        assertFalse(reach.isEmpty());
+        assertEquals(this.player.disableMitigations() ? 10 : 0, this.attacksToServer);
+        this.assertNothingFailed();
+    }
+
+    // A cow on the ground stands 8 blocks from the player, and another player 2 blocks away. In each of 10 inputs the player hits the other player 4 times,
+    // then the cow once, all with a look straight up. Reach reports the hits on the cow, with mitigations on and off: past the first 4 attacks of an input it
+    // still has the cow's moves.
+    @Test
+    void reportsHitsWithNoLookOnACow8BlocksAwayAfter4Attacks() throws Exception {
+        this.stand();
+        this.assertReportsHitsAfter4Attacks();
+    }
+
+    @Test
+    void reportsHitsWithNoLookOnACow8BlocksAwayAfter4AttacksWithMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.assertReportsHitsAfter4Attacks();
+    }
+
+    private void assertReportsHitsAfter4Attacks() throws Exception {
+        this.onGround = true;
+        final float x = this.feet.x + 8 + this.mob.halfWidth();
+        AddPlayerPacket other = new AddPlayerPacket();
+        other.setUuid(UUID.randomUUID());
+        other.setUsername("Other");
+        other.setPlatformChatId("");
+        other.setDeviceId("");
+        other.setGameType(GameType.SURVIVAL);
+        other.setUniqueEntityId(-PLAYER_RUNTIME_ID);
+        other.setRuntimeEntityId(PLAYER_RUNTIME_ID);
+        other.setPosition(Vector3f.from(this.feet.x, this.feet.y + EYES, this.feet.z + 2));
+        other.setMotion(Vector3f.ZERO);
+        other.setRotation(Vector3f.ZERO);
+        other.setHand(ItemData.AIR);
+        this.server.send(other);
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(x, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null
+                && this.player.compensatedWorld.getEntity(PLAYER_RUNTIME_ID) != null);
+        List<String> reach = this.reachWhile(() -> {
+            for (int i = 0; i < 40; i++) {
+                if (i % 4 == 0 && i < 16) {
+                    this.move(x, false);
+                }
+                this.answerOthers();
+                this.nextTick();
+                if (i >= 30) {
+                    for (int j = 0; j < 4; j++) {
+                        this.client.session.get().sendPacket(attack(PLAYER_RUNTIME_ID));
+                    }
+                    this.client.session.get().sendPacket(attack());
+                }
+                this.inputWithLook(-89, 0);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.inputWithLook(-89, 0);
+            return null;
+        });
+        assertFalse(reach.isEmpty());
+        assertEquals(this.player.disableMitigations() ? 50 : 0, this.attacksToServer);
+        this.assertNothingFailed();
+    }
+
+    // Reviewer R2's case: a cow that hovers, off the ground, moves 200 ms apart for 3 seconds, a little at a time, and 450 ms after its last move the server
+    // teleports it 14 blocks further from the player. The client then holds two moves, picks them with a step below 0, and shows the cow about a block
+    // behind its last place (tickNextPosition 0x1047fff08), nearer the player than any of its moves. The player hits it there, within reach. Reach reports
+    // none of the hits, with mitigations on and off. At 14 blocks the cow is past where Boar ticks its moves, so Reach has only the moves.
+    @Test
+    void flagsNoHitOnAHoveringCowShownBehindItsMovesAfterATeleport() throws Exception {
+        this.stand();
+        this.assertNoFlagOnTheGhost();
+    }
+
+    @Test
+    void flagsNoHitOnAHoveringCowShownBehindItsMovesAfterATeleportWithMitigationsOff() throws Exception {
+        this.stand();
+        this.mitigationsOff();
+        this.assertNoFlagOnTheGhost();
+    }
+
+    private void assertNoFlagOnTheGhost() throws Exception {
+        // The moves of the last 2 seconds start 3.4 blocks from the eyes, with the 0.1 Reach grows boxes by.
+        final float startX = this.feet.x + 3.26F + this.mob.halfWidth();
+        AddEntityPacket add = this.addEntity(MOB_RUNTIME_ID, -MOB_RUNTIME_ID, this.mob.identifier());
+        add.setPosition(Vector3f.from(startX, this.feet.y, this.feet.z));
+        this.server.send(add);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        long arrived = System.nanoTime();
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
+        ClientPredictedMovement client = new ClientPredictedMovement(new float[]{startX, this.feet.y, this.feet.z});
+        client.add(arrived, new float[]{startX, this.feet.y, this.feet.z}, false);
+        // The moves sent: {when, x}.
+        List<float[]> sent = new ArrayList<>();
+        sent.add(new float[]{0, startX});
+        int[] attacks = new int[1];
+        List<String> reach = this.reachWhile(() -> {
+            float lastX = startX;
+            boolean jumped = false;
+            for (int i = 0; i < 100; i++) {
+                final boolean jump = i == 65;
+                if (i % 4 == 0 && i < 60 || jump) {
+                    final float x = jump ? lastX + 14 : startX + 0.04F * (i / 4 + 1);
+                    MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                    move.setRuntimeEntityId(MOB_RUNTIME_ID);
+                    move.setPosition(Vector3f.from(x, this.feet.y, this.feet.z));
+                    move.setRotation(Vector3f.ZERO);
+                    move.setOnGround(false);
+                    move.setTeleported(jump);
+                    this.server.send(move);
+                    this.server.send(new Flush());
+                    List<NetworkStackLatencyPacket> latencies = this.latencyAfter(MoveEntityAbsolutePacket.class);
+                    long now = System.nanoTime();
+                    this.answerOrHold(latencies, now);
+                    client.add(now, new float[]{x, this.feet.y, this.feet.z}, false);
+                    sent.add(new float[]{i, x});
+                    lastX = jump ? lastX : x;
+                    jumped |= jump;
+                }
+                this.answerOthers();
+                this.nextTick();
+                long now = System.nanoTime();
+                float shownX = client.position()[0];
+                // The nearest of the moves of the last 2 seconds.
+                float nearest = Float.MAX_VALUE;
+                for (float[] move : sent) {
+                    if (move[0] >= i - 40) {
+                        nearest = Math.min(nearest, move[1]);
+                    }
+                }
+                if (jumped && shownX < nearest - 0.5F && this.distance(shownX) <= 2.9F) {
+                    this.client.session.get().sendPacket(attack());
+                    attacks[0]++;
+                }
+                client.tick(now);
+                this.input(shownX);
+            }
+            this.answerOthers();
+            this.nextTick();
+            this.input(this.feet.x + 20);
+            return null;
+        });
+        assertTrue(attacks[0] >= 1, attacks[0] + " attacks");
+        assertTrue(reach.isEmpty(), reach.toString());
+    }
+
     // A known gap: a hovering cow moves 200 ms apart, stops for 600 ms and moves on. The client can then step back to the entries it holds, outside the
     // shown set. The player hits the cow where the client shows it, within 2.4 blocks, while Boar has it within 2.6 blocks. Reach then has the cow's own
     // boxes, as before the set: it passes every hit and flags none, with mitigations on and off.
@@ -468,6 +905,57 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         assertEquals(attacks[0], this.attacksToServer);
         assertTrue(reach.isEmpty(), reach.toString());
         this.assertNothingFailed();
+    }
+
+    // 20 cows 20 to 40 blocks away, past where Boar ticks their moves, each move every input for 600 inputs. What Boar keeps for each stays bounded.
+    @Test
+    void keepsABoundedHistoryForCowsFarAway() throws Exception {
+        this.stand();
+        this.onGround = true;
+        final int count = 20;
+        final float[][] cows = new float[count][];
+        final Random random = new Random(5);
+        for (int i = 0; i < count; i++) {
+            final double angle = 2 * Math.PI * i / count, distance = 20 + random.nextDouble() * 20;
+            cows[i] = new float[]{(float) (this.feet.x + distance * Math.cos(angle)), (float) (this.feet.z + distance * Math.sin(angle))};
+            AddEntityPacket add = this.addEntity(FAR_RUNTIME_ID + i, -(FAR_RUNTIME_ID + i), this.mob.identifier());
+            add.setPosition(Vector3f.from(cows[i][0], this.feet.y, cows[i][1]));
+            this.server.send(add);
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(FAR_RUNTIME_ID + count - 1) != null);
+        for (int k = 0; k < 600; k++) {
+            for (int i = 0; i < count; i++) {
+                cows[i][0] += 0.1F * (float) Math.cos(k * 0.1 + i);
+                cows[i][1] += 0.1F * (float) Math.sin(k * 0.1 + i);
+                MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                move.setRuntimeEntityId(FAR_RUNTIME_ID + i);
+                move.setPosition(Vector3f.from(cows[i][0], this.feet.y, cows[i][1]));
+                move.setRotation(Vector3f.ZERO);
+                move.setOnGround(true);
+                this.server.send(move);
+            }
+            this.server.send(new Flush());
+            this.answerOthers();
+            this.nextTick();
+            this.input(this.feet.x + 1);
+        }
+        this.answerOthers();
+        this.nextTick();
+        this.input(this.feet.x + 1);
+        final int[] sizes = onLoop(this.session, () -> {
+            final PredictedMovementComponent movement = this.player.compensatedWorld.getEntity(FAR_RUNTIME_ID).getPredictedMovement();
+            return new int[]{size(movement, PredictedMovementComponent.class, "recent"), size(movement.envelope(), FollowerEnvelope.class, "periods")};
+        });
+        assertTrue(sizes[0] <= 60 && sizes[1] <= 10, "recent " + sizes[0] + ", periods " + sizes[1]);
+        this.assertNothingFailed();
+    }
+
+    private static int size(final Object owner, final Class<?> type, final String name) throws ReflectiveOperationException {
+        final Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return ((Collection<?>) field.get(owner)).size();
     }
 
     // The cow steps out from behind a wall corner, 2.3 blocks in one move. Right after, Boar's set of where the client shows it is still behind the corner,
@@ -626,6 +1114,7 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         move.setPosition(Vector3f.from(x, this.feet.y, z));
         move.setRotation(Vector3f.ZERO);
         move.setTeleported(teleport);
+        move.setOnGround(this.onGround);
         this.server.send(move);
         this.server.send(new Flush());
         this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
@@ -661,6 +1150,9 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
 
         List<long[]> sent = new ArrayList<>();
         sent.add(new long[]{arrived, 0});
+        // The moves on their way to the client: {when it gets them, the move}.
+        ArrayDeque<long[]> coming = new ArrayDeque<>();
+        long lastArrival = arrived;
         int attacks = 0;
         for (int i = 0; i < 56; i++) {
             if (i % 4 == 0 && i / 4 < 12) {
@@ -669,18 +1161,27 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
                 move.setRuntimeEntityId(MOB_RUNTIME_ID);
                 move.setPosition(Vector3f.from(startX + moves * this.step, this.feet.y, this.feet.z));
                 move.setRotation(Vector3f.ZERO);
+                move.setOnGround(this.onGround);
                 this.server.send(move);
                 this.server.send(new Flush());
                 List<NetworkStackLatencyPacket> latencies = this.latencyAfter(MoveEntityAbsolutePacket.class);
                 long now = System.nanoTime();
+                lastArrival = Math.max(lastArrival, now + (this.downJitterMs == 0 ? 0 : TimeUnit.MILLISECONDS.toNanos(this.random.nextLong(this.downJitterMs + 1))));
+                long hold = this.holdNs;
+                this.holdNs += lastArrival - now;
                 this.answerOrHold(latencies, now);
-                client.add(now, new float[]{startX + moves * this.step, this.feet.y, this.feet.z}, false);
-                late.add(now, new float[]{startX + moves * this.step, this.feet.y, this.feet.z}, false);
+                this.holdNs = hold;
+                coming.add(new long[]{lastArrival, moves});
                 sent.add(new long[]{now, moves});
             }
             this.answerOthers();
             this.nextTick();
             long now = System.nanoTime();
+            while (!coming.isEmpty() && coming.peek()[0] <= now) {
+                long[] move = coming.poll();
+                client.add(move[0], new float[]{startX + move[1] * this.step, this.feet.y, this.feet.z}, this.onGround);
+                late.add(move[0], new float[]{startX + move[1] * this.step, this.feet.y, this.feet.z}, this.onGround);
+            }
             float shownX = client.position()[0];
             float serverX = startX, pastX = startX;
             for (long[] move : sent) {
@@ -726,7 +1227,8 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
 
     // The set Boar trusts for hits on this actor, or null.
     private static PositionSet trusted(EntityCache entity) {
-        return entity.shownSet();
+        EntityCache.Shown shown = entity.shown();
+        return shown == null ? null : shown.trusted();
     }
 
     // The way along Z that stays in the chunk of the block at this Z.
@@ -758,10 +1260,14 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
 
     // The player's attack on the mob with an empty hand.
     private static InventoryTransactionPacket attack() {
+        return attack(MOB_RUNTIME_ID);
+    }
+
+    private static InventoryTransactionPacket attack(long runtimeId) {
         InventoryTransactionPacket attack = new InventoryTransactionPacket();
         attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
         attack.setActionType(1);
-        attack.setRuntimeEntityId(MOB_RUNTIME_ID);
+        attack.setRuntimeEntityId(runtimeId);
         attack.setHotbarSlot(0);
         attack.setItemInHand(ItemData.AIR);
         attack.setPlayerPosition(Vector3f.ZERO);
