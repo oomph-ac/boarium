@@ -210,10 +210,10 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Reviewer B's case: a cow on the ground walks out and back along a line beside the player, 1.12 blocks every 200 ms, and each move reaches the
-    // client up to 200 ms late. The client can then show the cow behind the shown set. The player looks all the while at one place on the cow's way,
-    // within reach. Whenever that look misses the cow's own boxes and passes on to the set's boxes past reach, the player hits the cow there. Reach
-    // flags none of the hits, with mitigations on and off: the look is within reach of the cow's moves.
+    // A cow on the ground walks out and back along a line beside the player, 1.12 blocks every 200 ms, and each move reaches the client up to 200 ms late.
+    // The client can then show the cow behind the shown set. The player looks all the while at one place on the cow's way, within reach. Whenever that
+    // look misses the cow's own boxes and passes on to the set's boxes past reach, the player hits the cow there. Reach flags none of the hits, with
+    // mitigations on and off: the look is within reach of the cow's moves.
     @Test
     void flagsNoHitWhoseLookPassesOnToTheShownSetPastReach() throws Exception {
         this.stand();
@@ -755,10 +755,10 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Reviewer R2's case: a cow that hovers, off the ground, moves 200 ms apart for 3 seconds, a little at a time, and 450 ms after its last move the server
-    // teleports it 14 blocks further from the player. The client then holds two moves, picks them with a step below 0, and shows the cow about a block
-    // behind its last place (tickNextPosition 0x1047fff08), nearer the player than any of its moves. The player hits it there, within reach. Reach reports
-    // none of the hits, with mitigations on and off. At 14 blocks the cow is past where Boar ticks its moves, so Reach has only the moves.
+    // A cow that hovers, off the ground, moves 200 ms apart for 3 seconds, a little at a time, and 450 ms after its last move the server teleports it 14
+    // blocks further from the player. The client then holds two moves, picks them with a step below 0, and shows the cow about a block behind its last
+    // place (tickNextPosition 0x1047fff08), nearer the player than any of its moves. The player hits it there, within reach. Reach reports none of the
+    // hits, with mitigations on and off. At 14 blocks the cow is past where Boar ticks its moves, so Reach has only the moves.
     @Test
     void flagsNoHitOnAHoveringCowShownBehindItsMovesAfterATeleport() throws Exception {
         this.stand();

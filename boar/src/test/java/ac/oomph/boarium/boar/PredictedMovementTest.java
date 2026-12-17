@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,66 +50,71 @@ class PredictedMovementTest {
     // How the network and the client behave. Times in milliseconds.
     // answerEvery: the client sends its answers only with every nth one. inputsAlone: inputs and answers leave on their own, so held inputs do not hold back
     // the answers behind them, nor held answers the inputs.
-    // holdFromMs and holdForMs: the client holds every answer from then for that long, once. inputEvery: the client sends only every nth input, so
-    // Boar counts fewer ticks than the client runs.
+    // holdFromMs and holdForMs: the client holds every answer from then for that long, once, or with holdMoves the moves sent then reach the client only
+    // at its end. inputEvery: the client sends only every nth input, so Boar counts fewer ticks than the client runs.
     private record Net(long downMs, long downJitterMs, long upMs, long upJitterMs, double frameMs, long[] sendGapsMs, int movesPerSend, long ackHoldMs,
-                       long inputHoldMs, int answerEvery, boolean inputsAlone, long holdFromMs, long holdForMs, int inputEvery) {
+                       long inputHoldMs, int answerEvery, boolean inputsAlone, long holdFromMs, long holdForMs, int inputEvery, boolean holdMoves) {
         static Net of(final long rttMs, final long jitterMs) {
-            return new Net(rttMs / 2, jitterMs, rttMs / 2, jitterMs, 1000.0 / 60, new long[]{50}, 1, 0, 0, 1, false, 0, 0, 1);
+            return new Net(rttMs / 2, jitterMs, rttMs / 2, jitterMs, 1000.0 / 60, new long[]{50}, 1, 0, 0, 1, false, 0, 0, 1, false);
         }
 
         Net inputEvery(final int n) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs,
-                    this.inputHoldMs, this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, n);
+                    this.inputHoldMs, this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, n, this.holdMoves);
         }
 
         Net answerEvery(final int n) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs,
-                    this.inputHoldMs, n, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.inputHoldMs, n, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net holdInputsAlone(final long ms) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs,
-                    ms, this.answerEvery, true, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    ms, this.answerEvery, true, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net sentApart() {
             return this.holdInputsAlone(this.inputHoldMs);
         }
 
+        Net holdMovesOnce(final long fromMs, final long forMs) {
+            return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs,
+                    this.inputHoldMs, this.answerEvery, this.inputsAlone, fromMs, forMs, this.inputEvery, true);
+        }
+
         Net holdAnswersOnce(final long fromMs, final long forMs) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs,
-                    this.inputHoldMs, this.answerEvery, this.inputsAlone, fromMs, forMs, this.inputEvery);
+                    this.inputHoldMs, this.answerEvery, this.inputsAlone, fromMs, forMs, this.inputEvery, this.holdMoves);
         }
 
         Net gaps(final long... sendGapsMs) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, sendGapsMs, this.movesPerSend, this.ackHoldMs, this.inputHoldMs,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net bursts(final int movesPerSend) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, movesPerSend, this.ackHoldMs, this.inputHoldMs,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net holdAnswers(final long ms) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, ms, this.inputHoldMs,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net frames(final double ms) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, ms, this.sendGapsMs, this.movesPerSend, this.ackHoldMs, this.inputHoldMs,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net upJitter(final long ms) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, ms, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs, this.inputHoldMs,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
 
         Net holdInputs(final long ms) {
             return new Net(this.downMs, this.downJitterMs, this.upMs, this.upJitterMs, this.frameMs, this.sendGapsMs, this.movesPerSend, this.ackHoldMs, ms,
-                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery);
+                    this.answerEvery, this.inputsAlone, this.holdFromMs, this.holdForMs, this.inputEvery, this.holdMoves);
         }
     }
 
@@ -161,6 +167,9 @@ class PredictedMovementTest {
         long last = 0;
         for (int i = 0; i < batches.size(); i++) {
             last = Math.max(last, batches.get(i).sentNs + (net.downMs + (net.downJitterMs == 0 ? 0 : random.nextLong(net.downJitterMs + 1))) * MS);
+            if (net.holdMoves && batches.get(i).sentNs >= net.holdFromMs * MS && batches.get(i).sentNs < (net.holdFromMs + net.holdForMs) * MS) {
+                last = Math.max(last, (net.holdFromMs + net.holdForMs) * MS);
+            }
             received[i] = last;
         }
 
@@ -207,7 +216,7 @@ class PredictedMovementTest {
                     client.add(received[handled], move, onGround(move));
                 }
                 long upNs = frameNs + (net.upMs + (net.upJitterMs == 0 ? 0 : random.nextLong(net.upJitterMs + 1))) * MS + net.ackHoldMs * MS;
-                if (net.holdForMs > 0 && frameNs >= net.holdFromMs * MS && frameNs < (net.holdFromMs + net.holdForMs) * MS) {
+                if (!net.holdMoves && net.holdForMs > 0 && frameNs >= net.holdFromMs * MS && frameNs < (net.holdFromMs + net.holdForMs) * MS) {
                     upNs = Math.max(upNs, (net.holdFromMs + net.holdForMs) * MS);
                 }
                 answerLast = Math.max(answerLast, upNs);
@@ -393,17 +402,133 @@ class PredictedMovementTest {
         }
     }
 
-    // 170 moves held and then answered together after one input, more than the cap keeps: they give no miss report for RECENT_TICKS (40) of the player's
-    // inputs after that one, and then they do again, though no move comes after them, as while the next answers are held.
+    // 170 moves held and then answered together after one input, more than the cap keeps: the moves give no miss report for RECENT_TICKS (40) inputs,
+    // and then while a client that walks through them one an input can still blend from them, until SETTLE_TICKS (10) inputs after its last step.
     @Test
-    void movesPastTheCapLeaveTheMissReportQuietFor40InputsOnly() {
+    void movesAnsweredTogetherGiveNoMissReportUntilAClientWalkingOneATickCanHaveReachedThem() {
         final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
         for (int i = 1; i <= 170; i++) {
             component.addMove(i * TICK, 100, 0.1F * i, 64, 0, 0, true, false);
         }
+        for (long tick = 101; tick <= 300; tick++) {
+            component.tick(0, tick, false);
+            assertEquals(tick < 280, component.groundMoves(tick) == null, "input " + tick);
+        }
+    }
+
+    // A move and a motion after each input for 100 inputs, then a move alone after each for 50, then none. A client that walks one entry an input falls
+    // one entry further behind each input of the first part and no further in the second, so the moves give no miss report once the move it blends
+    // from can be more than WALK_SLACK_TICKS (36) inputs old, until SETTLE_TICKS (10) inputs after it has walked through all of them.
+    @Test
+    void movesGiveNoMissReportWhileAClientWalkingOneATickCanBeFarBehind() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        long tick = 0;
+        for (int i = 1; i <= 150; i++) {
+            tick++;
+            component.addMove(i * TICK, tick - 1, 0.1F * i, 64, 0, 0, true, false);
+            if (i <= 100) {
+                component.addMotion(i * TICK + 1, tick - 1, true);
+            }
+            component.tick(0, tick, false);
+            assertEquals(i >= 62, component.groundMoves(tick) == null, "input " + tick);
+        }
+        for (int i = 1; i <= 120; i++) {
+            tick++;
+            component.tick(0, tick, false);
+            assertEquals(i < 110, component.groundMoves(tick) == null, "input " + tick + ", " + i + " with no entry");
+        }
+    }
+
+    // 60 moves 0.4 blocks apart answered together after one input, fewer than the cap keeps, then none: the client walks through them one an input and
+    // blends from the move it held SETTLE_TICKS (10) inputs before, so the moves give no miss report once that move can be more than WALK_SLACK_TICKS (36)
+    // inputs old, until SETTLE_TICKS inputs after the last step.
+    @Test
+    void theEndOfABurstGivesNoMissReportWhileTheClientStillBlendsFromItsOldMoves() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (int i = 1; i <= 60; i++) {
+            component.addMove(i * TICK, 100, 0.4F * i, 64, 0, 0, true, false);
+        }
         for (long tick = 101; tick <= 200; tick++) {
             component.tick(0, tick, false);
-            assertEquals(tick <= 140, component.groundMoves(tick) == null, "input " + tick);
+            assertEquals(tick >= 137 && tick < 170, component.groundMoves(tick) == null, "input " + tick);
+        }
+    }
+
+    // The same burst with a motion answered after each input from then on: each motion the client reaches picks the newest move again and takes it only a
+    // third of the way there, so the moves give no miss report for SETTLE_TICKS (10) inputs longer.
+    @Test
+    void motionsAfterABurstKeepTheMissReportOffWhileTheClientCanStillBeShortOfTheLastMove() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (int i = 1; i <= 60; i++) {
+            component.addMove(i * TICK, 100, 0.4F * i, 64, 0, 0, true, false);
+        }
+        for (long tick = 101; tick <= 260; tick++) {
+            if (tick > 101) {
+                component.addMotion((60 + tick) * TICK, tick - 1, true);
+            }
+            component.tick(0, tick, false);
+            assertEquals(tick >= 137 && tick < 180, component.groundMoves(tick) == null, "input " + tick);
+        }
+    }
+
+    // A client at 60 fps, a mob sprinting for 6 s and then gone still, with the moves held on the way to the client from 3 s to 6 s or for 1 s from 3 s:
+    // the client walks the held moves one a tick after the hold, from moves Boar no longer keeps, and Reach must not report a miss from there.
+    @Test
+    void reportsNoMissAfterAHeldBurstAtSixtyFps() {
+        for (final Net net : new Net[]{Net.of(100, 0).holdMovesOnce(3000, 3000), Net.of(100, 0).holdMovesOnce(3000, 1000),
+                Net.of(100, 30).holdMovesOnce(3000, 3000)}) {
+            assertNoMissReport(stopping(SPRINT, 6000), net);
+        }
+    }
+
+    // Three moves, then motions, two answered after each input up to input 63 and one after each later input: the client stands on the newest move behind a
+    // backlog of motions, and that move is kept, so the moves give a miss report.
+    @Test
+    void motionsAloneAfterTheLastMoveLeaveTheMissReportOn() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (long tick = 1; tick <= 200; tick++) {
+            if (tick <= 3) {
+                component.addMove(tick * TICK, tick - 1, 0.1F * tick, 64, 0, 0, true, false);
+            } else {
+                component.addMotion(tick * TICK, tick - 1, true);
+                if (tick <= 63) {
+                    component.addMotion(tick * TICK + 1, tick - 1, true);
+                }
+            }
+            component.tick(0, tick, false);
+            assertNotNull(component.groundMoves(tick), "input " + tick);
+        }
+    }
+
+    // Two moves and two motions answered after each input for 40 inputs, more groups than are kept, then a motion after each input: once the client has
+    // walked to the last move it stands on it, and that move is kept, so the moves give a miss report again.
+    @Test
+    void motionsAfterMixedEntriesPastTheCapLeaveTheMissReportOnOnceTheLastMoveIsReached() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (long tick = 1; tick <= 400; tick++) {
+            if (tick <= 3) {
+                component.addMove(tick * TICK, tick - 1, 0.1F * tick, 64, 0, 0, true, false);
+            } else if (tick <= 43) {
+                for (int k = 0; k < 2; k++) {
+                    component.addMove(tick * TICK + k, tick - 1, 0.1F * tick, 64, 0, 0, true, false);
+                    component.addMotion(tick * TICK + k, tick - 1, true);
+                }
+            } else {
+                component.addMotion(tick * TICK, tick - 1, true);
+            }
+            component.tick(0, tick, false);
+            assertEquals(tick >= 46 && tick <= 181, component.groundMoves(tick) == null, "input " + tick);
+        }
+    }
+
+    // A move after each input: the client is never behind, and the moves give a miss report.
+    @Test
+    void oneMoveAnInputLeavesTheMissReportOn() {
+        final PredictedMovementComponent component = new PredictedMovementComponent(0, 0, 64, 0, 0);
+        for (long tick = 1; tick <= 200; tick++) {
+            component.addMove(tick * TICK, tick - 1, 0.1F * tick, 64, 0, 0, true, false);
+            component.tick(0, tick, false);
+            assertNotNull(component.groundMoves(tick), "input " + tick);
         }
     }
 
@@ -519,10 +644,10 @@ class PredictedMovementTest {
         assertTrue(held <= prompt + 0.05F, "held: " + held + " against " + prompt);
     }
 
-    // Answers held 15 s with moves 200 ms apart (reviewer R1's case: a mob running 5.6 blocks a second along an 84-block path) and 300 ms apart, and
-    // 1.2 s with moves 50 ms apart, with the inputs sent apart and with them: once the set is trusted again it reaches no further behind Boar's newest
-    // move than with prompt answers, but for a tick and the caps (100 ms of the run). Without the late guard the set is trusted again while it still
-    // reaches back towards where the hold began.
+    // Answers held 15 s with moves 200 ms apart (a mob running 5.6 blocks a second along an 84-block path) and 300 ms apart, and 1.2 s with moves 50 ms
+    // apart, with the inputs sent apart and with them: once the set is trusted again it reaches no further behind Boar's newest move than with prompt
+    // answers, but for a tick and the caps (100 ms of the run). Without the late guard the set is trusted again while it still reaches back towards where
+    // the hold began.
     @Test
     void aTrustedSetAfterHeldAnswersReachesNoFurtherBackThanWithPromptAnswers() {
         final Object[][] holds = {{200L, 5000L, 15000L, 30}, {300L, 5000L, 15000L, 30}, {50L, 3000L, 1200L, 12}};
@@ -630,12 +755,12 @@ class PredictedMovementTest {
         return clients;
     }
 
-    // The trusted set reaches at most a tick and the caps (100 ms of the walk) behind the furthest-back of 804 clients Boar cannot tell apart, and never
-    // ahead of the newest move: with pauses of 250 to 900 ms, on the ground and in the air, and with moves sent in bursts. The share of those clients
-    // outside the set stays under each case's recorded most. With steady moves 50 and 200 ms apart it reaches no further behind the client than 0.22
-    // and 0.36 blocks.
+    // The trusted set reaches no further behind the furthest-back of 804 clients Boar cannot tell apart than a tick and the caps (100 ms of the walk),
+    // plus a recorded most with uneven gaps, and never ahead of the newest move: with pauses of 250 to 900 ms, on the ground and in the air, and with
+    // moves sent in bursts. The share of those clients outside the set stays under each case's recorded most. With steady moves 50 and 200 ms apart it
+    // reaches no further behind the client than 0.22 and 0.36 blocks.
     @Test
-    void theSetReachesNoFurtherThanATickAndTheCapsBehindTheClients() {
+    void theSetReachesNoFurtherThanATickAndTheCapsBehindTheClientsOrARecordedAmountWithUnevenGaps() {
         final LongFunction<float[]> airWalk = t -> new float[]{WALK_SPEED * t / TICK, 70, 0};
         // {name, path, network, the most share of the clients' places outside the set, as recorded}
         final List<Object[]> cases = new ArrayList<>();
@@ -661,9 +786,18 @@ class PredictedMovementTest {
         cases.add(new Object[]{"burst 50 x4 70", airWalk, Net.of(100, 0).gaps(50).bursts(4), 0.001});
         cases.add(new Object[]{"burst 100 x3 70", airWalk, Net.of(100, 0).gaps(100).bursts(3), 0.001});
         cases.add(new Object[]{"burst 100 x4 70", airWalk, Net.of(100, 0).gaps(100).bursts(4), 0.001});
+        // When the time between moves changes every move, some timing keeps its target every tick, so a client with no steps left stays anywhere in the set
+        // for a few ticks only, and the set reaches up to the recorded most past a tick and the caps.
+        final long[][] uneven = {{50, 150}, {50, 50, 200}, {50, 200, 50, 400}, {150, 100, 50, 50, 150, 50, 50, 100, 50, 50, 150, 150, 150, 50, 50, 150}};
+        final double[] unevenShares = {0.001, 0.001, 0.001, 0.002};
+        final float[] unevenPast = {0, 0.06F, 0.15F, 0};
+        for (int u = 0; u < uneven.length; u++) {
+            cases.add(new Object[]{"uneven " + Arrays.toString(uneven[u]), FULL_WALK, Net.of(100, 0).gaps(uneven[u]), unevenShares[u], unevenPast[u]});
+        }
         for (final Object[] test : cases) {
             long outside = 0, all = 0;
-            float worst = 0;
+            float worst = 0, furthest = 0;
+            final float past = test.length > 4 ? (float) test[4] : 0;
             for (long seed = 1; seed <= 3; seed++) {
                 final List<Seen> seen = new ArrayList<>();
                 @SuppressWarnings("unchecked") final LongFunction<float[]> path = (LongFunction<float[]>) test[1];
@@ -685,12 +819,13 @@ class PredictedMovementTest {
                         }
                     }
                     final String at = test[0] + " seed " + seed + " input " + sample.boarTick + ": " + sample.shown;
-                    assertTrue(back - sample.shown.minX() <= 2 * WALK_SPEED + SLACK, at + " reaches " + (back - sample.shown.minX()) + " behind");
+                    furthest = Math.max(furthest, back - sample.shown.minX() - 2 * WALK_SPEED);
+                    assertTrue(back - sample.shown.minX() <= 2 * WALK_SPEED + past + SLACK, at + " reaches " + (back - sample.shown.minX()) + " behind");
                     assertTrue(sample.shown.maxX() <= sample.newest[0] + SLACK, at + " is ahead of the newest move " + sample.newest[0]);
                 }
             }
             final double share = (double) outside / all;
-            System.out.println(test[0] + ": " + outside + " of " + all + " client places outside the set, by up to " + worst);
+            System.out.println(test[0] + ": " + outside + " of " + all + " client places outside the set, by up to " + worst + "; past a tick and the caps by up to " + furthest);
             assertTrue(share <= (double) test[3], test[0] + ": " + share + " of the clients outside the set");
         }
         float walk50 = 0, walk200 = 0;
