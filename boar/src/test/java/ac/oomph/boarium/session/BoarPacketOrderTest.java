@@ -3941,8 +3941,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // boarium sends its own teleport of a transfer whatever Boar decides, so the checks step that throws at it does not drop it.
     @Test
     void passesTheProxysOwnTeleportOfATransferWhenAStepThrowsAtIt() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);

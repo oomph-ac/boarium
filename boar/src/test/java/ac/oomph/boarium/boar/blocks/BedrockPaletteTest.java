@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -507,7 +508,7 @@ class BedrockPaletteTest {
         }
         String log = logged.toString(StandardCharsets.UTF_8);
         assertEquals(BedrockPalette.MAX_WARNED_IDS, log.split("Boar does not know block runtime ID", -1).length - 1, log);
-        assertTrue(log.contains(unknownHash(BedrockPalette.MAX_WARNED_IDS - 1) + ", so it treats it as a full 1x1x1 block, and logs no more unknown IDs for this player"), log);
+        assertTrue(log.contains(unknownHash(BedrockPalette.MAX_WARNED_IDS - 1) + ", so it treats it as a full 1x1x1 block, and reports no more unknown IDs for this player"), log);
     }
 
     @Test
@@ -813,8 +814,9 @@ class BedrockPaletteTest {
         PrintStream stderr = System.err;
         ByteArrayOutputStream logged = new ByteArrayOutputStream();
         System.setErr(new PrintStream(logged, true, StandardCharsets.UTF_8));
+        BlockMappingInfo first;
         try {
-            BlockMappingInfo first = BedrockPalette.mappingInfo(v26_50, startGame);
+            first = BedrockPalette.mappingInfo(v26_50, startGame);
             // A second player with the same StartGame gets the cached palette, so it logs nothing more.
             assertSame(BedrockPalette.of(first), BedrockPalette.of(BedrockPalette.mappingInfo(v26_50, startGame)));
             assertFalse(BedrockPalette.runtimeIdsUnknown(first));
@@ -824,6 +826,21 @@ class BedrockPaletteTest {
         String log = logged.toString(StandardCharsets.UTF_8);
         assertEquals(1, log.split("components or permutations", -1).length - 1, log);
         assertTrue(Pattern.compile("to vanilla blocks, 98 of them \\((minecraft:\\w+, ){5}\\.\\.\\.\\), which").matcher(log).find(), log);
+        // Geyser gives 97 of them an archetype, which a vanilla name ignores, so a move between a Geyser server and another server moves no ID.
+        assertNull(BedrockPalette.blockDifference(BedrockPalette.mappingInfo(v26_50, startGame(true)), startGame));
+        assertNull(BedrockPalette.blockDifference(first, startGame(true)));
+    }
+
+    @Test
+    void findsNoDifferenceInGeyserDataDrivenBlocksWithSortedIds() throws IOException {
+        BedrockBlockTable v26_50 = BedrockBlockTable.forProtocol(2193);
+        StartGamePacket geyser = startGame(false);
+        try (InputStream in = BedrockPaletteTest.class.getResourceAsStream("/ac/oomph/boarium/boar/geyser/data_driven_blocks.26_50.nbt");
+             NBTInputStream nbt = NbtUtils.createGZIPReader(in)) {
+            ((NbtMap) nbt.readTag()).forEach((name, properties) -> geyser.getBlockProperties().add(new BlockPropertyData(name, (NbtMap) properties)));
+        }
+        assertNull(BedrockPalette.blockDifference(BedrockPalette.mappingInfo(v26_50, startGame(false)), geyser));
+        assertNull(BedrockPalette.blockDifference(BedrockPalette.mappingInfo(v26_50, geyser), startGame(false)));
     }
 
     private static NbtMap direction(String... states) {
@@ -1271,5 +1288,120 @@ class BedrockPaletteTest {
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, noValues));
         assertTrue(hashed.isKnownRawId(fromId(hashed, SORTED_STONE)));
         assertFalse(BedrockPalette.runtimeIdsUnknown(hashed));
+    }
+
+    // The client keeps the blocks of its first StartGame. A server after a transfer with the same blocks, in any order, differs in nothing.
+    @Test
+    void findsNoDifferenceInTheSameBlocksInAnotherOrder() {
+        for (boolean hashed : new boolean[]{false, true}) {
+            BlockMappingInfo client = BedrockPalette.mappingInfo(startGame(hashed, pipe(), lamp()));
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, lamp(), pipe())));
+            // The client skips a copy without vanilla_block_data, so it is no difference.
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, lamp(), pipe(), withoutVanillaBlockData(vent()))));
+        }
+    }
+
+    @Test
+    void findsABlockOfTheServerThatTheClientLacks() {
+        for (boolean hashed : new boolean[]{false, true}) {
+            String difference = BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(hashed, pipe())), startGame(hashed, pipe(), lamp()));
+            assertNotNull(difference);
+            assertEquals("1 of its blocks have other states than the client's (cubecraft:lamp), so "
+                    + (hashed ? "Boar treats their states that the client lacks as full 1x1x1 blocks" : "the client and Boar read other blocks at their IDs and those after them"), difference);
+        }
+    }
+
+    @Test
+    void findsABlockWhoseStatesTheServerChanged() {
+        BlockPropertyData lamp = block("cubecraft:lamp", property("level", NbtType.INT, List.of(0, 1, 2, 3)));
+        for (boolean hashed : new boolean[]{false, true}) {
+            String difference = BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(hashed, pipe(), lamp())), startGame(hashed, pipe(), lamp));
+            assertNotNull(difference);
+            assertTrue(difference.startsWith("1 of its blocks have other states than the client's (cubecraft:lamp), so "), difference);
+        }
+    }
+
+    // Servers send the same block with other block_ids and components in other orders (Dragonfly builds them from Go maps, Geyser counts block_id over every block it registers), which move no ID.
+    @Test
+    void findsNoDifferenceInDataThatMovesNoId() {
+        NbtMap collision = NbtMap.builder().putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", false).build()).build();
+        BlockPropertyData otherId = new BlockPropertyData("cubecraft:pipe", pipe().getProperties().toBuilder().putCompound("vanilla_block_data", NbtMap.builder().putInt("block_id", 10_007).build()).build());
+        BlockPropertyData stone = new BlockPropertyData("minecraft:stone", NbtMap.builder().putCompound("vanilla_block_data", VANILLA_BLOCK_DATA).putCompound("components", collision).build());
+        String gate = "minecraft:fence_gate";
+        BlockPropertyData ownTraitStates = new BlockPropertyData(gate, block(gate).getProperties().toBuilder().putList("traits", NbtType.COMPOUND, direction("cardinal_direction")).build());
+        for (boolean hashed : new boolean[]{false, true}) {
+            BlockMappingInfo client = BedrockPalette.mappingInfo(startGame(hashed, pipe(), lamp()));
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, unreadPipe(), lamp())), "permutations");
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, otherId, lamp())), "block_id");
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, pipe(), lamp(), stone)), "components of a vanilla block");
+            assertNull(BedrockPalette.blockDifference(client, startGame(hashed, pipe(), lamp(), ownTraitStates)), "traits whose states the vanilla block has");
+        }
+    }
+
+    // A hashed ID hashes a state's key-sorted compound, so the order of properties and values moves none. A sorted ID counts the states in that order.
+    @Test
+    void findsPropertiesInAnotherOrderOnlyWithSortedIds() {
+        BlockPropertyData shuffled = block("cubecraft:pipe", property("lit", NbtType.BYTE, List.of((byte) 1, (byte) 0)), property("facing", NbtType.STRING, List.of("west", "south", "east", "north")));
+        assertNull(BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(true, pipe(), lamp())), startGame(true, shuffled, lamp())));
+        assertEquals("1 of its blocks have other states than the client's (cubecraft:pipe), so the client and Boar read other blocks at their IDs and those after them",
+                BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(false, pipe(), lamp())), startGame(false, shuffled, lamp())));
+    }
+
+    // A vanilla block that a server gives new states moves its IDs.
+    @Test
+    void findsAVanillaBlockWithNewStates() {
+        String gate = "minecraft:fence_gate";
+        BlockPropertyData newTraitStates = new BlockPropertyData(gate, block(gate).getProperties().toBuilder().putList("traits", NbtType.COMPOUND, direction("facing_direction")).build());
+        for (boolean hashed : new boolean[]{false, true}) {
+            for (String difference : new String[]{BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(hashed, pipe())), startGame(hashed, pipe(), newTraitStates)),
+                    BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(hashed, pipe(), newTraitStates)), startGame(hashed, pipe()))}) {
+                assertNotNull(difference);
+                assertTrue(difference.startsWith("1 of its blocks have other states than the client's (minecraft:fence_gate), so "), difference);
+            }
+        }
+    }
+
+    // The client makes an archetype block of a custom name a block of a vanilla class, with that class's states.
+    @Test
+    void findsACustomBlockThatGotAnArchetype() {
+        for (boolean hashed : new boolean[]{false, true}) {
+            String difference = BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(hashed, pipe(), lamp())), startGame(hashed, archetypePipe(NbtMap.builder().putString("type", "stair_block").build()), lamp()));
+            assertNotNull(difference);
+            assertTrue(difference.startsWith("1 of its blocks have other states than the client's (cubecraft:pipe), so "), difference);
+        }
+    }
+
+    // Past 16 bits the client makes only some states of a block, and the order of its properties picks which, so with hashed IDs too.
+    @Test
+    void findsPropertiesInAnotherOrderPast16BitsWithHashedIds() {
+        List<Integer> values = IntStream.range(0, 64).boxed().toList();
+        BlockPropertyData wide = block("cubecraft:wide", property("a", NbtType.INT, values), property("b", NbtType.INT, values), property("c", NbtType.INT, values));
+        BlockPropertyData shuffled = block("cubecraft:wide", property("c", NbtType.INT, values), property("a", NbtType.INT, values), property("b", NbtType.INT, values));
+        assertEquals("1 of its blocks have other states than the client's (cubecraft:wide), so Boar treats their states that the client lacks as full 1x1x1 blocks", BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(true, wide)), startGame(true, shuffled)));
+    }
+
+    // With sorted IDs a block that only the client has moves the IDs of the blocks after it. With hashed IDs it does not.
+    @Test
+    void findsABlockThatOnlyTheClientHasOnlyWithSortedIds() {
+        assertNull(BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(true, pipe(), lamp())), startGame(true, pipe())));
+        String difference = BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(false, pipe(), lamp())), startGame(false, pipe()));
+        assertNotNull(difference);
+        assertTrue(difference.startsWith("1 of its blocks have other states than the client's (cubecraft:lamp)"), difference);
+    }
+
+    @Test
+    void findsThatEveryIdDiffersWhenTheServerHashesThemAndTheClientDoesNot() {
+        assertEquals("its block IDs are hashed and the client's are sorted, so the client and Boar read other blocks at its IDs",
+                BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(false, pipe())), startGame(true, pipe())));
+        assertEquals("its block IDs are sorted and the client's are hashed, so the client and Boar read other blocks at its IDs",
+                BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(true)), startGame(false)));
+    }
+
+    @Test
+    void namesAtMostFiveBlocks() {
+        BlockPropertyData[] blocks = IntStream.range(0, 7).mapToObj(i -> block("cubecraft:block_" + i, property("level", NbtType.INT, List.of(0, 1)))).toArray(BlockPropertyData[]::new);
+        String difference = BedrockPalette.blockDifference(BedrockPalette.mappingInfo(startGame(true)), startGame(true, blocks));
+        assertNotNull(difference);
+        assertTrue(difference.startsWith("7 of its blocks have other states than the client's (cubecraft:block_0, cubecraft:block_1, cubecraft:block_2, cubecraft:block_3, cubecraft:block_4, ...)"), difference);
     }
 }

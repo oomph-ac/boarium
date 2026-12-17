@@ -55,6 +55,7 @@ import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.protocol.Definitions;
+import ac.oomph.boarium.server.ServerGameData;
 import ac.oomph.boarium.server.packet.Flush;
 import ac.oomph.boarium.server.packet.SpectrumPackets;
 import io.netty.buffer.ByteBuf;
@@ -320,7 +321,7 @@ class BoarSessionTest extends BoarSessionBase {
 
     @Test
     void showsBoarTheWorldATransferLeavesBehind() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             session.transfer(next.address()).get(10, TimeUnit.SECONDS);
@@ -1151,8 +1152,7 @@ class BoarSessionTest extends BoarSessionBase {
     // The client answers nothing. It times out, goes to the fallback server, is not timed out there at once, and is timed out there again after the wait.
     @Test
     void timesOutAPlayerAgainOnTheFallbackServerAfterAFullWait() throws Exception {
-        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
-        fallback.items = ITEMS;
+        FakeSpectrumServer fallback = this.nextServer();
         this.fallbackServer = fallback.address();
         long wait = Boar.getConfig().maxLatencyWait();
         try {
@@ -1180,8 +1180,7 @@ class BoarSessionTest extends BoarSessionBase {
     // 20 more there remove it again, and since it is on the fallback server already, boarium disconnects it.
     @Test
     void sendsThePlayerToTheFallbackServerWhenBoarRemovesIt() throws Exception {
-        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
-        fallback.items = ITEMS;
+        FakeSpectrumServer fallback = this.nextServer();
         this.fallbackServer = fallback.address();
         try {
             Session session = this.spawn();
@@ -1220,7 +1219,7 @@ class BoarSessionTest extends BoarSessionBase {
     // A player whose login has not ended is disconnected with Boar's reason, not sent to the fallback server.
     @Test
     void disconnectsAPlayerThatTimesOutBeforeItsLoginEnds() throws Exception {
-        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer fallback = this.nextServer();
         this.fallbackServer = fallback.address();
         long wait = Boar.getConfig().maxLatencyWait();
         Boar.getConfig().setMaxLatencyWait(300);
@@ -1240,10 +1239,8 @@ class BoarSessionTest extends BoarSessionBase {
     // 20 faults there remove it again, which sends it to the fallback server.
     @Test
     void keepsThePlayerOnTheServerItMovesToWhenBoarRemovesItDuringTheMove() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
-        fallback.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
+        FakeSpectrumServer fallback = this.nextServer();
         this.fallbackServer = fallback.address();
         try {
             Session session = this.spawn();
@@ -1271,10 +1268,9 @@ class BoarSessionTest extends BoarSessionBase {
     // Boar removes the player during a transfer to a server that is gone. The removal is ignored, and the failed transfer sends the player to the fallback server.
     @Test
     void sendsThePlayerToTheFallbackServerWhenATransferFailsAfterARemovalDuringIt() throws Exception {
-        FakeSpectrumServer gone = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer gone = this.nextServer();
         gone.close();
-        FakeSpectrumServer fallback = new FakeSpectrumServer(this.group, this.codec());
-        fallback.items = ITEMS;
+        FakeSpectrumServer fallback = this.nextServer();
         this.fallbackServer = fallback.address();
         try {
             Session session = this.spawn();
@@ -2557,7 +2553,7 @@ class BoarSessionTest extends BoarSessionBase {
     // The old server's link names an entity it never added, so the proxy has nothing of it to remove at the transfer.
     @Test
     void forgetsTheRideOfTheLastServerAtATransfer() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -2596,7 +2592,7 @@ class BoarSessionTest extends BoarSessionBase {
 
     @Test
     void forgetsTheLastServersEntitiesAtATransfer() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -2619,7 +2615,7 @@ class BoarSessionTest extends BoarSessionBase {
     @Test
     @EveryCheckedVersion
     void forgetsTheListedPlayersOfTheLastServerAtATransfer() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -8451,7 +8447,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With hashed IDs, Boar keeps the runtime ID of each block it cannot read, so it can send the block back.
+    // With hashed IDs, Boar keeps the runtime ID of each block it cannot read, so it can send the block back, and reports it.
     @Test
     void checksAPlayerWhoseCustomBlocksItCannotRead() throws Exception {
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), true, List.of(pipe(), noValues())));
@@ -8470,6 +8466,7 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertEquals(unread, this.resentLayerZero(floor).getDefinition().getRuntimeId());
+        assertTrue(this.expectFault("unknown block runtime ID").serverPacket());
     }
 
     // The client keeps the last of two blocks with the same name: the pipe's 2 states, which move stone and air by 2.
@@ -8582,8 +8579,8 @@ class BoarSessionTest extends BoarSessionBase {
     @Test
     void keepsThePaletteOverATransferAndReleasesItAtDisconnect() throws Exception {
         BlockPropertyData shelf = customBlock("cubecraft:transfer_shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
+        next.blockProperties = List.of(shelf);
         try {
             Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(shelf)));
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -8605,6 +8602,80 @@ class BoarSessionTest extends BoarSessionBase {
                 Thread.sleep(20);
             }
             assertTrue(BedrockPalette.released(player.gameContent.blocks()));
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
+    // The client keeps the blocks of its first server. A next server with a custom block the client lacks is reported, and the player stays.
+    @Test
+    void reportsANextServerWithACustomBlockTheClientLacksWithHashedIds() throws Exception {
+        this.reportsANextServerWithACustomBlockTheClientLacks(true, "Boar treats their states that the client lacks as full 1x1x1 blocks");
+    }
+
+    @Test
+    void reportsANextServerWithACustomBlockTheClientLacksWithSortedIds() throws Exception {
+        this.reportsANextServerWithACustomBlockTheClientLacks(false, "the client and Boar read other blocks at their IDs and those after them");
+    }
+
+    private void reportsANextServerWithACustomBlockTheClientLacks(boolean hashed, String consequence) throws Exception {
+        BlockPropertyData shelf = customBlock("cubecraft:transfer_shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
+        BlockPropertyData lamp = customBlock("cubecraft:transfer_lamp", null, null, null);
+        FakeSpectrumServer next = this.nextServer();
+        next.blockProperties = List.of(shelf, lamp);
+        next.blockNetworkIdsHashed = hashed;
+        try {
+            Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), hashed, List.of(shelf)));
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            Fault fault = this.expectFault("blocks of server " + next.address());
+            assertSame(player, fault.player());
+            assertTrue(fault.serverPacket());
+            assertEquals("1 of its blocks have other states than the client's (cubecraft:transfer_lamp), so " + consequence, fault.detail());
+            assertSame(player, Boar.getInstance().getPlayerManager().get(session));
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
+    @Test
+    void reportsNothingForANextServerWithTheSameCustomBlocks() throws Exception {
+        BlockPropertyData shelf = customBlock("cubecraft:transfer_shelf", null, collisionBox(0, 0, 0, 16, 8, 16), null);
+        BlockPropertyData lamp = customBlock("cubecraft:transfer_lamp", null, null, null);
+        FakeSpectrumServer next = this.nextServer();
+        next.blockProperties = List.of(lamp, shelf);
+        try {
+            Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), false, List.of(shelf, lamp)));
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            this.assertNothingFailed();
+        } finally {
+            next.close();
+        }
+    }
+
+    // The client keeps the item list of its first server, so it reads an item that only the next server has as none.
+    @Test
+    void reportsANextServerWithAnItemTheClientLacks() throws Exception {
+        SimpleItemDefinition wand = new SimpleItemDefinition("cubecraft:wand", 2000, true);
+        FakeSpectrumServer next = this.nextServer();
+        List<ItemDefinition> items = new ArrayList<>(ITEMS);
+        items.add(wand);
+        next.items = items;
+        try {
+            Session session = this.spawn();
+            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            Fault fault = this.expectFault("items of server " + next.address());
+            assertEquals("1 of its items are not the client's items at their runtime IDs (cubecraft:wand), so the client reads them as other items or as none", fault.detail());
+
+            // The next server sends the packets now, and tearDown closes the first.
+            FakeSpectrumServer first = this.server;
+            this.server = next;
+            next = first;
+            this.giveAndAcknowledge(session, player, 0, ItemData.builder().definition(wand).count(1).build());
+            assertEquals("cubecraft:wand", onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(0).getData().getDefinition().getIdentifier()));
             this.assertNothingFailed();
         } finally {
             next.close();
@@ -9009,8 +9080,7 @@ class BoarSessionTest extends BoarSessionBase {
     void playsTheNextServersWorldDefaultAfterATransfer() throws Exception {
         this.server.levelGameType = GameType.CREATIVE;
         this.server.playerGameType = GameType.DEFAULT;
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
         next.levelGameType = GameType.SURVIVAL;
         next.playerGameType = GameType.DEFAULT;
         try {
@@ -9038,8 +9108,7 @@ class BoarSessionTest extends BoarSessionBase {
     // A transfer sends the client no StartGame, so the player keeps the break mode of its first server, also when the next server's StartGame has the other one.
     @Test
     void keepsTheBreakModeOfTheFirstServerOverATransfer() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -10584,7 +10653,7 @@ class BoarSessionTest extends BoarSessionBase {
         return List.of(toServer.stream().filter(InventoryTransactionPacket.class::isInstance).map(packet -> ((InventoryTransactionPacket) packet).getActionType()).toList(), violations);
     }
 
-    // A hashed runtime ID that is no state of the palette, such as a block of a newer Bedrock version, is a full cube that Boar can send back.
+    // A hashed runtime ID that is no state of the palette, such as a block of a newer Bedrock version, is a full cube that Boar can send back, and a fault it reports.
     @Test
     void standsOnABlockItDoesNotKnow() throws Exception {
         Session session = this.spawn(login -> new AddsCustomBlocks(processors.apply(login), true, List.of()));
@@ -10608,6 +10677,7 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertEquals(unknown, this.resentLayerZero(floor).getDefinition().getRuntimeId());
+        assertTrue(this.expectFault("unknown block runtime ID").serverPacket());
         this.assertNothingFailed();
     }
 
@@ -10717,8 +10787,7 @@ class BoarSessionTest extends BoarSessionBase {
 
     @Test
     void forgetsTheLastServersItemsAtATransfer() throws Exception {
-        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
-        next.items = ITEMS;
+        FakeSpectrumServer next = this.nextServer();
         try {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
@@ -11045,6 +11114,11 @@ class BoarSessionTest extends BoarSessionBase {
         @Override
         public void preTransfer(Session session, String origin, String target) {
             this.boar.preTransfer(session, origin, target);
+        }
+
+        @Override
+        public void serverGame(Session session, ServerGameData data) {
+            this.boar.serverGame(session, data);
         }
 
         @Override

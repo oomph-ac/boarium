@@ -398,4 +398,17 @@ class BedrockItemsTest {
         List<String> expected = Stream.concat(Stream.of(first), others).sorted().toList();
         assertEquals(expected, items.stream().map(Item::toString).sorted().toList());
     }
+
+    // The client keeps the item list of its first server. A server after a transfer differs where one of its runtime IDs is not the same item to the client.
+    @Test
+    void findsTheItemsOfAServerThatTheClientReadsAsOthers() {
+        ItemDefinition stone = new SimpleItemDefinition("minecraft:stone", 1, false);
+        ItemDefinition shield = new SimpleItemDefinition("minecraft:shield", 387, false);
+        List<ItemDefinition> client = List.of(stone, shield);
+        assertNull(BedrockItems.itemDifference(Definitions.items(client), List.of(shield, stone)));
+        assertNull(BedrockItems.itemDifference(Definitions.items(client), List.of(stone)));
+
+        String difference = BedrockItems.itemDifference(Definitions.items(client), List.of(stone, new SimpleItemDefinition("cubecraft:wand", 2000, true), new SimpleItemDefinition("minecraft:bow", 387, false)));
+        assertEquals("2 of its items are not the client's items at their runtime IDs (cubecraft:wand, minecraft:bow), so the client reads them as other items or as none", difference);
+    }
 }

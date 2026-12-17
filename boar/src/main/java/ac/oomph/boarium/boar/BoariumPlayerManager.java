@@ -95,6 +95,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         ((CompensatedWorldAccessor) player.getWorldAccessor()).player = player;
         ((InventoryTracker) player.getInventoryAccessor()).player = player;
         ((PlayerEntity) player.getEntity()).player = player;
+        BedrockPalette.reportTo(player.gameContent.blocks(), player);
         return player;
     }
 

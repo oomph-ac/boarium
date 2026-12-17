@@ -369,6 +369,7 @@ public final class Session {
             TransferScreen.clear(this::sendFromProxy, next.data());
             this.flushToClient();
             this.watch(next.server());
+            this.hook(() -> this.processor.serverGame(this, next.data()));
             done.complete(null);
             this.hook(() -> this.processor.postTransfer(this, origin, addr));
             if (this.queued != null) {

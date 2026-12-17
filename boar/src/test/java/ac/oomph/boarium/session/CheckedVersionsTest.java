@@ -3,6 +3,7 @@ package ac.oomph.boarium.session;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.data.block.BoarBlockState;
+import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.math.Box;
@@ -252,7 +253,7 @@ class CheckedVersionsTest {
     }
 
     // With hashed IDs, a server can send a 26.20 client the network hash of a 1.26.30 sulfur spike, which 26.20 does not have.
-    // Boar reads it as an unknown full cube, not as the pointed dripstone it takes a sulfur spike for, and keeps the hash to send back.
+    // Boar reads it as an unknown full cube, not as the pointed dripstone it takes a sulfur spike for, keeps the hash to send back, and reports it.
     @Test
     void readsABlockThatOnlyNewerVersionsHaveAsAnUnknownFullCube() throws Exception {
         BedrockCodec codec = Bedrock_v975.CODEC;
@@ -287,8 +288,14 @@ class CheckedVersionsTest {
         Vector3i at = origin.add(FENCE);
         List<Box> boxes = onLoop(session, () -> player.compensatedWorld.getBlockState(at, 0).findCollision(player, at, null, false));
         assertEquals(List.of(new Box(at.getX(), at.getY(), at.getZ(), at.getX() + 1, at.getY() + 1, at.getZ() + 1)).toString(), boxes.toString());
+        Fault fault = TestBoar.expectFault("unknown block runtime ID");
+        assertEquals(player, fault.player());
+        assertTrue(fault.serverPacket());
+        assertTrue(fault.detail().contains(" " + spike + ","), fault.detail());
         String log = this.logged.toString(StandardCharsets.UTF_8);
-        assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
+        // The fault logs its kind once a minute for all players, so an earlier test can have logged it.
+        assertTrue(log.lines().filter(line -> line.contains(" ERROR ")).allMatch(line -> line.contains(" ERROR Boar - Error in unknown block runtime ID")), log);
+        assertFalse(log.contains("Exception"), log);
         TestBoar.assertNoFaults();
     }
 

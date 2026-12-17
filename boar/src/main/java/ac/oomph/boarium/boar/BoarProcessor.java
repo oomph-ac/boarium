@@ -7,6 +7,7 @@ import ac.boar.protocol.BoarPacketContext;
 import ac.boar.protocol.BoarPipeline;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
+import ac.oomph.boarium.server.ServerGameData;
 import ac.oomph.boarium.session.PacketContext;
 import ac.oomph.boarium.session.Processor;
 import ac.oomph.boarium.session.Session;
@@ -23,7 +24,9 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -33,6 +36,10 @@ import java.util.stream.Collectors;
 final class BoarProcessor implements Processor {
     // Routed in Boar, but not decoded here. A player list holds the skin of each player in it, so it is large, and a list the protocol library cannot decode would disconnect the player.
     static final Set<Class<? extends BedrockPacket>> NOT_DECODED = Set.of(PlayerListPacket.class);
+
+    private static final int MAX_NAMED_SERVERS = 64;
+    // The servers whose faults name them, so that each gets a full log line; at most MAX_NAMED_SERVERS, since the fault listeners keep every place for good
+    private static final Set<String> NAMED_SERVERS = ConcurrentHashMap.newKeySet();
 
     private final BoariumPlayerManager players;
     private final Set<Integer> clientDecode;
@@ -181,6 +188,31 @@ final class BoarProcessor implements Processor {
             ((InventoryTracker) player.getInventoryAccessor()).clear();
             player.listedPlayers.clear();
             player.serverChanged();
+        }
+    }
+
+    // The client keeps the blocks and items of its first server, so a server with other content sends some that the client does not have.
+    @Override
+    public void serverGame(Session session, ServerGameData data) {
+        BoarPlayer player = this.players.get(session);
+        if (player == null) {
+            return;
+        }
+        compare(player, "blocks of", session.serverAddress(), () -> BedrockPalette.blockDifference(player.gameContent.blocks(), data.startGame()));
+        compare(player, "items of", session.serverAddress(), () -> BedrockItems.itemDifference(session.itemDefinitions(), data.items()));
+    }
+
+    // A comparison that throws is a fault too, so that it does not end the session.
+    private static void compare(BoarPlayer player, String what, String server, Supplier<String> difference) {
+        try {
+            String text = difference.get();
+            if (text == null) {
+                return;
+            }
+            boolean named = NAMED_SERVERS.contains(server) || NAMED_SERVERS.size() < MAX_NAMED_SERVERS && NAMED_SERVERS.add(server);
+            player.fault(named ? what + " server " + server : what + " a server", named ? text : server + ": " + text, null, Fault.Action.NONE, true);
+        } catch (RuntimeException e) {
+            player.fault(what + " a server", server, e, Fault.Action.NONE, true);
         }
     }
 

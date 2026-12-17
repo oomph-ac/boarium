@@ -3,6 +3,7 @@ package ac.oomph.boarium.session;
 import ac.oomph.boarium.client.ClientListener;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.client.TestClient;
+import ac.oomph.boarium.server.ServerGameData;
 import ac.oomph.boarium.server.packet.ConnectionRequest;
 import ac.oomph.boarium.server.packet.Flush;
 import ac.oomph.boarium.server.packet.Latency;
@@ -618,6 +619,11 @@ class SessionTest {
         }
 
         @Override
+        public void serverGame(Session session, ServerGameData data) {
+            this.calls.add("serverGame");
+        }
+
+        @Override
         public void postTransfer(Session session, String origin, String target) {
             this.calls.add("postTransfer");
         }
@@ -692,10 +698,26 @@ class SessionTest {
             while (!processor.calls.contains("disconnect") && System.currentTimeMillis() < deadline) {
                 Thread.sleep(10);
             }
-            assertEquals(List.of("preTransfer", "postTransfer", "disconnect"), processor.calls.stream().filter(call -> !call.startsWith("startGame") && !call.equals("flush")).toList());
+            assertEquals(List.of("preTransfer", "serverGame", "postTransfer", "disconnect"), processor.calls.stream().filter(call -> !call.startsWith("startGame") && !call.equals("flush")).toList());
         } finally {
             next.close();
         }
+    }
+
+    @Test
+    void tellsTheProcessorAboutAFailedTransferWithNoServerGame() throws Exception {
+        TestProcessor processor = new TestProcessor();
+        this.processor = processor;
+        this.connect(Duration.ofMinutes(1));
+        Session session = this.spawnAndSettle();
+
+        assertThrows(ExecutionException.class, () -> session.transfer("127.0.0.1:1").get(10, TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!processor.calls.contains("transferFailure") && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertFalse(processor.calls.contains("serverGame"), processor.calls.toString());
+        assertTrue(processor.calls.contains("transferFailure"), processor.calls.toString());
     }
 
     @Test

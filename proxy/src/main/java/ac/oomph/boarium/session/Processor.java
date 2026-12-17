@@ -1,5 +1,6 @@
 package ac.oomph.boarium.session;
 
+import ac.oomph.boarium.server.ServerGameData;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 
 import io.netty.buffer.ByteBuf;
@@ -77,6 +78,12 @@ public interface Processor {
      * Called when a transfer starts; {@code origin} is null when the player has no server.
      */
     default void preTransfer(Session session, String origin, String target) {
+    }
+
+    /**
+     * Called once the player has spawned on the transfer's target, before {@link #postTransfer}, with the target's StartGame and item list, which the client is not sent: it keeps those of its first server.
+     */
+    default void serverGame(Session session, ServerGameData data) {
     }
 
     /**

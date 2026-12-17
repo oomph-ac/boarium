@@ -502,6 +502,13 @@ abstract class BoarSessionBase {
         return fault;
     }
 
+    // A server to transfer to, with the first server's items, so that the client and Boar read the same items there
+    FakeSpectrumServer nextServer() throws Exception {
+        FakeSpectrumServer next = new FakeSpectrumServer(this.group, this.codec());
+        next.items = ITEMS;
+        return next;
+    }
+
     // Boar reports what its own code throws as a fault, and does not log each fault. boarium logs what it throws, and the log goes to standard error.
     void assertNothingFailed() {
         TestBoar.assertNoFaults();

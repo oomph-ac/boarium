@@ -21,6 +21,7 @@ import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
+import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.PacketRecipient;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
@@ -77,6 +78,9 @@ public final class FakeSpectrumServer {
     Boolean serverAuthoritativeBlockBreaking;
     // When set, the StartGame's world default and player game types, with the StartGame encoded by Cloudburst.
     GameType levelGameType, playerGameType;
+    // When set, the StartGame's custom blocks and whether its block IDs are hashed, with the StartGame encoded by Cloudburst.
+    List<BlockPropertyData> blockProperties;
+    boolean blockNetworkIdsHashed;
 
     private final BedrockCodec codec;
     private final Channel channel;
@@ -143,7 +147,7 @@ public final class FakeSpectrumServer {
 
     private byte[] startGame() {
         byte[] bytes = this.gophertunnelPacket("StartGame");
-        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null && this.levelGameType == null && this.playerGameType == null) {
+        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null && this.levelGameType == null && this.playerGameType == null && this.blockProperties == null) {
             return bytes;
         }
         ByteBuf in = Unpooled.wrappedBuffer(bytes);
@@ -160,6 +164,10 @@ public final class FakeSpectrumServer {
         }
         if (this.playerGameType != null) {
             startGame.setPlayerGameType(this.playerGameType);
+        }
+        if (this.blockProperties != null) {
+            startGame.getBlockProperties().addAll(this.blockProperties);
+            startGame.setBlockNetworkIdsHashed(this.blockNetworkIdsHashed);
         }
         return this.encode(startGame);
     }
