@@ -7,7 +7,6 @@ import ac.boar.mappings.entity.EntityDefinition;
 import ac.boar.mappings.entity.EntityDefinitions;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
-import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 
@@ -34,28 +33,6 @@ final class PlayerEntity implements Entity {
         return this.player.bedPosition;
     }
 
-    @Override
-    public float bbWidth() {
-        return 0.6F;
-    }
-
-    @Override
-    public float bbHeight() {
-        return 1.8F;
-    }
-
-    @Override
-    public <T> void metadata(EntityDataType<T> type, T value) {
-    }
-
-    @Override
-    public void refreshMetadata() {
-    }
-
-    @Override
-    public void refreshAttributesToSelf() {
-    }
-
     // Boar asks for this when the server says the player uses an item but the client never started that use. It stops the use on the server with the transaction a real client sends when it lets go of an item.
     @Override
     public void releaseItem() {
@@ -80,28 +57,6 @@ final class PlayerEntity implements Entity {
         @Override
         public Vector3i bedPosition() {
             return null;
-        }
-
-        @Override
-        public float bbWidth() {
-            return this.definition.width();
-        }
-
-        @Override
-        public float bbHeight() {
-            return this.definition.height();
-        }
-
-        @Override
-        public <T> void metadata(EntityDataType<T> type, T value) {
-        }
-
-        @Override
-        public void refreshMetadata() {
-        }
-
-        @Override
-        public void refreshAttributesToSelf() {
         }
 
         @Override

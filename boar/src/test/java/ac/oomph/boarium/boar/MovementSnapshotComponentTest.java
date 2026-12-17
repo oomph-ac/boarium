@@ -2,7 +2,6 @@ package ac.oomph.boarium.boar;
 
 import ac.boar.anticheat.data.Fluid;
 import ac.boar.anticheat.data.block.BoarBlockState;
-import ac.boar.anticheat.data.input.PredictionData;
 import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
 import ac.boar.anticheat.entity.component.DepenetrationComponent;
 import ac.boar.anticheat.entity.component.HorizontalCollisionFlagComponent;
@@ -43,7 +42,6 @@ class MovementSnapshotComponentTest {
     private static final Box ONE_WAY_BOX = new Box(0, 0, 0, 1, 0.5F, 1);
     private static final Vector CERTAIN = new Vector(VectorType.VELOCITY, new Vec3(0.1F, 0.2F, 0.3F));
     private static final Vector BEST = new Vector(VectorType.NORMAL, new Vec3(0.4F, 0.5F, 0.6F));
-    private static final PredictionData RESULT = new PredictionData(new Vec3(1, 1, 1), new Vec3(2, 2, 2), new Vec3(3, 3, 3));
     private static final BoarBlockState IN_BLOCK = blockState();
     private static final Vector3i ON_POS = Vector3i.from(4, 63, 5);
     private static final ItemData TRIDENT = ItemData.builder().definition(new SimpleItemDefinition("minecraft:trident", 548, false)).count(1).build();
@@ -86,7 +84,6 @@ class MovementSnapshotComponentTest {
         player.lastTickFinalVelocity = new Vec3(0.3F, -0.1F, 0.4F);
         player.certainVelocity = CERTAIN;
         player.bestPossibility = BEST;
-        player.predictionResult = RESULT;
         player.beforeCollision = new Vec3(0.5F, 0.6F, 0.7F);
         player.afterCollision = new Vec3(0.5F, 0, 0.7F);
         player.edgeBackedOffX = true;
@@ -135,7 +132,6 @@ class MovementSnapshotComponentTest {
         set(player.lastTickFinalVelocity, 7, 8, 9);
         player.certainVelocity = null;
         player.bestPossibility = Vector.NONE;
-        player.predictionResult = new PredictionData(Vec3.ZERO, Vec3.ZERO, Vec3.ZERO);
         set(player.beforeCollision, 7, 8, 9);
         set(player.afterCollision, 7, 8, 9);
         player.edgeBackedOffX = false;
@@ -184,7 +180,6 @@ class MovementSnapshotComponentTest {
         assertVec(player.lastTickFinalVelocity, 0.3F, -0.1F, 0.4F);
         assertSame(CERTAIN, player.certainVelocity);
         assertSame(BEST, player.bestPossibility);
-        assertSame(RESULT, player.predictionResult);
         assertVec(player.beforeCollision, 0.5F, 0.6F, 0.7F);
         assertVec(player.afterCollision, 0.5F, 0, 0.7F);
         assertTrue(player.edgeBackedOffX);

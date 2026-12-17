@@ -2,7 +2,6 @@ package ac.oomph.boarium.boar;
 
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.player.accessor.EntityAccessor;
-import ac.boar.mappings.entity.Entity;
 import ac.boar.mappings.entity.EntityDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
@@ -109,12 +108,6 @@ final class EntityTracker implements EntityAccessor {
     private EntityDefinition definitionByUniqueId(long uniqueId) {
         Long runtimeId = this.runtimeIdByUniqueId.get(uniqueId);
         return runtimeId != null ? this.definitionByRuntimeId(runtimeId) : null;
-    }
-
-    // Boar does not ask for this.
-    @Override
-    public Entity entityByRuntimeId(long runtimeId) {
-        return null;
     }
 
     @Override

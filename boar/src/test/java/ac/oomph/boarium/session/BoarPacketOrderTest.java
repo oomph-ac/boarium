@@ -18,7 +18,6 @@ import ac.boar.anticheat.validator.inventory.ItemTransactionValidator;
 import ac.boar.anticheat.player.data.StaticSeatTracker;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
-import ac.boar.anticheat.prediction.engine.data.Vector;
 import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
 import ac.boar.anticheat.util.Dimension;
 import ac.boar.anticheat.util.geyser.BoarChunk;
@@ -4413,8 +4412,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return String.join("\n",
                 "position=" + vec(player.stateVector.position) + " prevPosition=" + vec(player.stateVector.prevPosition) + " box=" + player.aabbShape.boundingBox + " nativeOriginY=" + player.nativeOriginY,
                 "velocity=" + vec(player.stateVector.velocity) + " lastTickFinalVelocity=" + vec(player.lastTickFinalVelocity) + " certainVelocity=" + (player.certainVelocity == null ? null : vec(player.certainVelocity.getVelocity()))
-                        + " best=" + player.bestPossibility.getType() + " " + vec(player.bestPossibility.getVelocity())
-                        + " result=" + vec(player.predictionResult.before()) + " " + vec(player.predictionResult.after()) + " " + vec(player.predictionResult.tickEnd()),
+                        + " best=" + player.bestPossibility.getType() + " " + vec(player.bestPossibility.getVelocity()),
                 "beforeCollision=" + vec(player.beforeCollision) + " afterCollision=" + vec(player.afterCollision) + " edgeBackedOff=" + player.edgeBackedOffX + "," + player.edgeBackedOffZ,
                 "onGround=" + player.entityContext.hasComponent(OnGroundFlagComponent.TYPE) + " horizontal=" + (horizontal == null ? "none" : horizontal.x + "," + horizontal.z)
                         + " vertical=" + player.entityContext.hasComponent(VerticalCollisionFlagComponent.TYPE),
