@@ -88,13 +88,12 @@ class FollowerEnvelopeTest {
         assertHoldsTheClient(every50Ms(sends(), 0, 1000), t -> new float[]{0.02F * Math.min(t, 1000), 64, 0}, true, 160, 1600);
     }
 
-    // A known gap. Moves 200 ms apart stop for 550 ms and start again. The client settled on the entries it holds, and the first new move makes it pick
-    // the first two of them, behind where it rested and behind the set, by about half a move here.
+    // Moves 200 ms apart stop for 550 ms and start again. The client settled on the entries it holds, and the first new move makes it pick the first two
+    // of them, behind where it rested, and the set holds it there.
     @Test
-    void canLoseTheClientWhenMovesStartAgainAfterAPause() {
+    void holdsTheClientWhenMovesStartAgainAfterAPause() {
         final long[] sendsMs = LongStream.concat(LongStream.rangeClosed(0, 5).map(i -> 200 * i), LongStream.rangeClosed(0, 7).map(i -> 1550 + 200 * i)).toArray();
-        final float excess = worstExcess(sendsMs, t -> new float[]{0.0043F * (t <= 1000 ? t : t - 550), 64, 0}, false, 160, 3200);
-        assertTrue(excess > 0 && excess < 0.5F, "the client is " + excess + " blocks outside the set");
+        assertHoldsTheClient(sendsMs, t -> new float[]{0.0043F * (t <= 1000 ? t : t - 550), 64, 0}, 160, 3200);
     }
 
     // A known gap. A hovering actor, moves 100 ms apart, then 300 ms later a jump of 10 blocks. The longer time between moves takes the lookup back to the
@@ -131,5 +130,65 @@ class FollowerEnvelopeTest {
         final PositionSet set = PositionSet.path(List.of(new float[]{0, 64, 0}, new float[]{1, 64, 1}, new float[]{0, 64, 2}));
         assertTrue(set.minX() >= -SLACK && set.maxX() <= 1 + SLACK && set.minZ() >= -SLACK && set.maxZ() <= 2 + SLACK, set.toString());
         assertTrue(set.excess(0.5F, 64, 1, SLACK) <= 0 && set.excess(0, 64, 2, SLACK) <= 0, set.toString());
+    }
+
+    // A vehicle's envelope, with each move's stamp known to 100 ms and the client's now to 100 ms: while moves keep coming 50 ms apart, the set stays about
+    // as long as the walk of those windows, and does not keep the side target of every tick past the last entry.
+    @Test
+    void theSetOfAVehicleThatKeepsMovingStaysShort() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        for (long now = 50 * MS; now < 8000 * MS; now += 50 * MS) {
+            while (sent <= now - 100 * MS) {
+                envelope.addMove(sent, sent, sent + 100 * MS, 0.215F * sent / (50 * MS), 64, 0, 0, true);
+                sent += 50 * MS;
+            }
+            envelope.tick(now - 100 * MS, now);
+            final PositionSet set = envelope.shownSet();
+            assertTrue(now < 2000 * MS || set.maxX() - set.minX() <= 2, now / MS + " ms: " + set);
+        }
+    }
+
+    // The same with a motion entry after each move, as SetActorMotion and MotionPredictionHints add one (LegacyClientNetworkHandler::handle 0x1030d826c,
+    // 0x1030d870c), so two entries a tick.
+    @Test
+    void theSetOfAVehicleWithAMotionAfterEachMoveStaysShort() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        for (long now = 50 * MS; now < 8000 * MS; now += 50 * MS) {
+            while (sent <= now - 100 * MS) {
+                envelope.addMove(sent, sent, sent + 100 * MS, 0.215F * sent / (50 * MS), 64, 0, 0, true);
+                envelope.addMotion(sent, sent, sent + 100 * MS, true);
+                sent += 50 * MS;
+            }
+            envelope.tick(now - 100 * MS, now);
+            final PositionSet set = envelope.shownSet();
+            assertTrue(now < 2000 * MS || set.maxX() - set.minX() <= 3, now / MS + " ms: " + set);
+        }
+    }
+
+    // A vehicle at 8 blocks a second, moves 50 ms apart and a motion entry with every 8th, with answers held 500 ms, so each stamp and the client's now are
+    // known to 500 ms: the set stays near the walk of those windows and does not take in all 64 entries kept (22.8 blocks).
+    @Test
+    void theSetOfAVehicleWithMotionsStaysShortWithAnswersHeld500Ms() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        int moves = 0;
+        float longest = 0;
+        for (long now = 50 * MS; now <= 40000 * MS; now += 50 * MS) {
+            while (sent + 500 * MS <= now) {
+                envelope.addMove(sent, sent, sent + 500 * MS, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                if (moves++ % 8 == 0) {
+                    envelope.addMotion(sent, sent, sent + 500 * MS, true);
+                }
+                sent += 50 * MS;
+            }
+            envelope.tick(now - 500 * MS, now);
+            final PositionSet set = envelope.shownSet();
+            if (now > 2000 * MS) {
+                longest = Math.max(longest, set.maxX() - set.minX());
+            }
+        }
+        assertTrue(longest <= 14, "longest " + longest);
     }
 }
