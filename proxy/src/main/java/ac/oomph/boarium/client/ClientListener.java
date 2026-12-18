@@ -103,12 +103,22 @@ public final class ClientListener {
     }
 
     /**
-     * Binds the listener for RakNet only, without limits on what each client may connect and send.
+     * Binds the listener for RakNet only, without limits on what each client may connect and send, and with no resource packs.
      *
-     * @see #bind(EventLoopGroup, RakNetSettings, NetherNetSettings, BedrockPong, boolean, Duration, Consumer)
+     * @see #bind(EventLoopGroup, RakNetSettings, NetherNetSettings, BedrockPong, boolean, Duration, ResourcePacks, Consumer)
      */
     public static ClientListener bind(EventLoopGroup group, InetSocketAddress address, BedrockPong pong, boolean requireXbox, Duration loginTimeout, Consumer<ClientLogin> onLogin) throws InterruptedException {
         return bind(group, new RakNetSettings(address), null, pong, requireXbox, loginTimeout, onLogin);
+    }
+
+    /**
+     * Binds the listener with no resource packs.
+     *
+     * @see #bind(EventLoopGroup, RakNetSettings, NetherNetSettings, BedrockPong, boolean, Duration, ResourcePacks, Consumer)
+     */
+    public static ClientListener bind(EventLoopGroup group, RakNetSettings rakNet, NetherNetSettings netherNet, BedrockPong pong, boolean requireXbox, Duration loginTimeout, Consumer<ClientLogin> onLogin)
+            throws InterruptedException {
+        return bind(group, rakNet, netherNet, pong, requireXbox, loginTimeout, ResourcePacks.NONE, onLogin);
     }
 
     /**
@@ -119,11 +129,12 @@ public final class ClientListener {
      * @param rakNet       where RakNet listens and its limits; null for no RakNet
      * @param netherNet    where NetherNet listens; null for no NetherNet. Its signaling port must not be 0.
      * @param requireXbox  whether clients must have an identity signed by Xbox Live
-     * @param loginTimeout how long a client may take to log in before it is disconnected
+     * @param loginTimeout how long a client may take to log in before it is disconnected, which counts again from each resource pack chunk it gets
+     * @param packs        the resource packs clients get as they log in
      * @param onLogin      runs on the client's event loop once a client has logged in
      */
-    public static ClientListener bind(EventLoopGroup group, RakNetSettings rakNet, NetherNetSettings netherNet, BedrockPong pong, boolean requireXbox, Duration loginTimeout, Consumer<ClientLogin> onLogin)
-            throws InterruptedException {
+    public static ClientListener bind(EventLoopGroup group, RakNetSettings rakNet, NetherNetSettings netherNet, BedrockPong pong, boolean requireXbox, Duration loginTimeout, ResourcePacks packs,
+                                      Consumer<ClientLogin> onLogin) throws InterruptedException {
         if (loginTimeout.toMillis() < 1) {
             throw new IllegalArgumentException("login timeout must be at least 1 ms, got " + loginTimeout);
         }
@@ -151,7 +162,7 @@ public final class ClientListener {
             ServerBootstrap bootstrap = new ServerBootstrap()
                     .group(group)
                     .channelFactory(RakChannelFactory.server(NioDatagramChannel.class))
-                    .childHandler(new ClientInitializer(requireXbox, loginTimeout, onLogin));
+                    .childHandler(new ClientInitializer(requireXbox, loginTimeout, packs, onLogin));
             // The limits as Geyser sets them.
             if (rakNet.rateLimiting()) {
                 bootstrap.option(RakChannelOption.RAK_THROTTLE, new RakNetThrottle(rakNet.maxConnectionsPerAddress()))
@@ -166,7 +177,7 @@ public final class ClientListener {
         NetherNet netherNetListening = null;
         if (netherNet != null) {
             try {
-                netherNetListening = bindNetherNet(group, netherNet, requireXbox, new NetherNetInitializer(requireXbox, loginTimeout, onLogin));
+                netherNetListening = bindNetherNet(group, netherNet, requireXbox, new NetherNetInitializer(requireXbox, loginTimeout, packs, onLogin));
             } catch (NetherNetFailure e) {
                 if (rakNetChannel == null) {
                     throw new IllegalStateException(e.explain("; RakNet is off, so no player could join"), e.getCause());

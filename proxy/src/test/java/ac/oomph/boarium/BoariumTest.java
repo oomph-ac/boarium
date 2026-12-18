@@ -15,6 +15,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ResourcePacksInfoPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.Test;
@@ -28,13 +29,18 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -155,6 +161,63 @@ class BoariumTest {
             spawn(client, server, boarium);
         } finally {
             boarium.close();
+            server.close();
+            group.shutdownGracefully(0, 0, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    // The packs in resource_packs.folder, read relative to the config's folder, reach players over RakNet and NetherNet.
+    @Test
+    @Timeout(60)
+    void sendsPlayersTheResourcePacksFromTheConfig(@TempDir Path dir) throws Exception {
+        UUID uuid = UUID.randomUUID();
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(Files.createDirectory(dir.resolve("packs")).resolve("pack.mcpack")))) {
+            zip.putNextEntry(new ZipEntry("manifest.json"));
+            zip.write(("{\"header\": {\"uuid\": \"" + uuid + "\", \"version\": [1, 0, 0]}, \"modules\": [{\"type\": \"resources\"}]}").getBytes(StandardCharsets.UTF_8));
+        }
+        EventLoopGroup group = new NioEventLoopGroup(2);
+        FakeSpectrumServer server = new FakeSpectrumServer(group, Bedrock_v1001.CODEC);
+        int port = freePort();
+        Set<Integer> skip = new HashSet<>(TAKEN_PORTS);
+        skip.add(port);
+        Path path = Files.writeString(dir.resolve("config.yml"), config(server, """
+                listen: 127.0.0.1:%d
+                raknet:
+                  enabled: true
+                nethernet:
+                  port: %d
+                resource_packs:
+                  folder: packs
+                  required: true
+                """.formatted(port, Addresses.freePort(LOOPBACK, skip))));
+        Boarium boarium = this.start(BoariumConfig.load(path), null);
+        try {
+            TestClient rakNet = new TestClient("RakNet", Bedrock_v1001.CODEC, Bedrock_v1001.CODEC.getProtocolVersion());
+            rakNet.connect(group, boarium.rakNetAddress());
+            TestClient netherNet = new TestClient("NetherNet", Bedrock_v1001.CODEC, Bedrock_v1001.CODEC.getProtocolVersion());
+            netherNet.joinByAddress(group, boarium.netherNetAddress());
+            for (TestClient client : List.of(rakNet, netherNet)) {
+                ResourcePacksInfoPacket info = client.await(ResourcePacksInfoPacket.class);
+                assertTrue(info.isForcedToAccept());
+                assertEquals(List.of(uuid), info.getResourcePackInfos().stream().map(ResourcePacksInfoPacket.Entry::getPackId).toList());
+            }
+        } finally {
+            boarium.close();
+            server.close();
+            group.shutdownGracefully(0, 0, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    @Test
+    void turnsAwayAResourcePackFolderThatHoldsSomethingElse(@TempDir Path dir) throws Exception {
+        Files.writeString(Files.createDirectory(dir.resolve("packs")).resolve("pack.txt"), "not a pack");
+        EventLoopGroup group = new NioEventLoopGroup(2);
+        FakeSpectrumServer server = new FakeSpectrumServer(group, Bedrock_v1001.CODEC);
+        try {
+            Path path = Files.writeString(dir.resolve("config.yml"), config(server, "listen: 127.0.0.1:%d\nraknet:\n  enabled: true\nnethernet:\n  enabled: false\nresource_packs:\n  folder: packs\n".formatted(freePort())));
+            String error = assertThrows(IllegalArgumentException.class, () -> this.start(BoariumConfig.load(path), null)).getMessage();
+            assertEquals("resource pack " + dir.resolve("packs").resolve("pack.txt") + " is not a .zip or .mcpack file or a folder; move it out of " + dir.resolve("packs"), error);
+        } finally {
             server.close();
             group.shutdownGracefully(0, 0, TimeUnit.SECONDS).syncUninterruptibly();
         }

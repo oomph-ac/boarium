@@ -13,6 +13,7 @@ import org.cloudburstmc.protocol.bedrock.data.auth.AuthType;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ResourcePacksInfoPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerToClientHandshakePacket;
 import org.cloudburstmc.protocol.bedrock.util.EncryptionUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -190,6 +191,9 @@ class ClientListenerTest {
         NetworkSettingsPacket settings = this.first(client, NetworkSettingsPacket.class);
         assertEquals(PacketCompressionAlgorithm.ZLIB, settings.getCompressionAlgorithm());
         assertEquals(256, settings.getCompressionThreshold());
+        ResourcePacksInfoPacket info = this.first(client, ResourcePacksInfoPacket.class);
+        assertFalse(info.isForcedToAccept());
+        assertTrue(info.getResourcePackInfos().isEmpty());
         ResourcePackStackPacket stack = this.first(client, ResourcePackStackPacket.class);
         assertEquals("cameras", stack.getExperiments().getFirst().getName());
         assertEquals(7, stack.getResourcePacks().size());

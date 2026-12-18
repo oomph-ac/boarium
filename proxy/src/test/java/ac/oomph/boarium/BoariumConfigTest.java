@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,9 +30,9 @@ class BoariumConfigTest {
 
         assertTrue(Files.exists(path));
         assertEquals(new BoariumConfig(":19132", new BoariumConfig.RakNet(false, 19132, 10, 120, true), new BoariumConfig.NetherNet(true, 19132, 19132, null, List.of(), true), "127.0.0.1:19133", null, true, "boarium", "boarium", 100, Duration.ofSeconds(3),
-                "boarium closed.", true, 1), config);
+                "boarium closed.", new BoariumConfig.ResourcePacks(dir.resolve("resource_packs"), false, Map.of()), true, 1), config);
         // The written file says the same as the defaults for missing keys.
-        assertEquals(config, BoariumConfig.parse(new StringReader("")));
+        assertEquals(config, BoariumConfig.parse(new StringReader(""), dir));
     }
 
     @Test
@@ -55,12 +57,17 @@ class BoariumConfigTest {
                 max_players: 5
                 latency_interval: 1000
                 shutdown_message: bye
+                resource_packs:
+                  folder: /srv/packs
+                  required: true
+                  content_keys:
+                    0fba4063-dba1-4281-9b89-ff9390653530: secret
                 boar_enabled: false
                 boar_alert_limit: 0
                 """));
 
         assertEquals(new BoariumConfig("127.0.0.1:19000", new BoariumConfig.RakNet(true, 19001, 2, 500, true), new BoariumConfig.NetherNet(false, 19002, 19003, null, List.of(), true), "lobby:19133", "hub:19133", false, "a", "b", 5, Duration.ofSeconds(1), "bye",
-                false, 0), config);
+                new BoariumConfig.ResourcePacks(Path.of("/srv/packs"), true, Map.of(UUID.fromString("0fba4063-dba1-4281-9b89-ff9390653530"), "secret")), false, 0), config);
     }
 
     @Test
@@ -93,6 +100,41 @@ class BoariumConfigTest {
         assertEquals(new NetherNetHttps(dir.resolve("tls/chain.pem"), Path.of("/etc/boarium/key.pem"), "secret"), BoariumConfig.load(path).netherNet().https());
         // A PKCS12 file takes no private key.
         assertEquals(new NetherNetHttps(Path.of("cert.p12"), null, null), https("certificate: cert.p12").netherNet().https());
+    }
+
+    @Test
+    void readsTheResourcePackFolderRelativeToTheConfigFolder(@TempDir Path dir) throws Exception {
+        Path path = Files.writeString(dir.resolve("config.yml"), "resource_packs:\n  folder: packs/live\n");
+        assertEquals(dir.resolve("packs/live"), BoariumConfig.load(path).resourcePacks().folder());
+        assertEquals(Path.of("/srv/packs"), BoariumConfig.parse(new StringReader("resource_packs:\n  folder: /srv/packs"), dir).resourcePacks().folder());
+    }
+
+    @Test
+    void readsContentKeysByUuidInAnyCase() {
+        BoariumConfig.ResourcePacks packs = BoariumConfig.parse(new StringReader("""
+                resource_packs:
+                  content_keys:
+                    0FBA4063-DBA1-4281-9B89-FF9390653530: "key one"
+                    "85d5603d-2824-4b21-8044-34f441f4fce1": key2
+                """)).resourcePacks();
+        assertEquals(Map.of(UUID.fromString("0fba4063-dba1-4281-9b89-ff9390653530"), "key one", UUID.fromString("85d5603d-2824-4b21-8044-34f441f4fce1"), "key2"), packs.contentKeys());
+        assertEquals(Map.of(), BoariumConfig.parse(new StringReader("resource_packs:\n  content_keys:\n")).resourcePacks().contentKeys());
+    }
+
+    @Test
+    void turnsAwayBadResourcePackSettings() {
+        assertEquals("resource_packs.content_keys must be a map of pack UUIDs to keys, such as {\"<pack uuid>\": \"<key>\"}, got [a]", error("resource_packs:\n  content_keys: [a]"));
+        assertEquals("resource_packs.content_keys takes pack UUIDs, such as 0fba4063-dba1-4281-9b89-ff9390653530, got the text \"my-pack\"", error("resource_packs:\n  content_keys:\n    my-pack: key"));
+        assertEquals("resource_packs.content_keys takes pack UUIDs, such as 0fba4063-dba1-4281-9b89-ff9390653530, got the text \"1-2-3-4-5\"", error("resource_packs:\n  content_keys:\n    1-2-3-4-5: key"));
+        assertEquals("resource_packs.content_keys takes pack UUIDs, such as 0fba4063-dba1-4281-9b89-ff9390653530, got 5", error("resource_packs:\n  content_keys:\n    5: key"));
+        assertEquals("resource_packs.content_keys: the key of 0fba4063-dba1-4281-9b89-ff9390653530 must be text; put it in quotes", error("resource_packs:\n  content_keys:\n    0fba4063-dba1-4281-9b89-ff9390653530: 12"));
+        assertEquals("resource_packs.content_keys: the key of 0fba4063-dba1-4281-9b89-ff9390653530 is empty", error("resource_packs:\n  content_keys:\n    0fba4063-dba1-4281-9b89-ff9390653530: \"\""));
+        assertEquals("resource_packs.content_keys has 0fba4063-dba1-4281-9b89-ff9390653530 twice",
+                error("resource_packs:\n  content_keys:\n    0fba4063-dba1-4281-9b89-ff9390653530: a\n    0FBA4063-DBA1-4281-9B89-FF9390653530: b"));
+        assertEquals("resource_packs.required must be a boolean, got the text \"yes please\"", error("resource_packs:\n  required: yes please"));
+        assertEquals("resource_packs.folder must be a string, got 5", error("resource_packs:\n  folder: 5"));
+        assertEquals("resource_packs must be a section of keys, got packs", error("resource_packs: packs"));
+        assertEquals("unknown key in resource_packs: requred (did you mean required?); resource_packs takes: folder, required, content_keys", error("resource_packs:\n  requred: true"));
     }
 
     // YAML reads an unquoted 123456 as a number and yes as true; the error must not print them.
@@ -144,11 +186,11 @@ class BoariumConfigTest {
 
     @Test
     void turnsAwayUnknownKeysAtTheTop() {
-        assertEquals("unknown key: rakent (did you mean raknet?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("rakent:\n  enabled: true"));
-        assertEquals("unknown key: boar_alert_limt (did you mean boar_alert_limit?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("boar_alert_limt: 1"));
-        assertEquals("unknown keys: lisen (did you mean listen?), colour; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("lisen: :19000\ncolour: red"));
+        assertEquals("unknown key: rakent (did you mean raknet?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, resource_packs, boar_enabled, boar_alert_limit", error("rakent:\n  enabled: true"));
+        assertEquals("unknown key: boar_alert_limt (did you mean boar_alert_limit?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, resource_packs, boar_enabled, boar_alert_limit", error("boar_alert_limt: 1"));
+        assertEquals("unknown keys: lisen (did you mean listen?), colour; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, resource_packs, boar_enabled, boar_alert_limit", error("lisen: :19000\ncolour: red"));
         // A short key is not close to another just because both are short.
-        assertEquals("unknown key: mtu; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit", error("mtu: 1400"));
+        assertEquals("unknown key: mtu; boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, resource_packs, boar_enabled, boar_alert_limit", error("mtu: 1400"));
     }
 
     // Every bad key in one error, from every section, with the keys of the old layout first; a bad value next to them is not read.
@@ -166,7 +208,7 @@ class BoariumConfigTest {
                 """);
         assertEquals(String.join("\n",
                 "nethernet_password is now nethernet.https.password",
-                "unknown key: lisen (did you mean listen?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, boar_enabled, boar_alert_limit",
+                "unknown key: lisen (did you mean listen?); boarium takes: listen, raknet, nethernet, server, fallback_server, xbox_auth, motd, sub_motd, max_players, latency_interval, shutdown_message, resource_packs, boar_enabled, boar_alert_limit",
                 "unknown key in raknet: prot (did you mean port?); raknet takes: enabled, port, max_connections_per_address, packet_limit, rate_limiting",
                 "unknown key in nethernet.https: cert; nethernet.https takes: certificate, private_key, password"), error);
     }
@@ -205,6 +247,11 @@ class BoariumConfigTest {
                     private_key: a.key
                     password: secret
                 fallback_server: hub:19133
+                resource_packs:
+                  folder: packs
+                  required: true
+                  content_keys:
+                    0fba4063-dba1-4281-9b89-ff9390653530: key
                 """));
     }
 

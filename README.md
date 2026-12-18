@@ -50,6 +50,9 @@ On its first start, boarium writes a default `config.yml` at the given path, or 
 | `motd`, `sub_motd`, `max_players` | `boarium`, `boarium`, `100` | What the server list shows. |
 | `latency_interval` | `3000` | How often, in milliseconds, each player's latency is sent to its server. |
 | `shutdown_message` | `boarium closed.` | What players see when boarium shuts down. |
+| `resource_packs.folder` | `resource_packs` | The folder of resource packs that players get when they join, which is the only time the game takes packs. Each `.zip` or `.mcpack` file in it, and each folder in it, is one pack; boarium does not start if it holds anything else, if a pack cannot be read, or if two packs have one UUID. Relative to the config's folder. No folder means no packs, and boarium does not create one. |
+| `resource_packs.required` | `false` | Whether players must take the packs to join. |
+| `resource_packs.content_keys` | `{}` | The key of each encrypted pack, by the pack's UUID, as `{"<pack uuid>": "<key>"}`. boarium does not start if a key names no pack in the folder. |
 | `boar_enabled` | `true` | Whether the Boar anticheat checks players. |
 | `boar_alert_limit` | `1` | How many of Boar's flags a second, for each player and check, boarium logs to its console. The next line after some were held back ends with `(+N more)`. 0 logs every flag. Boar still counts and acts on every flag. |
 

@@ -3,6 +3,7 @@ package ac.oomph.boarium;
 import ac.oomph.boarium.client.ClientDisconnect;
 import ac.oomph.boarium.client.ClientListener;
 import ac.oomph.boarium.client.ClientLogin;
+import ac.oomph.boarium.client.ResourcePacks;
 import ac.oomph.boarium.protocol.BedrockVersions;
 import ac.oomph.boarium.session.Processor;
 import ac.oomph.boarium.session.Session;
@@ -58,6 +59,10 @@ public final class Boarium implements AutoCloseable {
     private Boarium(BoariumConfig config, SslContext netherNetTls, Path netherNetIdentity, Function<ClientLogin, Processor> processors, EventLoopGroup group) throws InterruptedException, IOException {
         this.config = config;
         this.group = group;
+        ResourcePacks packs = ResourcePacks.load(config.resourcePacks().folder(), config.resourcePacks().required(), config.resourcePacks().contentKeys());
+        if (packs.size() > 0) {
+            LOG.info("sending players {} resource pack{} from {}", packs.size(), packs.size() == 1 ? "" : "s", config.resourcePacks().folder());
+        }
         TcpTransport transport = new TcpTransport(group, DIAL_TIMEOUT);
         SessionSettings settings = new SessionSettings(config.fallbackServer(), SessionSettings.DEFAULT.loginTimeout(), config.latencyInterval(), processors);
         InetSocketAddress listen = listenAddress(config.listen());
@@ -71,7 +76,7 @@ public final class Boarium implements AutoCloseable {
                 ? new ClientListener.NetherNetSettings(new InetSocketAddress(listen.getAddress(), port(config.netherNet().signalingPort(), picked)), port(config.netherNet().port(), picked), netherNetTls, netherNetIdentity,
                         config.netherNet().advertiseAddresses(), stunServers(config.netherNet(), listen.getAddress()))
                 : null;
-        this.listener = ClientListener.bind(group, rakNet, netherNet, this.pong(), config.xboxAuth(), CLIENT_LOGIN_TIMEOUT, login -> this.join(login, transport, settings));
+        this.listener = ClientListener.bind(group, rakNet, netherNet, this.pong(), config.xboxAuth(), CLIENT_LOGIN_TIMEOUT, packs, login -> this.join(login, transport, settings));
         this.pongs = group.scheduleAtFixedRate(() -> this.listener.pong(this.pong()), PONG_INTERVAL.toMillis(), PONG_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
     }
 
@@ -81,6 +86,7 @@ public final class Boarium implements AutoCloseable {
      * @param netherNetTls      what NetherNet signaling serves HTTPS with, from {@link NetherNetHttps#load()}; null for plain HTTP
      * @param netherNetIdentity the PEM file of NetherNet's identity key, created on first start and read only while NetherNet is on
      * @param processors        gives each player's session its processor
+     * @throws IllegalArgumentException if the resource packs cannot be loaded; the message names the file and why
      */
     public static Boarium start(BoariumConfig config, SslContext netherNetTls, Path netherNetIdentity, Function<ClientLogin, Processor> processors) throws InterruptedException, IOException {
         EventLoopGroup group = new NioEventLoopGroup();

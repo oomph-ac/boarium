@@ -38,6 +38,7 @@ import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackClientResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePacksInfoPacket;
@@ -100,6 +101,8 @@ public final class TestClient {
     // When above 0, the client sends this many ClientCacheStatus packets in one batch before its login.
     int packetsBeforeLogin;
     boolean sendEmptyPacket;
+    // When false, the client does not answer ResourcePacksInfo, and the test plays the pack exchange itself.
+    boolean answerPacksInfo = true;
     final Map<String, Object> tokenClaims = new HashMap<>();
 
     private final BedrockCodec codec;
@@ -299,7 +302,18 @@ public final class TestClient {
 
         @Override
         public PacketSignal handlePacket(BedrockPacket packet) {
-            TestClient.this.received.add(packet);
+            // Cloudburst frees a chunk's data once the packet is handled, so the test gets a copy.
+            if (packet instanceof ResourcePackChunkDataPacket chunk) {
+                ResourcePackChunkDataPacket copy = new ResourcePackChunkDataPacket();
+                copy.setPackId(chunk.getPackId());
+                copy.setPackVersion(chunk.getPackVersion());
+                copy.setChunkIndex(chunk.getChunkIndex());
+                copy.setProgress(chunk.getProgress());
+                copy.setData(Unpooled.copiedBuffer(chunk.getData()));
+                TestClient.this.received.add(copy);
+            } else {
+                TestClient.this.received.add(packet);
+            }
             return BedrockPacketHandler.super.handlePacket(packet);
         }
 
@@ -362,6 +376,9 @@ public final class TestClient {
 
         @Override
         public PacketSignal handle(ResourcePacksInfoPacket packet) {
+            if (!TestClient.this.answerPacksInfo) {
+                return PacketSignal.HANDLED;
+            }
             ClientCacheStatusPacket cache = new ClientCacheStatusPacket();
             cache.setSupported(true);
             this.session.sendPacket(cache);

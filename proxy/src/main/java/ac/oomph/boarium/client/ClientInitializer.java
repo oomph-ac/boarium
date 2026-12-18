@@ -20,11 +20,13 @@ class ClientInitializer extends BedrockServerInitializer {
 
     private final boolean requireXbox;
     private final Duration loginTimeout;
+    private final ResourcePacks packs;
     private final Consumer<ClientLogin> onLogin;
 
-    ClientInitializer(boolean requireXbox, Duration loginTimeout, Consumer<ClientLogin> onLogin) {
+    ClientInitializer(boolean requireXbox, Duration loginTimeout, ResourcePacks packs, Consumer<ClientLogin> onLogin) {
         this.requireXbox = requireXbox;
         this.loginTimeout = loginTimeout;
+        this.packs = packs;
         this.onLogin = onLogin;
     }
 
@@ -57,6 +59,6 @@ class ClientInitializer extends BedrockServerInitializer {
             return;
         }
         session.getPeer().getChannel().attr(SESSION).set(session);
-        session.setPacketHandler(new LoginHandler(session, this.requireXbox, this.loginTimeout, this.onLogin));
+        session.setPacketHandler(new LoginHandler(session, this.requireXbox, this.loginTimeout, this.packs, this.onLogin));
     }
 }

@@ -15,17 +15,21 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+
+import static ac.oomph.boarium.client.ResourcePacks.uuid;
 
 /**
  * boarium's settings, read from a YAML file. latency_interval and shutdown_message are spectrum-internal's keys.
  * A port of 0 in the file means the listen port, and is read as that port here, so a port is 0 only when the listen port is.
  */
 public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, String server, String fallbackServer, boolean xboxAuth, String motd, String subMotd, int maxPlayers, Duration latencyInterval,
-                            String shutdownMessage, boolean boarEnabled, int boarAlertLimit) {
+                            String shutdownMessage, ResourcePacks resourcePacks, boolean boarEnabled, int boarAlertLimit) {
 
     /**
      * @param port                     the UDP port
@@ -44,6 +48,14 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
      * @param stunDiscovery      whether to find this machine's public address through public STUN servers while advertiseAddresses is empty
      */
     public record NetherNet(boolean enabled, int port, int signalingPort, NetherNetHttps https, List<String> advertiseAddresses, boolean stunDiscovery) {
+    }
+
+    /**
+     * @param folder      where the packs are, which need not exist
+     * @param required    whether players must accept the packs to join
+     * @param contentKeys the key of each encrypted pack, by the pack's UUID
+     */
+    public record ResourcePacks(Path folder, boolean required, Map<UUID, String> contentKeys) {
     }
 
     static final String DEFAULT_FILE = """
@@ -99,6 +111,14 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
             latency_interval: 3000
             # What players see when boarium shuts down.
             shutdown_message: boarium closed.
+            # The resource packs players get when they join, as the game only takes packs then.
+            resource_packs:
+              # The folder of packs, relative to this file's folder: each .zip or .mcpack file in it, and each folder in it, is one pack. No folder means no packs.
+              folder: resource_packs
+              # Whether players must take the packs to join.
+              required: false
+              # The key of each encrypted pack, by the pack's UUID, as in {"<pack uuid>": "<key>"}.
+              content_keys: {}
             # Whether the Boar anticheat checks players. Boar keeps its own config in boar/config.yml, next to this file.
             boar_enabled: true
             # How many of Boar's flags a second, for each player and check, boarium logs to its console. 0 logs every flag.
@@ -107,10 +127,11 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
 
     // The keys each section of the file takes, by the section's name; "" is the top of the file.
     private static final Map<String, List<String>> SECTIONS = Map.of(
-            "", List.of("listen", "raknet", "nethernet", "server", "fallback_server", "xbox_auth", "motd", "sub_motd", "max_players", "latency_interval", "shutdown_message", "boar_enabled", "boar_alert_limit"),
+            "", List.of("listen", "raknet", "nethernet", "server", "fallback_server", "xbox_auth", "motd", "sub_motd", "max_players", "latency_interval", "shutdown_message", "resource_packs", "boar_enabled", "boar_alert_limit"),
             "raknet", List.of("enabled", "port", "max_connections_per_address", "packet_limit", "rate_limiting"),
             "nethernet", List.of("enabled", "port", "signaling_port", "https", "advertise_addresses", "stun_discovery"),
-            "nethernet.https", List.of("certificate", "private_key", "password"));
+            "nethernet.https", List.of("certificate", "private_key", "password"),
+            "resource_packs", List.of("folder", "required", "content_keys"));
 
     // Keys of an older layout, each with the key that took its place.
     private static final List<Map.Entry<String, String>> MOVED_KEYS = List.of(
@@ -209,6 +230,7 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
                 values.integer("max_players", 100, 0, Integer.MAX_VALUE),
                 Duration.ofMillis(values.integer("latency_interval", 3000, 1, Integer.MAX_VALUE)),
                 values.get("shutdown_message", String.class, "boarium closed."),
+                resourcePacks(values.section("resource_packs"), folder),
                 values.get("boar_enabled", Boolean.class, true),
                 values.integer("boar_alert_limit", 1, 0, Integer.MAX_VALUE));
     }
@@ -327,6 +349,31 @@ public record BoariumConfig(String listen, RakNet rakNet, NetherNet netherNet, S
             return null;
         }
         return new NetherNetHttps(folder.resolve(certificate), privateKey.isEmpty() ? null : folder.resolve(privateKey), password.isEmpty() ? null : password);
+    }
+
+    private static ResourcePacks resourcePacks(Section values, Path folder) {
+        String key = "content_keys";
+        Object value = values.value(key);
+        if (value != null && !(value instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException(values.name(key) + " must be a map of pack UUIDs to keys, such as {\"<pack uuid>\": \"<key>\"}, got " + Section.describe(value));
+        }
+        Map<UUID, String> keys = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : (value == null ? Map.of() : (Map<?, ?>) value).entrySet()) {
+            UUID uuid = entry.getKey() instanceof String text ? uuid(text) : null;
+            if (uuid == null) {
+                throw new IllegalArgumentException(values.name(key) + " takes pack UUIDs, such as 0fba4063-dba1-4281-9b89-ff9390653530, got " + Section.describe(entry.getKey()));
+            }
+            if (!(entry.getValue() instanceof String contentKey)) {
+                throw new IllegalArgumentException(values.name(key) + ": the key of " + uuid + " must be text; put it in quotes");
+            }
+            if (contentKey.isEmpty()) {
+                throw new IllegalArgumentException(values.name(key) + ": the key of " + uuid + " is empty");
+            }
+            if (keys.put(uuid, contentKey) != null) {
+                throw new IllegalArgumentException(values.name(key) + " has " + uuid + " twice");
+            }
+        }
+        return new ResourcePacks(folder.resolve(values.get("folder", String.class, "resource_packs")), values.get("required", Boolean.class, false), Map.copyOf(keys));
     }
 
     // One section of the file, named as in SECTIONS; errors put that name in front of a key, as in nethernet.https.password.
