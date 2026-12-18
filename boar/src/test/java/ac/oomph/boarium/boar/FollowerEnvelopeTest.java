@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.function.LongFunction;
 import java.util.stream.LongStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FollowerEnvelopeTest {
@@ -190,5 +191,177 @@ class FollowerEnvelopeTest {
             }
         }
         assertTrue(longest <= 14, "longest " + longest);
+    }
+
+    // A vehicle at 8 blocks a second, a move and a motion every 50 ms, answers held 1.6 s: the set reaches back over the whole path kept, and checks do not trust it while it does.
+    @Test
+    void theSetIsNotTrustedWhileItReachesBackOverEveryEntryKept() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        float longestTrusted = 0, longest = 0;
+        for (long now = 50 * MS; now <= 40000 * MS; now += 50 * MS) {
+            while (sent + 1600 * MS <= now) {
+                envelope.addMove(sent, sent, sent + 1600 * MS, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                envelope.addMotion(sent, sent, sent + 1600 * MS, true);
+                sent += 50 * MS;
+            }
+            envelope.tick(now - 1600 * MS, now);
+            final PositionSet set = envelope.shownSet();
+            longest = Math.max(longest, set.maxX() - set.minX());
+            if (envelope.trusted()) {
+                longestTrusted = Math.max(longestTrusted, set.maxX() - set.minX());
+            }
+        }
+        assertTrue(longest > 100, "longest " + longest);
+        assertTrue(longestTrusted <= 8, "longest trusted " + longestTrusted);
+    }
+
+    // The same vehicle with answers held 1.6 s until 20 s, then answered in 50 ms: the set stays wide for a while after the release, and checks do not trust it then.
+    @Test
+    void theSetIsNotTrustedWhileItIsStillWideAfterHeldAnswersCome() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS, lastReply = 0, lower = Long.MIN_VALUE;
+        float longestTrusted = 0, longestAfter = 0;
+        for (long now = 50 * MS; now <= 40000 * MS; now += 50 * MS) {
+            while (true) {
+                final long reply = Math.max(lastReply, sent + (sent < 20000 * MS ? 1600 : 50) * MS);
+                if (reply > now) {
+                    break;
+                }
+                envelope.addMove(sent, sent, reply, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                envelope.addMotion(sent, sent, reply, true);
+                lower = sent;
+                lastReply = reply;
+                sent += 50 * MS;
+            }
+            envelope.tick(lower, now);
+            final PositionSet set = envelope.shownSet();
+            if (now > 21600 * MS) {
+                longestAfter = Math.max(longestAfter, set.maxX() - set.minX());
+            }
+            if (envelope.trusted()) {
+                longestTrusted = Math.max(longestTrusted, set.maxX() - set.minX());
+            }
+        }
+        assertTrue(longestAfter > 100, "longest after the release " + longestAfter);
+        assertTrue(longestTrusted <= 8, "longest trusted " + longestTrusted);
+    }
+
+    // A boat the player drove until 5 s, at rest after it, latency answers in 200 ms: the set after the exit is the pose the client had, and checks trust it.
+    @Test
+    void theSetOfABoatJustLeftIsTrusted() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        int untrusted = 0;
+        for (long now = 50 * MS; now <= 8000 * MS; now += 50 * MS) {
+            final long lower = now >= 250 * MS ? (now - 200 * MS) / (50 * MS) * 50 * MS : Long.MIN_VALUE;
+            if (now < 5000 * MS) {
+                envelope.reset(lower == Long.MIN_VALUE ? now : lower, now, 0, 64, 0, 0);
+                continue;
+            }
+            if (now == 5000 * MS) {
+                envelope.resumeRemoteTick(lower, now, new float[]{0, 64, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
+            } else {
+                envelope.tick(lower, now);
+            }
+            if (!envelope.trusted()) {
+                untrusted++;
+            }
+        }
+        assertEquals(0, untrusted);
+    }
+
+    // A horse through Geyser at 8 blocks a second, a move every 150 ms, answers held 9 s from its spawn: the set reaches back to the spawn place, and checks do not trust it while it does.
+    @Test
+    void aNewHistoryWithHeldAnswersIsNotTrustedWhileItReachesBackToItsStart() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        float longestTrusted = 0, longest = 0;
+        for (long now = 50 * MS; now <= 20000 * MS; now += 50 * MS) {
+            while (sent + 9000 * MS <= now) {
+                envelope.addMove(sent, sent, sent + 9000 * MS, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                sent += 150 * MS;
+            }
+            envelope.tick(now - 9000 * MS >= 10 * MS ? (now - 9010 * MS) / (50 * MS) * 50 * MS + 10 * MS : Long.MIN_VALUE, now);
+            final PositionSet set = envelope.shownSet();
+            longest = Math.max(longest, set.maxX() - set.minX());
+            if (envelope.trusted()) {
+                longestTrusted = Math.max(longestTrusted, set.maxX() - set.minX());
+            }
+        }
+        assertTrue(longest > 50, "longest " + longest);
+        assertTrue(longestTrusted <= 16, "longest trusted " + longestTrusted);
+    }
+
+    // The same horse with answers in 100, 400, 800 or 1200 ms and a move every 50, 150 or 500 ms: the set is trusted once its first moves came.
+    @Test
+    void aNewHistoryWithPromptAnswersStaysTrusted() {
+        for (final long rtt : new long[]{100, 400, 800, 1200}) {
+            for (final long every : new long[]{50, 150, 500}) {
+                final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+                long sent = 10 * MS;
+                int untrusted = 0;
+                for (long now = 50 * MS; now <= 20000 * MS; now += 50 * MS) {
+                    while (sent + rtt * MS <= now) {
+                        envelope.addMove(sent, sent, sent + rtt * MS, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                        sent += every * MS;
+                    }
+                    envelope.tick(now - rtt * MS >= 10 * MS ? (now - (rtt + 10) * MS) / (50 * MS) * 50 * MS + 10 * MS : Long.MIN_VALUE, now);
+                    if (now >= (2 * rtt + 300) * MS && !envelope.trusted()) {
+                        untrusted++;
+                    }
+                }
+                assertEquals(0, untrusted, "rtt " + rtt + ", a move every " + every + " ms");
+            }
+        }
+    }
+
+    // A boat the player left at rest in a quiet world, answers in 800 ms: Boar sends a latency packet only when none waits, so the newest answered one is up to two round trips old. Checks trust the set.
+    @Test
+    void theSetOfABoatLeftInAQuietWorldIsTrusted() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long waiting = -1, answered = Long.MIN_VALUE;
+        int untrusted = 0;
+        for (long now = 50 * MS; now <= 15000 * MS; now += 50 * MS) {
+            if (waiting >= 0 && waiting + 800 * MS <= now) {
+                answered = waiting;
+                waiting = -1;
+            }
+            if (waiting < 0) {
+                waiting = now;
+            }
+            if (now < 5000 * MS) {
+                envelope.reset(answered == Long.MIN_VALUE ? now : answered, now, 0, 64, 0, 0);
+                continue;
+            }
+            if (now == 5000 * MS) {
+                envelope.resumeRemoteTick(answered, now, new float[]{0, 64, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
+            } else {
+                envelope.tick(answered, now);
+            }
+            if (!envelope.trusted()) {
+                untrusted++;
+            }
+        }
+        assertEquals(0, untrusted);
+    }
+
+    // A vehicle at 8 blocks a second with prompt answers, a move and a motion every 50 ms: the set is trusted from the tick its second move comes. On the tick its first move and motion come, a lookup before both is not trusted.
+    @Test
+    void theSetOfAVehicleWithPromptAnswersStaysTrusted() {
+        final FollowerEnvelope envelope = new FollowerEnvelope(0, 0, 64, 0, 0, false);
+        long sent = 10 * MS;
+        int untrusted = 0;
+        for (long now = 50 * MS; now <= 40000 * MS; now += 50 * MS) {
+            while (sent + 100 * MS <= now) {
+                envelope.addMove(sent, sent, sent + 100 * MS, 0.4F * sent / (50 * MS), 64, 0, 0, true);
+                envelope.addMotion(sent, sent, sent + 100 * MS, true);
+                sent += 50 * MS;
+            }
+            envelope.tick(now - 100 * MS, now);
+            if (now >= 200 * MS && !envelope.trusted()) {
+                untrusted++;
+            }
+        }
+        assertEquals(0, untrusted);
     }
 }
