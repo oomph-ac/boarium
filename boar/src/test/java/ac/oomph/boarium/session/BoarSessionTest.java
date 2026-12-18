@@ -30,6 +30,7 @@ import ac.boar.anticheat.player.data.HorseGround;
 import ac.boar.anticheat.player.data.PlayerData;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.prediction.vehicle.PositionPassenger;
 import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.block.BlockUtil;
@@ -286,6 +287,8 @@ class BoarSessionTest extends BoarSessionBase {
     private static final long HORSE_UNIQUE_ID = -21;
     private static final long PIG_RUNTIME_ID = 30;
     private static final long PIG_UNIQUE_ID = -30;
+    private static final long COW_RUNTIME_ID = 31;
+    private static final long COW_UNIQUE_ID = -31;
 
     // The tests that each BoarSession26_*Test also runs
     @Retention(RetentionPolicy.RUNTIME)
@@ -3339,6 +3342,183 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of("minecraft:stone", false), this.placeBesideAPigRider(Vector3f.from(0.5F, 2, 0.5F), Vector3f.from(0, 2.62F, 0)));
     }
 
+    // The player drives a boat with the seat a block over the boat, and starts a break of dirt 11.6 blocks over the seat, 12.6 over the boat. The client measures from the
+    // player's eyes, which are at the seat, so the start is in reach and Boar passes it.
+    @Test
+    void passesABreakInReachOfTheSeatOfABoatThePlayerDrives() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f boatAt = this.driveABoat(session, player, toClient);
+        Vector3i dirt = Vector3i.from(boatAt.getFloorX(), 14, boatAt.getFloorZ());
+        this.putBlock(session, player, dirt, this.table().firstIndex("minecraft:dirt"));
+        PlayerAuthInputPacket input = boatInput(boatAt, 9);
+        input.getInputData().add(PlayerAuthInputData.PERFORM_BLOCK_ACTIONS);
+        PlayerBlockActionData start = new PlayerBlockActionData();
+        start.setAction(PlayerActionType.START_BREAK);
+        start.setBlockPosition(dirt);
+        start.setFace(0);
+        input.getPlayerActions().add(start);
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> sent.add(this.toServer(input, toClient)));
+        assertEquals(List.of(), flags);
+        assertEquals(List.of(PlayerActionType.START_BREAK), sent.getFirst().getPlayerActions().stream().map(PlayerBlockActionData::getAction).toList());
+        this.assertNothingFailed();
+    }
+
+    // As above, a click on stone 11.6 blocks over the seat. Boar measures from the seat and passes the click.
+    @Test
+    void passesAClickInReachOfTheSeatOfABoatThePlayerDrives() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f boatAt = this.driveABoat(session, player, toClient);
+        Vector3i stone = Vector3i.from(boatAt.getFloorX(), 14, boatAt.getFloorZ());
+        this.putBlock(session, player, stone, this.stoneRuntimeId);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(this.place(stone, boatAt, ItemData.AIR));
+            this.client.session.get().sendPacket(boatInput(boatAt, 9));
+            for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket sent && sent.getTick() == 9); ) {
+                toServer.add(packet);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket click && click.getTransactionType() == InventoryTransactionType.ITEM_USE), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player rides a pig the server moves, with the seat 1.2 over the pig, and hits a cow on the floor whose box is 2.8 blocks east of the seat, as high as the seat.
+    // The client measures from the player's eyes, which are at the seat, so Reach passes the hit. From 1.62 over the seat the cow would be 3.1 blocks away.
+    @Test
+    void passesAHitFromTheSeatOfAPigThePlayerRides() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 1.2F, 0);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        AddEntityPacket cow = this.addEntity(COW_RUNTIME_ID, COW_UNIQUE_ID, "minecraft:cow");
+        // The cow's box is 0.9 wide, and Reach grows it by 0.1.
+        cow.setPosition(Vector3f.from(seat.getX() + 2.8F + 0.55F, feet.getY(), seat.getZ()));
+        this.server.send(cow);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(COW_RUNTIME_ID) != null);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(lookingEast(seat, tick), toClient);
+        }
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(COW_RUNTIME_ID);
+        attack.setItemInHand(ItemData.AIR);
+        attack.setPlayerPosition(seat);
+        attack.setClickPosition(Vector3f.ZERO);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(attack);
+            this.client.session.get().sendPacket(lookingEast(seat, 9));
+            for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket sent && sent.getTick() == 9); ) {
+                toServer.add(packet);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket hit && hit.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player rides a pig the server moves west, away from a cow whose box is 2.85 blocks east of the seat. On the input where the seat moves, the client's eyes go from
+    // the old seat to the new one, from where the cow is out of reach, so Reach passes the hit only from the seat of the input before.
+    @Test
+    void passesAHitInReachOfTheSeatBeforeThePigMoved() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 6;
+        for (; tick < 10; tick++) {
+            this.toServer(lookingEast(pigAt.add(0, 1.2F, 0), tick), toClient);
+        }
+        Vec3 before = onLoop(session, () -> player.getVehicleData().riderSeat.clone());
+        AddEntityPacket cow = this.addEntity(COW_RUNTIME_ID, COW_UNIQUE_ID, "minecraft:cow");
+        // The cow's box is 0.9 wide, and Reach grows it by 0.1.
+        cow.setPosition(Vector3f.from(before.x + 2.85F + 0.55F, feet.getY(), before.z));
+        this.server.send(cow);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(COW_RUNTIME_ID) != null);
+        float x = pigAt.getX() - 1.5F;
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(PIG_RUNTIME_ID);
+        move.setPosition(Vector3f.from(x, pigAt.getY(), pigAt.getZ()));
+        move.setRotation(Vector3f.from(0, 0, 0));
+        move.setOnGround(true);
+        this.server.send(move);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> Math.abs(player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getServerPosition().x - x) < 1e-3);
+        Vec3 after = before;
+        for (; tick < 20 && after.x == before.x; tick++) {
+            this.toServer(lookingEast(before.toVector3f(), tick), toClient);
+            after = onLoop(session, () -> player.getVehicleData().riderSeat.clone());
+        }
+        assertTrue(before.x + 2.85F - after.x > 3.1F, "the seat moved " + (before.x - after.x));
+        Vector3f seat = after.toVector3f();
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(COW_RUNTIME_ID);
+        attack.setItemInHand(ItemData.AIR);
+        attack.setPlayerPosition(seat);
+        attack.setClickPosition(Vector3f.ZERO);
+        long last = tick;
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(attack);
+            this.client.session.get().sendPacket(lookingEast(seat, last));
+            for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket sent && sent.getTick() == last); ) {
+                toServer.add(packet);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket hit && hit.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // A ride can seat the rider more than once in an input, as a boat does while its driver's input is still in rider format. The rider's previous feet are under the last
+    // seat of the input before. Here the test seats the rider of a pig once more after each of two inputs.
+    @Test
+    void keepsTheLastSeatOfTheInputBeforeAsTheRidersPreviousSeat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        Vec3 first = new Vec3(pigAt).add(3, 0, 0), second = new Vec3(pigAt).add(0, 0, 3);
+        this.toServer(lookingEast(pigAt.add(0, 1.2F, 0), 6), new ArrayList<>());
+        onLoop(session, () -> PositionPassenger.seat(player, first, 0));
+        this.toServer(lookingEast(pigAt.add(0, 1.2F, 0), 7), new ArrayList<>());
+        onLoop(session, () -> PositionPassenger.seat(player, second, 0));
+        float offset = onLoop(session, player::getPlayerYOffset);
+        assertEquals(first.add(0, 1.2F, 0).down(offset).toString(), onLoop(session, () -> PositionPassenger.prevFeet(player).toString()));
+        assertEquals(second.add(0, 1.2F, 0).down(offset).toString(), onLoop(session, () -> PositionPassenger.feet(player).toString()));
+        this.assertNothingFailed();
+    }
+
+    // An input of a rider at this seat, which looks and interacts east
+    private static PlayerAuthInputPacket lookingEast(Vector3f seat, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setInteractRotation(Vector2f.from(0, -90));
+        input.setPosition(seat);
+        input.setTick(tick);
+        return input;
+    }
+
     // The player, holding stone, stands at the floor block's corner plus standing, with a stone under the spot. It rides a pig the server moves, a block south of the spot, with
     // this seat offset, and after one input clicks the top of the stone. Returns the block Boar then has on the spot, and whether Boar sends the client the spot.
     private List<Object> placeBesideAPigRider(Vector3f standing, Vector3f seatOffset) throws Exception {
@@ -3385,6 +3565,25 @@ class BoarSessionTest extends BoarSessionBase {
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, offset);
         this.server.send(seat);
+    }
+
+    // Puts the player on a boat on the floor, with the seat a block over the boat, and has the client drive it for three inputs without moving it. Returns the boat's position.
+    private Vector3f driveABoat(Session session, BoarPlayer player, List<BedrockPacket> toClient) throws Exception {
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f seatOffset = Vector3f.from(0, 1, 0);
+        this.sendSeatOffset(seatOffset);
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.setRotation(Vector2f.from(0, 30));
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && seatOffset.equals(player.seatOffset));
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(boatInput(boatAt, tick), toClient);
+        }
+        return boatAt;
     }
 
     // An input of a client that drives the boat, facing yaw 30, and claims this position for it
