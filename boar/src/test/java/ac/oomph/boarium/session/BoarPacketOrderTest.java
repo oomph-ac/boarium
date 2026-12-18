@@ -4995,13 +4995,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
     private static Vector3i placementWithTicksLeft(BoarPlayer player, int ticksLeft) {
         Vector3i measured = Vector3i.from(0, 300, 0);
         Vector3i placed = Vector3i.from(1, 300, 0);
-        player.ghostBlocks.onClientPlace(measured, measured.down(), Direction.UP, 0);
+        player.ghostBlocks.onClientPlace(measured, measured.down(), Direction.UP, 0, -1);
         int lifetime = 0;
         while (player.ghostBlocks.isUnansweredPlacement(measured)) {
             player.ghostBlocks.tick();
             lifetime++;
         }
-        player.ghostBlocks.onClientPlace(placed, placed.down(), Direction.UP, 0);
+        player.ghostBlocks.onClientPlace(placed, placed.down(), Direction.UP, 0, -1);
         for (int tick = ticksLeft; tick < lifetime; tick++) {
             player.ghostBlocks.tick();
         }

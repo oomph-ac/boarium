@@ -58,6 +58,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
     static final SimpleItemDefinition DIAMOND_SHOVEL = new SimpleItemDefinition("minecraft:diamond_shovel", 9102, false);
     static final SimpleItemDefinition DIAMOND_SWORD = new SimpleItemDefinition("minecraft:diamond_sword", 9104, false);
     static final SimpleItemDefinition GOLDEN_PICKAXE = new SimpleItemDefinition("minecraft:golden_pickaxe", 9103, false);
+    static final SimpleItemDefinition TORCH = new SimpleItemDefinition("minecraft:torch", 9105, false);
     private static final int HASTE = 3, MINING_FATIGUE = 4;
 
     private Session session;
@@ -1479,6 +1480,23 @@ class BoarBlockBreakTest extends BoarSessionBase {
     // limit, Boar keeps the next break from the server.
     @Test
     void refusesABreakOverTheLimitOfRefusedBreaks() throws Exception {
+        this.breakPastTheLimitOfRefusedBreaks(false, false);
+    }
+
+    // Boar's own update is not the server's answer, so the refusal after it still counts.
+    @Test
+    void countsARefusedBreakThatBoarResyncedFirst() throws Exception {
+        this.breakPastTheLimitOfRefusedBreaks(true, false);
+    }
+
+    // The client answers the latency after Boar's resync but not the one after the server's refusal, so it still shows the gap.
+    @Test
+    void countsARefusedBreakWhileTheClientHasOnlyBoarsResync() throws Exception {
+        this.breakPastTheLimitOfRefusedBreaks(true, true);
+    }
+
+    // The player breaks one block more than the limit of refused breaks. Boar may resync the first block before the server sends it back, and the client may answer that.
+    private void breakPastTheLimitOfRefusedBreaks(boolean resyncFirst, boolean answerResync) throws Exception {
         this.stand(GameType.SURVIVAL);
         int limit = Boar.getConfig().maxGhostBlockChain();
         List<Vector3i> blocks = new ArrayList<>();
@@ -1491,6 +1509,14 @@ class BoarBlockBreakTest extends BoarSessionBase {
         List<PlayerAuthInputPacket> sent = new ArrayList<>();
         for (Vector3i block : blocks) {
             sent.add(this.send(this.input(PlayerActionType.START_BREAK, block, PlayerActionType.BLOCK_PREDICT_DESTROY, block)));
+            List<NetworkStackLatencyPacket> resync = List.of();
+            if (resyncFirst && block == blocks.getFirst()) {
+                onLoop(this.session, () -> {
+                    this.player.ghostBlocks.syncBlock(block);
+                    return null;
+                });
+                resync = this.latencyAfter(UpdateBlockPacket.class);
+            }
             UpdateBlockPacket back = new UpdateBlockPacket();
             back.setBlockPosition(block);
             back.setDataLayer(0);
@@ -1499,12 +1525,81 @@ class BoarBlockBreakTest extends BoarSessionBase {
             this.server.send(back);
             this.server.send(new Flush());
             this.client.await(UpdateBlockPacket.class);
+            if (answerResync) {
+                for (NetworkStackLatencyPacket latency : resync) {
+                    this.answer(latency);
+                }
+            }
         }
         for (int i = 0; i < limit; i++) {
             assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(sent.get(i)), "break " + i);
         }
         assertEquals(List.of(PlayerActionType.START_BREAK), actions(sent.getLast()));
         this.assertNothingFailed();
+    }
+
+    // The server allows the break of the stone with no update, the player places stone back there, and the server sends that stone. That is no refusal, so at a limit
+    // of 1 the next break reaches the server.
+    @Test
+    void takesTheNextBreakAfterThePlayerPutsTheBrokenBlockBack() throws Exception {
+        this.placeOnABrokenBlockAtALimitOfOne(false);
+    }
+
+    // The player places a torch where it broke the stone, before the server sends the stone back. Until it gets the stone the client shows a torch it can walk
+    // through, so the refusal counts and at a limit of 1 the next break is kept from the server.
+    @Test
+    void countsARefusedBreakUnderATorchPlacedBeforeTheRefusal() throws Exception {
+        this.placeOnABrokenBlockAtALimitOfOne(true);
+    }
+
+    // The player breaks the stone east of the feet and places stone or a torch there. The server sends back the stone, and the client does not answer. Then the
+    // player breaks the grass west of the feet.
+    private void placeOnABrokenBlockAtALimitOfOne(boolean torch) throws Exception {
+        int old = Boar.getConfig().maxGhostBlockChain();
+        Boar.getConfig().setMaxGhostBlockChain(1);
+        try {
+            this.stand(GameType.CREATIVE, TORCH);
+            Vector3i spot = this.put(this.feet.add(1, 0, 0), this.stoneRuntimeId);
+            Vector3i grass = this.put(this.feet.add(-1, 0, 0), "minecraft:short_grass");
+            int torchId = this.table().firstIndex("minecraft:torch");
+            ItemData inHand;
+            if (torch) {
+                inHand = ItemData.builder().definition(TORCH).count(64).blockDefinition(Definitions.ANY_BLOCK.getDefinition(torchId)).build();
+                this.hold(inHand);
+            } else {
+                inHand = this.stones();
+                this.holdStones(this.session, this.player, 0);
+            }
+            PlayerAuthInputPacket first = this.send(this.input(PlayerActionType.START_BREAK, spot, PlayerActionType.BLOCK_PREDICT_DESTROY, spot));
+            awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(spot.getX(), spot.getY(), spot.getZ(), 0) == this.airRuntimeId);
+            Vector3f eyes = Vector3f.from(this.feet.getX() + 0.5F, this.feet.getY() + 1.62F, this.feet.getZ() + 0.5F);
+            this.client.session.get().sendPacket(this.place(spot.add(0, -1, 0), eyes, inHand));
+            awaitOnLoop(this.session, () -> this.player.ghostBlocks.isUnansweredPlacement(spot));
+            this.sendBack(spot, this.stoneRuntimeId);
+            PlayerAuthInputPacket last = this.send(this.input(PlayerActionType.START_BREAK, grass, PlayerActionType.BLOCK_PREDICT_DESTROY, grass));
+            assertEquals(List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(first));
+            assertEquals(torch ? List.of(PlayerActionType.START_BREAK) : List.of(PlayerActionType.START_BREAK, PlayerActionType.BLOCK_PREDICT_DESTROY), actions(last));
+            this.assertNothingFailed();
+        } finally {
+            Boar.getConfig().setMaxGhostBlockChain(old);
+        }
+    }
+
+    // The server sends this block here, which the client gets but does not answer yet.
+    private void sendBack(Vector3i position, int runtimeId) throws Exception {
+        UpdateBlockPacket update = new UpdateBlockPacket();
+        update.setBlockPosition(position);
+        update.setDataLayer(0);
+        update.setDefinition(Definitions.ANY_BLOCK.getDefinition(runtimeId));
+        update.getFlags().addAll(UpdateBlockPacket.FLAG_ALL_PRIORITY);
+        this.server.send(update);
+        this.server.send(new Flush());
+        while (true) {
+            UpdateBlockPacket got = this.client.await(UpdateBlockPacket.class);
+            if (got.getBlockPosition().equals(position) && got.getDataLayer() == 0 && got.getDefinition().getRuntimeId() == runtimeId) {
+                return;
+            }
+        }
     }
 
     // Without server authoritative block breaking a nuker sends a destroy transaction for each block it started in the input. The client breaks one block in a tick,
