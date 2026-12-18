@@ -11154,7 +11154,7 @@ class BoarSessionTest extends BoarSessionBase {
                 Boar.getInstance().getPacketHookRegistry().register(hook);
             }
             try {
-                BoarPacketContext context = new BoarPacketContext(player, new TextPacket());
+                BoarPacketContext context = new BoarPacketContext(player, new TextPacket(), fromClient ? BoarPacketContext.Sender.CLIENT : BoarPacketContext.Sender.SERVER);
                 if (fromClient) {
                     BoarPipeline.fromClient(context);
                 } else {

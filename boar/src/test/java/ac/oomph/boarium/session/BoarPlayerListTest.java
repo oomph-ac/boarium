@@ -53,7 +53,7 @@ class BoarPlayerListTest extends BoarSessionBase {
     // Gives this packet to Boar's pipeline as one to the client, on the player's event loop.
     private static void toClient(Session session, BoarPlayer player, PlayerListPacket packet) throws Exception {
         onLoop(session, () -> {
-            BoarPipeline.fromServer(new BoarPacketContext(player, packet));
+            BoarPipeline.fromServer(new BoarPacketContext(player, packet, BoarPacketContext.Sender.SERVER));
             return null;
         });
     }

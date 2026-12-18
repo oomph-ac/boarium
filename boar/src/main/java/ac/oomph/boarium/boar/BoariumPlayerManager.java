@@ -17,6 +17,7 @@ import ac.boar.api.anticheat.model.NetworkSession;
 import ac.boar.mappings.entity.Entity;
 import ac.boar.protocol.BoarBatchAcknowledger;
 import ac.boar.protocol.BoarConnection;
+import ac.boar.protocol.BoarPacketContext;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
 import ac.oomph.boarium.protocol.Definitions;
@@ -281,7 +282,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
             }
             // Boar has no runtime ID for a block of UNKNOWN_ID, so the client keeps the block it has there.
             boolean unknownBlock = packet instanceof UpdateBlockPacket update && BedrockPalette.isUnknown(update.getDefinition());
-            if (player != null && !unknownBlock && BoarProcessor.passes(player, packet, false)) {
+            if (player != null && !unknownBlock && BoarProcessor.passes(player, packet, BoarPacketContext.Sender.BOAR)) {
                 this.session.sendToClient(packet, immediately);
                 if (!immediately) {
                     ((AckTransport) player.getAckTransport()).flushLater();

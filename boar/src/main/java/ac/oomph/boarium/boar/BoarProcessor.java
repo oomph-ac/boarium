@@ -139,7 +139,7 @@ final class BoarProcessor implements Processor {
         }
         // The session sends the client its StartGame whatever Boar decides.
         if (player != null) {
-            run(player, startGame, false, false);
+            run(player, startGame, BoarPacketContext.Sender.SERVER, false);
         }
     }
 
@@ -160,7 +160,7 @@ final class BoarProcessor implements Processor {
             return;
         }
         for (PacketContext context : batch) {
-            this.handle(player, context, true);
+            this.handle(player, context, BoarPacketContext.Sender.CLIENT);
         }
     }
 
@@ -174,7 +174,7 @@ final class BoarProcessor implements Processor {
                 ((EntityTracker) player.getEntityAccessor()).observe(packet.packet(), player.uniqueEntityId);
                 ((InventoryTracker) player.getInventoryAccessor()).observe(packet.packet());
             }
-            this.handle(player, packet, false);
+            this.handle(player, packet, BoarPacketContext.Sender.SERVER);
         }
     }
 
@@ -233,11 +233,11 @@ final class BoarProcessor implements Processor {
         }
     }
 
-    private void handle(BoarPlayer player, PacketContext context, boolean received) {
+    private void handle(BoarPlayer player, PacketContext context, BoarPacketContext.Sender sender) {
         if (context.packet() == null) {
             return;
         }
-        BoarPacketContext boar = run(player, context.packet(), received, context.droppable());
+        BoarPacketContext boar = run(player, context.packet(), sender, context.droppable());
         if (boar.cancelled()) {
             context.cancel();
         } else if (boar.modified()) {
@@ -260,21 +260,22 @@ final class BoarProcessor implements Processor {
     /**
      * @return false when Boar cancelled the packet
      */
-    static boolean passes(BoarPlayer player, BedrockPacket packet, boolean received) {
-        return !run(player, packet, received, true).cancelled();
+    static boolean passes(BoarPlayer player, BedrockPacket packet, BoarPacketContext.Sender sender) {
+        return !run(player, packet, sender, true).cancelled();
     }
 
     /**
-     * Shows a packet to Boar, as one the client sent when {@code received} is set, or one sent to the client otherwise, and runs the tasks Boar left for after it.
+     * Shows Boar a packet from this sender, and runs the tasks Boar left for after it.
      * A task that throws is reported as a fault and skipped.
      *
      * @param droppable false when the packet goes on whatever Boar decides
      */
-    private static BoarPacketContext run(BoarPlayer player, BedrockPacket packet, boolean received, boolean droppable) {
-        BoarPacketContext context = new BoarPacketContext(player, packet);
+    private static BoarPacketContext run(BoarPlayer player, BedrockPacket packet, BoarPacketContext.Sender sender, boolean droppable) {
+        BoarPacketContext context = new BoarPacketContext(player, packet, sender);
         if (!droppable) {
             context.setUndroppable();
         }
+        boolean received = sender == BoarPacketContext.Sender.CLIENT;
         if (received) {
             BoarPipeline.fromClient(context);
         } else {

@@ -148,6 +148,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToLongFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -158,6 +159,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // The order in which Boar handles one packet, the cancels between its steps, and when the server's packets change Boar's model.
@@ -808,18 +810,32 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar marks the metadata it sends with a correction as its own in correctionMetadataPacket.
+    // A packet given to the wrong side of the pipeline, or with no sender, is refused before any step runs.
+    @Test
+    void refusesAPacketFromTheWrongSender() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        onLoop(session, () -> {
+            assertThrows(IllegalArgumentException.class, () -> BoarPipeline.fromClient(new BoarPacketContext(player, new TextPacket(), BoarPacketContext.Sender.SERVER)));
+            assertThrows(IllegalArgumentException.class, () -> BoarPipeline.fromClient(new BoarPacketContext(player, new TextPacket(), BoarPacketContext.Sender.BOAR)));
+            assertThrows(IllegalArgumentException.class, () -> BoarPipeline.fromServer(new BoarPacketContext(player, new TextPacket(), BoarPacketContext.Sender.CLIENT)));
+            assertThrows(NullPointerException.class, () -> new BoarPacketContext(player, new TextPacket(), null));
+            return null;
+        });
+        this.assertNothingFailed();
+    }
+
+    // Boar sends metadata with each of two corrections in a row.
     @Test
     void keepsTheTickOfItsOwnMetadataAndAppliesOnlyTheServers() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         onLoop(session, () -> {
-            SetEntityDataPacket own = onFire();
-            player.correctionMetadataPacket = own;
-            player.getConnection().sendPacket(own);
+            player.getConnection().sendPacket(onFire());
+            player.getConnection().sendPacket(onFire());
             return null;
         });
-        assertEquals(42, this.answerLatencyAfter(SetEntityDataPacket.class).getTick());
+        assertEquals(List.of(42L, 42L), this.ticksUntilLatency(SetEntityDataPacket.class, SetEntityDataPacket::getTick));
         this.client.session.get().sendPacket(authInput());
         this.toServerUntil(PlayerAuthInputPacket.class);
         assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.ON_FIRE)));
@@ -833,18 +849,17 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar marks the movement speed it sends with a correction as its own in correctionAttributesPacket.
+    // Boar sends the movement speed with each of two corrections in a row.
     @Test
     void keepsTheTickOfItsOwnAttributesAndAppliesThemAsTheServers() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         onLoop(session, () -> {
-            UpdateAttributesPacket own = speed(0.2F);
-            player.correctionAttributesPacket = own;
-            player.getConnection().sendPacket(own);
+            player.getConnection().sendPacket(speed(0.1F));
+            player.getConnection().sendPacket(speed(0.2F));
             return null;
         });
-        assertEquals(42, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
+        assertEquals(List.of(42L, 42L), this.ticksUntilLatency(UpdateAttributesPacket.class, UpdateAttributesPacket::getTick));
         awaitOnLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue() == 0.2F);
         assertEquals(0.2F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
 
@@ -3377,7 +3392,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPacketContext context = onLoop(session, () -> {
             Boar.getInstance().getPacketHookRegistry().unregister(RECORDER);
             try {
-                BoarPacketContext withoutHooks = new BoarPacketContext(player, hold(9));
+                BoarPacketContext withoutHooks = new BoarPacketContext(player, hold(9), BoarPacketContext.Sender.CLIENT);
                 BoarPipeline.fromClient(withoutHooks);
                 return withoutHooks;
             } finally {
@@ -3474,7 +3489,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Seen seen = this.seen(session, player);
         BoarPacketContext context = onLoop(session, () -> {
-            BoarPacketContext cancelled = new BoarPacketContext(player, new TextPacket());
+            BoarPacketContext cancelled = new BoarPacketContext(player, new TextPacket(), BoarPacketContext.Sender.CLIENT);
             cancelled.cancel("cancelled by the test");
             BoarPipeline.fromClient(cancelled);
             return cancelled;
@@ -4019,7 +4034,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // Gives this packet to Boar's pipeline as one from the client, for a caller on the player's event loop, and does not send it on.
     private static BoarPacketContext fromClientOnLoop(BoarPlayer player, BedrockPacket packet) {
-        BoarPacketContext context = new BoarPacketContext(player, packet);
+        BoarPacketContext context = new BoarPacketContext(player, packet, BoarPacketContext.Sender.CLIENT);
         BoarPipeline.fromClient(context);
         return context;
     }
@@ -4031,7 +4046,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // Gives this packet to Boar's pipeline as one to the client, for a caller on the player's event loop, and does not send it on.
     private static BoarPacketContext toClientOnLoop(BoarPlayer player, BedrockPacket packet) {
-        BoarPacketContext context = new BoarPacketContext(player, packet);
+        BoarPacketContext context = new BoarPacketContext(player, packet, BoarPacketContext.Sender.SERVER);
         BoarPipeline.fromServer(context);
         return context;
     }
@@ -5141,6 +5156,15 @@ class BoarPacketOrderTest extends BoarSessionBase {
         metadata.getMetadata().setFlag(EntityFlag.ON_FIRE, true);
         metadata.setTick(42);
         return metadata;
+    }
+
+    // Answers each NetworkStackLatency the client is sent, up to the first after a packet of this type, and gives the tick of each packet of the type before it.
+    private <T extends BedrockPacket> List<Long> ticksUntilLatency(Class<T> type, ToLongFunction<T> tick) throws Exception {
+        List<Long> ticks = new ArrayList<>();
+        for (NetworkStackLatencyPacket latency : this.latencyAfter(type, packet -> ticks.add(tick.applyAsLong(type.cast(packet))))) {
+            this.answer(latency);
+        }
+        return ticks;
     }
 
     // The player's movement speed, at tick 42.
