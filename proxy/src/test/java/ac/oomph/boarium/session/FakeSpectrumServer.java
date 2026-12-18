@@ -18,6 +18,7 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
+import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
@@ -74,6 +75,8 @@ public final class FakeSpectrumServer {
     List<ItemDefinition> items;
     // When set, the StartGame's rain level, with the StartGame encoded by Cloudburst.
     Float rainLevel;
+    // When set, the StartGame's player Y, with the StartGame encoded by Cloudburst.
+    Float playerY;
     // When set, the StartGame's server authoritative block breaking flag, with the StartGame encoded by Cloudburst.
     Boolean serverAuthoritativeBlockBreaking;
     // When set, the StartGame's world default and player game types, with the StartGame encoded by Cloudburst.
@@ -147,12 +150,15 @@ public final class FakeSpectrumServer {
 
     private byte[] startGame() {
         byte[] bytes = this.gophertunnelPacket("StartGame");
-        if (this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null && this.levelGameType == null && this.playerGameType == null && this.blockProperties == null) {
+        if (this.playerY == null && this.rainLevel == null && this.serverAuthoritativeBlockBreaking == null && this.levelGameType == null && this.playerGameType == null && this.blockProperties == null) {
             return bytes;
         }
         ByteBuf in = Unpooled.wrappedBuffer(bytes);
         int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
         StartGamePacket startGame = (StartGamePacket) this.codec.tryDecode(this.codec.createHelper(), in, id, PacketRecipient.CLIENT);
+        if (this.playerY != null) {
+            startGame.setPlayerPosition(Vector3f.from(startGame.getPlayerPosition().getX(), this.playerY, startGame.getPlayerPosition().getZ()));
+        }
         if (this.rainLevel != null) {
             startGame.setRainLevel(this.rainLevel);
         }

@@ -4796,6 +4796,253 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client sends the Y of its own position, which Boar keeps apart from the feet: the eyes at Y 3.9599068 are 2.3399067 at the feet, and the feet plus 1.62
+    // are one float step off. Boar forwards the eyes of the teleport exactly, from the client's claim when it takes it and from its own position when it does not.
+    @Test
+    void forwardsTheClientsOwnYWhereTheFeetLoseAFloatStep() throws Exception {
+        this.teleportsWhereTheFeetLoseAFloatStep(0);
+    }
+
+    @Test
+    void forwardsTheTeleportsOwnYForAClaimItDoesNotTake() throws Exception {
+        this.teleportsWhereTheFeetLoseAFloatStep(0.5F);
+    }
+
+    // A server teleport to eyes at Y 3.9599068, and the input that handles it, with its Y this far off.
+    private void teleportsWhereTheFeetLoseAFloatStep(float claimOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f eyes = Vector3f.from(this.startGame.getPlayerPosition().getX(), 3.9599068F, this.startGame.getPlayerPosition().getZ());
+        assertNotEquals(eyes.getY(), (eyes.getY() - 1.62F) + 1.62F);
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(eyes);
+        teleport.setRotation(Vector3f.from(0, -90, -90));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MovePlayerPacket.class);
+        awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
+        PlayerAuthInputPacket handle = authInput();
+        handle.setRotation(Vector3f.from(0, -90, -90));
+        handle.setPosition(eyes.add(0, claimOff, 0));
+        handle.setDelta(Vector3f.ZERO);
+        handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+        handle.setTick(6);
+        assertEquals(eyes, this.toServer(handle, new ArrayList<>()).getPosition());
+        this.assertNothingFailed();
+    }
+
+    // The player mounts a tamed, saddled horse that Boar cannot simulate (no minecraft:movement), so Boar holds the horse where the rider stood, and the client steers it
+    // a block away. The vehicle correction puts the horse at the Y Boar holds it at, the floor, not 1.62 above it.
+    @Test
+    void correctsAHeldHorseAtItsOwnY() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        horse.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            horse.getMetadata().setFlag(flag, true);
+        }
+        this.server.send(horse);
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        float floorY = onLoop(session, () -> player.stateVector.position.y);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 20; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setRotation(Vector3f.from(0, -90, -90));
+            input.setPosition(Vector3f.from(feet.getX() + 1.5F, floorY, feet.getZ() + 0.5F));
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            input.setTick(tick);
+            this.toServer(input, toClient);
+        }
+        List<Float> corrections = toClient.stream().filter(CorrectPlayerMovePredictionPacket.class::isInstance).map(packet -> ((CorrectPlayerMovePredictionPacket) packet).getPosition().getY()).toList();
+        assertFalse(corrections.isEmpty());
+        for (float y : corrections) {
+            assertEquals(floorY, y, corrections.toString());
+        }
+    }
+
+    // A static seat at eyes Y 3.9599068, where the feet lose a float step. Boar forwards the seat's Y exactly.
+    @Test
+    void forwardsAStaticSeatAtItsOwnY() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f origin = Vector3f.from(feet.getX() + 0.5F, 3.9599068F, feet.getZ() + 0.5F);
+        AddEntityPacket seat = this.addEntity(50, -50, TestBoar.STATIC_SEAT);
+        seat.setPosition(origin);
+        seat.getEntityLinks().add(new EntityLinkData(-50, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
+        this.server.send(seat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(session, () -> player.staticSeat != null);
+        List<Float> sent = new ArrayList<>();
+        for (long tick = 6; tick < 36; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setRotation(Vector3f.from(0, -90, -90));
+            input.setPosition(origin);
+            input.setTick(tick);
+            sent.add(this.toServer(input, new ArrayList<>()).getPosition().getY());
+        }
+        assertEquals(origin.getY(), sent.getLast(), sent.toString());
+        this.assertNothingFailed();
+    }
+
+    // The client holds the StartGame position as it came. While the player waits in an unloaded column Boar forwards its own position.
+    @Test
+    void forwardsTheStartGameYExactly() throws Exception {
+        this.server.playerY = 3.9599068F;
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f eyes = this.startGame.getPlayerPosition();
+        assertEquals(3.9599068F, eyes.getY());
+        String state = onLoop(session, () -> "unloaded=" + player.insideUnloadedChunk + " loading=" + player.inLoadingScreen + " nativeY=" + player.nativePosition().getY());
+        List<Float> forwarded = new ArrayList<>();
+        for (int tick = 1; tick <= 4; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(eyes);
+            input.setTick(tick);
+            forwarded.add(this.toServer(input, new ArrayList<>()).getPosition().getY());
+        }
+        assertEquals(List.of(eyes.getY(), eyes.getY(), eyes.getY(), eyes.getY()), forwarded, state);
+    }
+
+    // the player rides a boat as a passenger, then the server makes it the driver. On the first input, a rider-format one, Boar projects the
+    // rider onto the seat (projectRider) and forwards the seat's Y exactly: at seat Y 0.08, seat - 0.375 + 0.375 is 0.07999998.
+    @Test
+    void forwardsTheDriverSwitchSeatExactly() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        SetEntityDataPacket seatOffset = new SetEntityDataPacket();
+        seatOffset.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seatOffset.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, -0.17F, 0));
+        this.server.send(seatOffset);
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, 0.25F, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 1);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && player.seatOffset.getY() == -0.17F);
+        assertFalse(onLoop(session, () -> player.getVehicleData().driver));
+        float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
+        float seatY = ((boatAt.getY() - boatOffset) + VehicleType.BOAT_OFFSET) + -0.17F;
+        assertNotEquals(seatY, (seatY - VehicleType.BOAT_OFFSET) + VehicleType.BOAT_OFFSET);
+        long tick = 6;
+        for (; tick < 9; tick++) {
+            PlayerAuthInputPacket ride = authInput();
+            ride.setRotation(Vector3f.from(0, -90, -90));
+            ride.setPosition(Vector3f.from(boatAt.getX(), seatY, boatAt.getZ()));
+            ride.setTick(tick);
+            this.toServer(ride, new ArrayList<>());
+        }
+        SetEntityDataPacket control = new SetEntityDataPacket();
+        control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 0);
+        this.server.send(control);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().driver);
+        PlayerAuthInputPacket ride = authInput();
+        ride.setRotation(Vector3f.from(0, -90, -90));
+        ride.setPosition(Vector3f.from(boatAt.getX(), seatY, boatAt.getZ()));
+        ride.setTick(tick);
+        float sent = this.toServer(ride, new ArrayList<>()).getPosition().getY();
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(trace.contains("boat: rider-format validation seat="), trace);
+        assertEquals(seatY, sent, trace);
+    }
+
+    // a server teleport to eyes at Y 3.9599068, and the input that handles it claims X 0.1 off. With the alert threshold at 1 and a drift of 0.05,
+    // Boar moves X toward the claim on that tick, which skips travel, and keeps forwarding the teleport's Y exactly.
+    @Test
+    void keepsTheTeleportsOwnYThroughADrift() throws Exception {
+        float alert = Boar.getConfig().alertThreshold();
+        float drift = Boar.getConfig().positionDriftAmount();
+        try {
+            Boar.getConfig().setAlertThreshold(1);
+            Boar.getConfig().setPositionDriftAmount(0.05F);
+            Session session = this.spawn();
+            BoarPlayer player = this.inSurvival(session);
+            Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
+            Vector3f eyes = Vector3f.from(feet.getX() + 0.5F, 3.9599068F, feet.getZ() + 0.5F);
+            MovePlayerPacket teleport = new MovePlayerPacket();
+            teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            teleport.setPosition(eyes);
+            teleport.setRotation(Vector3f.from(0, -90, -90));
+            teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+            teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+            this.server.send(teleport);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovePlayerPacket.class);
+            awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
+            PlayerAuthInputPacket handle = authInput();
+            handle.setRotation(Vector3f.from(0, -90, -90));
+            handle.setPosition(eyes.add(0.1F, 0, 0));
+            handle.setDelta(Vector3f.ZERO);
+            handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+            handle.setTick(13);
+            Vector3f sent = this.toServer(handle, new ArrayList<>()).getPosition();
+            String state = onLoop(session, () -> "tick=" + player.tick + " pos=" + player.stateVector.position + " nativeY=" + player.nativeOriginY);
+            assertTrue(sent.getX() > eyes.getX() + 0.04F && sent.getX() < eyes.getX() + 0.06F, sent + " " + state);
+            assertEquals(eyes.getY(), sent.getY(), state);
+        } finally {
+            Boar.getConfig().setAlertThreshold(alert);
+            Boar.getConfig().setPositionDriftAmount(drift);
+        }
+    }
+
+    // the server removes a tamed, saddled horse without minecraft:movement and links the player to it before the client acks the
+    // removal, so the ride starts with no vehicle. Then the horse comes back under the same IDs. Boar holds it where the rider stood, and its vehicle corrections are at
+    // the floor, not 1.62 above it.
+    @Test
+    void correctsALateHeldHorseAtItsOwnY() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        horse.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            horse.getMetadata().setFlag(flag, true);
+        }
+        this.server.send(horse);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID) != null);
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(HORSE_UNIQUE_ID);
+        this.server.send(remove);
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null);
+        assertNull(onLoop(session, () -> player.getVehicleData().mountedEntity));
+        this.server.send(horse);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().mountedEntity != null);
+        float floorY = onLoop(session, () -> player.stateVector.position.y);
+        float nativeY = onLoop(session, () -> player.nativeOriginY);
+        String state = onLoop(session, () -> "type=" + player.getVehicleData().type + " nativeY=" + player.nativeOriginY + " feet=" + player.stateVector.position.y);
+        assertEquals(floorY, nativeY, state);
+        List<Float> forwarded = new ArrayList<>();
+        for (long tick = 6; tick < 20; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setRotation(Vector3f.from(0, -90, -90));
+            input.setPosition(Vector3f.from(feet.getX() + 1.5F, floorY, feet.getZ() + 0.5F));
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            input.setTick(tick);
+            forwarded.add(this.toServer(input, new ArrayList<>()).getPosition().getY());
+        }
+        assertEquals(Collections.nCopies(forwarded.size(), (float) feet.getY()), forwarded, state);
+    }
+
     // A server teleport puts the player on the floor at Y 256. The client builds its box from the position, so its feet are the same float step inside the stone as
     // Boar's (ActorSetPosSystemImpl::_tickActorUpdatePositionAndAABBSystem2). Its first walking move asks for no Y and lifts the box out of the stone, which is a vertical
     // collision, so it leaves the ground and walks its second input in the air. Boar flags nothing and corrects nothing.
