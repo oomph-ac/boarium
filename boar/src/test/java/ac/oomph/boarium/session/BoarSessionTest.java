@@ -198,6 +198,9 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -3800,6 +3803,279 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server unlinks the player from a pig before the client's first input of the ride, with no teleport. The client keeps the rider where it seated it, on foot and at
+    // rest: with the seat 2.4 over the pig it falls onto the floor, and with the seat 1.2 over it its feet start in the floor and its first move lifts them onto it.
+    @ParameterizedTest
+    @CsvSource({"2.4,false", "2.4,true", "1.2,false", "1.2,true"})
+    void startsAPigRiderUnlinkedBeforeItsFirstInputUnderTheSeat(float seatY, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        this.disableMitigations(session, player, mitigationsOff);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, seatY, 0));
+        this.unlink(session, player, PIG_UNIQUE_ID);
+        this.fallsFromTheSeat(session, player, new Vec3(pigAt.add(0, seatY, 0)), feet.getY(), 6);
+        this.assertNothingFailed();
+    }
+
+    // As above after three inputs of the ride, with the seat 2.621 over the pig, where the seat's Y less the player's Y offset loses a float step.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startsAPigRiderUnlinkedAfterSomeInputsUnderTheSeat(boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        this.disableMitigations(session, player, mitigationsOff);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 2.621F, 0);
+        float offset = onLoop(session, player::getPlayerYOffset);
+        assertNotEquals(seat.getY(), (seat.getY() - offset) + offset);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 2.621F, 0));
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(lookingEast(seat, tick), new ArrayList<>());
+        }
+        this.unlink(session, player, PIG_UNIQUE_ID);
+        this.fallsFromTheSeat(session, player, new Vec3(seat), feet.getY(), 9);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat with the seat 2 over it, and the server unlinks it with no teleport. The client's rider is never the boat's body, so it starts on foot under
+    // the seat, not at the boat.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startsABoatDriverUnlinkedUnderTheSeat(boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
+        this.disableMitigations(session, player, mitigationsOff);
+        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        this.unlink(session, player, BOAT_UNIQUE_ID);
+        this.fallsFromTheSeat(session, player, new Vec3(boatAt.getX(), this.boatSeatY(session, player, boatAt, 2), boatAt.getZ()), 1, 9);
+        this.assertNothingFailed();
+    }
+
+    // As above with Geyser's seat for a lone player in a boat, 0.88875 over it, which has the rider's feet 0.356 in the floor. The client's first move lifts them out: onto
+    // the floor, or onto the boat when the boat collides with the player, as Geyser's boats do.
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void liftsTheDriverOfAGeyserBoatOnLandOutOfTheFloor(boolean collidable, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        Vector3f seatOffset = Vector3f.from(0, 0.88875F, 0);
+        this.sendSeatOffset(seatOffset);
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.setRotation(Vector2f.from(0, 30));
+        boat.getMetadata().setFlag(EntityFlag.COLLIDABLE, collidable);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && seatOffset.equals(player.seatOffset));
+        this.disableMitigations(session, player, mitigationsOff);
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(boatInput(boatAt, tick), new ArrayList<>());
+        }
+        Vec3 seat = new Vec3(boatAt.getX(), this.boatSeatY(session, player, boatAt, seatOffset.getY()), boatAt.getZ());
+        float offset = onLoop(session, player::getPlayerYOffset);
+        assertTrue(seat.y - offset < feet.getY());
+        this.unlink(session, player, BOAT_UNIQUE_ID);
+        List<Box> boatBox = onLoop(session, () -> player.compensatedWorld.getEntityCollisions(player.aabbShape.boundingBox));
+        assertEquals(collidable ? 1 : 0, boatBox.size());
+        float top = collidable ? boatBox.getFirst().maxY : feet.getY();
+        this.fallsFromTheSeat(session, player, seat, top, 9);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat that falls from over the floor, with the seat a block over it, and the server unlinks it with no teleport. The client seats the rider on the
+    // boat as it was at the start of each tick, so the rider starts under the seat of the last input, not of the one before.
+    @Test
+    void startsTheDriverOfAFallingBoatUnlinkedUnderItsLastSeat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        Vector3f seatOffset = Vector3f.from(0, 1, 0);
+        this.sendSeatOffset(seatOffset);
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.375F, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.setRotation(Vector2f.from(0, 30));
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && seatOffset.equals(player.seatOffset));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.toServer(boatInput(boatAt, 6), toClient);
+        float before = onLoop(session, () -> player.stateVector.position.y);
+        this.toServer(boatInput(boatAt, 7), toClient);
+        Vec3 start = onLoop(session, () -> player.stateVector.position.clone());
+        float startYaw = onLoop(session, () -> player.getVehicleData().actorRotation.yaw);
+        assertNotEquals(before, start.y);
+        this.toServer(boatInput(boatAt, 8), toClient);
+        this.unlink(session, player, BOAT_UNIQUE_ID);
+        this.fallsFromTheSeat(session, player, MathUtil.seatPosition(start.up(VehicleType.BOAT_OFFSET), startYaw, seatOffset), feet.getY(), 9);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and the server ends the ride with a NORMAL-mode move two blocks north and the link removal. Boar applies the move as the dismount
+    // teleport from the ride's own position, the boat's.
+    @Test
+    void appliesADriversNormalDismountTeleportFromTheBoat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
+        Vec3 from = onLoop(session, player::nativePosition);
+        Vector3f target = boatAt.add(0, 1.62F, -2);
+        MovePlayerPacket move = new MovePlayerPacket();
+        move.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        move.setPosition(target);
+        move.setRotation(Vector3f.from(0, 30, 30));
+        move.setMode(MovePlayerPacket.Mode.NORMAL);
+        this.server.send(move);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+        assertEquals(new Vec3(target).subtract(from).toString(), onLoop(session, () -> player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The server removes the boat the player drives, with no link removal and no teleport. The client gives a rider whose vehicle is destroyed its exit search, which puts
+    // it on the floor where the boat was, so Boar must not start the player under the seat there.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void letsTheDriverOfARemovedBoatStandWhereTheClientPutsIt(boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
+        this.disableMitigations(session, player, mitigationsOff);
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+        float offset = onLoop(session, player::getPlayerYOffset);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            for (long tick = 9; tick < 17; tick++) {
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(Vector3f.from(boatAt.getX(), 1 + (tick == 9 ? 0.001F : 0) + offset, boatAt.getZ()));
+                input.setDelta(Vector3f.from(0, -0.0784F, 0));
+                input.setTick(tick);
+                this.toServer(input, toClient);
+            }
+            return null;
+        });
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A server that removes the link with the immediate or the rider-initiated bit makes the client run its exit search, so the client puts its rider on the floor where
+    // the boat was, not under the seat.
+    @ParameterizedTest
+    @CsvSource({"true,false,false", "true,false,true", "false,true,false", "false,true,true"})
+    void letsTheDriverOfABoatUnlinkedWithAnExitBitStandWhereTheClientPutsIt(boolean immediate, boolean riderInitiated, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
+        this.disableMitigations(session, player, mitigationsOff);
+        SetEntityLinkPacket remove = new SetEntityLinkPacket();
+        remove.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, immediate, riderInitiated));
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+        float offset = onLoop(session, player::getPlayerYOffset);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            for (long tick = 9; tick < 17; tick++) {
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(Vector3f.from(boatAt.getX(), 1 + (tick == 9 ? 0.001F : 0) + offset, boatAt.getZ()));
+                input.setDelta(Vector3f.from(0, -0.0784F, 0));
+                input.setTick(tick);
+                this.toServer(input, toClient);
+            }
+            return null;
+        });
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player steers a saddled horse with the seat 2.4 over it, and the server unlinks it with no teleport. As for a boat, the client's rider starts on foot under the
+    // seat, not at the horse.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startsTheRiderOfASteeredHorseUnlinkedUnderTheSeat(boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        this.disableMitigations(session, player, mitigationsOff);
+        Vector3f horseAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideASaddledHorse(session, player, horseAt);
+        this.steersTheHorseWhereItStands(session, player, horseAt, 6, new ArrayList<>());
+        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        this.unlink(session, player, HORSE_UNIQUE_ID);
+        this.fallsFromTheSeat(session, player, new Vec3(horseAt.add(0, 2.4F, 0)), feet.getY(), 10);
+        this.assertNothingFailed();
+    }
+
+    private void disableMitigations(Session session, BoarPlayer player, boolean disable) throws Exception {
+        onLoop(session, () -> {
+            player.setDisableMitigations(disable);
+            return null;
+        });
+    }
+
+    // As standOnAFloor, with the eyes the player's Y offset over the floor as a client sends them, so Boar has the box on the floor and not in it.
+    private Vector3i standOnTheFloor(Session session) throws Exception {
+        return this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1.00001F);
+    }
+
+    // Has the server unlink the player from this vehicle, with no teleport, and waits until Boar ends the ride.
+    private void unlink(Session session, BoarPlayer player, long vehicleUniqueId) throws Exception {
+        this.server.send(link(vehicleUniqueId, EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+    }
+
+    // Boar holds the player on foot under this seat, also as its previous position. For eight inputs from this tick the client falls from there, from rest, onto a floor
+    // whose top is at this Y; feet that start in the floor are lifted onto it by the first move. Boar must forward each position with no correction and no flag.
+    private void fallsFromTheSeat(Session session, BoarPlayer player, Vec3 seat, float floorY, long firstTick) throws Exception {
+        float offset = onLoop(session, player::getPlayerYOffset);
+        Vec3 feet = new Vec3(seat.x, seat.y - offset, seat.z);
+        String held = "position=" + feet + " prev=" + feet + " nativeOriginY=" + seat.y + " box=" + onLoop(session, () -> riderBox(player, seat));
+        assertEquals(held, onLoop(session, () -> "position=" + player.stateVector.position + " prev=" + player.stateVector.prevPosition + " nativeOriginY="
+                + player.nativeOriginY + " box=" + player.aabbShape.boundingBox));
+        List<Vector3f> claimed = new ArrayList<>();
+        List<Vector3f> forwarded = new ArrayList<>();
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            float y = feet.y;
+            float velocity = 0;
+            for (long tick = firstTick; tick < firstTick + 8; tick++) {
+                y += velocity;
+                velocity = (velocity - 0.08F) * 0.98F;
+                if (y <= floorY) {
+                    y = floorY;
+                    velocity = -0.0784F;
+                }
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(Vector3f.from(seat.x, y + offset, seat.z));
+                input.setDelta(Vector3f.from(0, velocity, 0));
+                input.setTick(tick);
+                claimed.add(input.getPosition());
+                forwarded.add(this.toServer(input, toClient).getPosition());
+            }
+            return null;
+        });
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertEquals(claimed, forwarded, trace);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertEquals(List.of(), flags);
+    }
+
     // Has the server add a tamed, saddled horse with its speed at this position and link the player to it, with the seat 2.4 over the horse.
     private void rideASaddledHorse(Session session, BoarPlayer player, Vector3f horseAt) throws Exception {
         AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
@@ -4286,8 +4562,13 @@ class BoarSessionTest extends BoarSessionBase {
 
     // The seat's Y on this boat, which stands still, as the client works it out: the boat's tracked feet plus its offset, plus the seat offset.
     private float boatSeatY(Session session, BoarPlayer player, Vector3f boatAt) throws Exception {
+        return this.boatSeatY(session, player, boatAt, 1);
+    }
+
+    // As above, with the seat this high over the boat
+    private float boatSeatY(Session session, BoarPlayer player, Vector3f boatAt, float seatOffsetY) throws Exception {
         float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
-        return ((boatAt.getY() - boatOffset) + boatOffset) + 1;
+        return ((boatAt.getY() - boatOffset) + boatOffset) + seatOffsetY;
     }
 
     // An input of a rider at this seat, which looks and interacts east
@@ -4350,8 +4631,11 @@ class BoarSessionTest extends BoarSessionBase {
 
     // Puts the player on a boat on the floor, with the seat a block over the boat, and has the client drive it for three inputs without moving it. Returns the boat's position.
     private Vector3f driveABoat(Session session, BoarPlayer player, List<BedrockPacket> toClient) throws Exception {
-        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
-        Vector3f seatOffset = Vector3f.from(0, 1, 0);
+        return this.driveABoat(session, player, this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5), Vector3f.from(0, 1, 0), toClient);
+    }
+
+    // As above, for a player who already stands on the floor at these feet, with this seat offset
+    private Vector3f driveABoat(Session session, BoarPlayer player, Vector3i feet, Vector3f seatOffset, List<BedrockPacket> toClient) throws Exception {
         this.sendSeatOffset(seatOffset);
         Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
         AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
@@ -5845,6 +6129,8 @@ class BoarSessionTest extends BoarSessionBase {
             AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
             boat.setPosition(boatAt);
             this.server.send(boat);
+            // Geyser's seat for a lone player in a boat
+            this.sendSeatOffset(Vector3f.from(0, 0.88875F, 0));
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
@@ -5864,7 +6150,16 @@ class BoarSessionTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            for (int tick = 14; tick < 23; tick++) {
+            // The rider's feet start in the floor under this seat, and the client's first move lifts them onto it.
+            for (int tick = 14; tick < 16; tick++) {
+                PlayerAuthInputPacket input = authInput();
+                input.setRotation(Vector3f.from(0, -90, -90));
+                input.setPosition(Vector3f.from(boatAt.getX(), feet.getY() + 1.62001F, boatAt.getZ()));
+                input.setDelta(Vector3f.from(0, -0.0784F, 0));
+                input.setTick(tick);
+                this.toServer(input, toClient);
+            }
+            for (int tick = 16; tick < 23; tick++) {
                 this.toServer(this.following(session, player, tick, tick < 18 ? 0 : 0.1F), toClient);
             }
             return null;
