@@ -1412,12 +1412,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     // The server ends the ride with a teleport before the client answered the mount. The teleport's acknowledgment runs in the ride and the end of the ride drops it, as it is not the ride's dismount teleport.
+    // The player stays where the mount seated it, its feet under the boat's seat (the seat offset is zero).
     @Test
     void dropsATeleportThatEndsARideTheClientHadNotAnsweredYet() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        Vector3f position = onLoop(session, () -> player.stateVector.position.toVector3f());
-        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        this.server.send(boat);
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = new ArrayList<>(this.latencyAfter(SetEntityLinkPacket.class));
@@ -1432,7 +1433,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
         awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
         assertNull(onLoop(session, () -> player.getVehicleData()));
-        assertEquals(position, onLoop(session, () -> player.stateVector.position.toVector3f()));
+        float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
+        // The same float steps as the tracked boat's Y plus its offset.
+        float seatY = (boat.getPosition().getY() - boatOffset) + boatOffset;
+        Vector3f feet = Vector3f.from(boat.getPosition().getX(), seatY - onLoop(session, player::getPlayerYOffset), boat.getPosition().getZ());
+        assertEquals(feet, onLoop(session, () -> player.stateVector.position.toVector3f()));
         assertFalse(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
         this.assertNothingFailed();
     }
