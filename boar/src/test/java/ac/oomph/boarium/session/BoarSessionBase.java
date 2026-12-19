@@ -401,11 +401,15 @@ abstract class BoarSessionBase {
         }
     }
 
-    // A client that is not a PlayStation answers with the timestamp times a million, which Boar's NetworkLatencyPackets divides out.
     void answer(NetworkStackLatencyPacket latency) throws Exception {
+        this.client.session.get().sendPacket(answerTo(latency));
+    }
+
+    // A client that is not a PlayStation answers with the timestamp times a million, which Boar's NetworkLatencyPackets divides out.
+    static NetworkStackLatencyPacket answerTo(NetworkStackLatencyPacket latency) {
         NetworkStackLatencyPacket answer = new NetworkStackLatencyPacket();
         answer.setTimestamp(latency.getTimestamp() * 1_000_000);
-        this.client.session.get().sendPacket(answer);
+        return answer;
     }
 
     // Boar's world is read on the client's event loop, where Boar changes it.

@@ -4,6 +4,8 @@ import ac.boar.anticheat.entity.component.ActorRotationComponent;
 import ac.boar.anticheat.entity.component.JumpPendingScaleComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.BoatPaddleComponent;
+import ac.boar.anticheat.entity.component.HorizontalCollisionFlagComponent;
+import ac.boar.anticheat.entity.component.VerticalCollisionFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
@@ -29,10 +31,12 @@ import ac.boar.anticheat.fault.LogFaultListener;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.HorseGround;
 import ac.boar.anticheat.player.data.PlayerData;
+import ac.boar.anticheat.player.data.VehicleBody;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.prediction.vehicle.PositionPassenger;
 import ac.boar.anticheat.teleport.TeleportUtil;
+import ac.boar.anticheat.util.LatencyUtil;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.block.BlockUtil;
 import ac.boar.anticheat.util.math.Box;
@@ -205,6 +209,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -212,6 +217,8 @@ import java.lang.annotation.Target;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -223,9 +230,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -235,6 +244,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -4510,11 +4520,15 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(), flags);
     }
 
-    // Has the server add a tamed, saddled horse with its speed at this position and link the player to it, with the seat 2.4 over the horse.
     private void rideASaddledHorse(Session session, BoarPlayer player, Vector3f horseAt) throws Exception {
+        this.rideAHorse(session, player, horseAt, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY);
+    }
+
+    // Has the server add a horse with these flags and its speed at this position and link the player to it, with the seat 2.4 over the horse.
+    private void rideAHorse(Session session, BoarPlayer player, Vector3f horseAt, EntityFlag... flags) throws Exception {
         AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
         horse.setPosition(horseAt);
-        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+        for (EntityFlag flag : flags) {
             horse.getMetadata().setFlag(flag, true);
         }
         horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F));
@@ -4545,6 +4559,194 @@ class BoarSessionTest extends BoarSessionBase {
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertEquals(Collections.nCopies(forwarded.size(), horseAt), forwarded, trace);
         assertEquals(List.of(), flags);
+    }
+
+    // The client drives a ride east into a stone wall. The server sends the ride a motion at ticks 12 and 20, moves it at tick 24, and at tick 29 adds another actor with the
+    // ride's runtime ID. Each ride is held still once it is replaced. Boar cannot tell whether the server drives the horse with no flags. The server drives the unsaddled
+    // horse, and it saddles both at tick 14. The horse in water drives through flowing water into the wall.
+    // The expected file has a line for each input, with the ride's body, the ride and seat Boar tracks, whether Boar held the ride still and what it forwarded, and under it
+    // each correction Boar sent while it handled that input.
+    @ParameterizedTest
+    @CsvSource({"saddledHorse,false", "saddledHorse,true", "flaglessHorse,false", "flaglessHorse,true", "unsaddledHorse,false", "unsaddledHorse,true", "waterHorse,false",
+            "waterHorse,true", "boatDriver,false", "boatDriver,true"})
+    void drivesARideIntoAWallWhileTheServerMovesAndReplacesIt(String ride, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        for (int y = 0; y < 4; y++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                this.putBlock(session, player, feet.add(3, y, dz), this.stoneRuntimeId);
+            }
+        }
+        if (ride.equals("waterHorse")) {
+            int water = this.table().defaultIndex("minecraft:water");
+            for (int dx = -1; dx < 3; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    this.putBlock(session, player, feet.add(dx, 0, dz), dx >= 1 ? this.state("minecraft:flowing_water", "liquid_depth", 2) : water);
+                }
+            }
+        }
+        this.disableMitigations(session, player, mitigationsOff);
+        Vector3f at = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        boolean horse = !ride.equals("boatDriver");
+        long runtimeId = horse ? HORSE_RUNTIME_ID : BOAT_RUNTIME_ID;
+        long uniqueId = horse ? HORSE_UNIQUE_ID : BOAT_UNIQUE_ID;
+        switch (ride) {
+            case "saddledHorse", "waterHorse" -> this.rideASaddledHorse(session, player, at);
+            case "flaglessHorse" -> this.rideAHorse(session, player, at);
+            case "unsaddledHorse" -> this.rideAHorse(session, player, at, EntityFlag.HAS_GRAVITY);
+            default -> at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
+        }
+        List<String> lines = Collections.synchronizedList(new ArrayList<>());
+        BlockingQueue<Long> handled = new LinkedBlockingQueue<>();
+        this.insert(new BoarPacketHook() {
+            private int line;
+
+            @Override
+            public void before(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof PlayerAuthInputPacket) {
+                    this.line = lines.size();
+                    lines.add(null);
+                }
+            }
+
+            @Override
+            public void after(BoarPacketContext context, boolean fromClient) {
+                if (fromClient && context.packet() instanceof PlayerAuthInputPacket input) {
+                    lines.set(this.line, rideState(player, input, context.cancelled()));
+                    handled.add(input.getTick());
+                } else if (!fromClient && context.packet() instanceof CorrectPlayerMovePredictionPacket correction) {
+                    lines.add("correction tick=" + correction.getTick() + " " + correction.getPredictionType() + " position=" + correction.getPosition()
+                            + " delta=" + correction.getDelta() + " onGround=" + correction.isOnGround());
+                }
+            }
+
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+        });
+        List<NetworkStackLatencyPacket> got = new ArrayList<>();
+        long sentNs = 0;
+        for (long tick = 9; tick < 36; tick++) {
+            if (tick == 14 && (ride.equals("flaglessHorse") || ride.equals("unsaddledHorse"))) {
+                SetEntityDataPacket saddle = new SetEntityDataPacket();
+                saddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+                for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+                    saddle.getMetadata().setFlag(flag, true);
+                }
+                this.server.send(saddle);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(SetEntityDataPacket.class));
+            }
+            if (tick == 12 || tick == 20) {
+                SetEntityMotionPacket motion = new SetEntityMotionPacket();
+                motion.setRuntimeEntityId(runtimeId);
+                motion.setMotion(Vector3f.from(0.3F, 0.2F, 0));
+                this.server.send(motion);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(SetEntityMotionPacket.class));
+            }
+            if (tick == 24) {
+                MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                move.setRuntimeEntityId(runtimeId);
+                move.setPosition(at.add(0.5F, 0.2F, 0));
+                move.setRotation(Vector3f.from(0, -90, -90));
+                this.server.send(move);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(MoveEntityAbsolutePacket.class));
+            }
+            if (tick == 29) {
+                AddEntityPacket other = this.addEntity(runtimeId, uniqueId + 100, horse ? "minecraft:horse" : "minecraft:boat");
+                other.setPosition(at.add(1, 0, 0));
+                this.server.send(other);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(AddEntityPacket.class));
+            }
+            PlayerAuthInputPacket input = authInput();
+            input.setRotation(Vector3f.from(0, -90, -90));
+            input.setPosition(at.add(Math.min(tick - 9, 12) * 0.15F, horse ? 2.4F : 0, 0));
+            input.setDelta(Vector3f.from(0.15F, -0.0784F, 0));
+            input.getInputData().add(PlayerAuthInputData.UP);
+            input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            input.setPredictedVehicle(uniqueId);
+            input.setVehicleRotation(Vector2f.from(0, -90));
+            input.setTick(tick);
+            sentNs = this.answerWithInput(session, player, got, input, sentNs);
+            assertEquals(tick, handled.poll(10, TimeUnit.SECONDS), "Boar did not handle the input of tick " + tick + " within 10 seconds");
+        }
+        // Boar sent its last correction before this packet, so once the client has it the corrections are all recorded.
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        this.client.await(SetTimePacket.class);
+        List<String> actual = onLoop(session, () -> new ArrayList<>(lines));
+        String name = "rides/" + ride + (mitigationsOff ? "-mitigations-off" : "") + ".txt";
+        List<String> expected = List.of();
+        try (InputStream file = BoarSessionTest.class.getResourceAsStream(name)) {
+            if (file != null) {
+                expected = new String(file.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+            }
+        }
+        // On a difference the whole text goes to build/rides. To take an intended change, copy that file over the expected one.
+        Path written = Path.of("build").resolve(name).toAbsolutePath();
+        if (!actual.equals(expected)) {
+            Files.createDirectories(written.getParent());
+            Files.writeString(written, String.join("\n", actual) + "\n");
+        }
+        for (int i = 0; i < Math.min(expected.size(), actual.size()); i++) {
+            String line = actual.get(i);
+            assertEquals(expected.get(i), line, name + " at " + line.substring(0, line.indexOf(" position=")) + ", the whole text is in " + written);
+        }
+        assertEquals(expected.size(), actual.size(), name + ": the line count differs, the whole text is in " + written);
+        this.assertNothingFailed();
+    }
+
+    // Answers every latency packet Boar waits on, in the order they came, in one batch with this input.
+    // The answers go with the input so that Boar's guess of whether an answer came alone is the same in every run.
+    private long answerWithInput(Session session, BoarPlayer player, List<NetworkStackLatencyPacket> got, PlayerAuthInputPacket input, long previousNs) throws Exception {
+        // A client sends an input every 50 ms, and Boar's Timer check drops inputs that come faster.
+        TimeUnit.NANOSECONDS.sleep(previousNs + TimeUnit.MILLISECONDS.toNanos(50) - System.nanoTime());
+        Field pending = LatencyUtil.class.getDeclaredField("pending");
+        pending.setAccessible(true);
+        Map<?, ?> waiting = (Map<?, ?>) pending.get(player.getLatencyUtil());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (true) {
+            for (BedrockPacket packet; (packet = this.client.received.poll()) != null; ) {
+                if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                    got.add(latency);
+                }
+            }
+            Set<Long> ids = got.stream().map(NetworkStackLatencyPacket::getTimestamp).collect(Collectors.toSet());
+            if (onLoop(session, () -> ids.containsAll(waiting.keySet()))) {
+                break;
+            }
+            assertTrue(System.nanoTime() < deadline, "the client did not get Boar's latency packets within 10 seconds");
+            Thread.sleep(5);
+        }
+        List<BedrockPacket> batch = new ArrayList<>();
+        for (NetworkStackLatencyPacket latency : got) {
+            batch.add(answerTo(latency));
+        }
+        batch.add(input);
+        got.clear();
+        this.client.session.get().getPeer().sendPacketsImmediately(0, 0, batch.toArray(BedrockPacket[]::new));
+        return System.nanoTime();
+    }
+
+    // The ride's body after this input, the ride and seat Boar tracks, and the input as Boar forwards it. The body has no read yet for its previous position, its collision
+    // axes and its vertical collision, so those come from the player's state.
+    private static String rideState(BoarPlayer player, PlayerAuthInputPacket input, boolean dropped) {
+        VehicleData vehicle = player.getVehicleData();
+        VehicleBody body = vehicle.body;
+        HorizontalCollisionFlagComponent horizontal = player.entityContext.tryGetComponent(HorizontalCollisionFlagComponent.TYPE);
+        return "tick=" + input.getTick() + " position=" + body.position() + " velocity=" + body.velocity() + " nativeOriginY=" + body.nativeOriginY()
+                + " horizontal=" + body.hasHorizontalCollision() + " ride=" + vehicle.position + " seat=" + vehicle.riderSeat + " held=" + vehicle.needsVehicleRestart
+                + " bodyIsVehicle=" + vehicle.bodyIsVehicle + " clientSimulates=" + vehicle.clientSimulatesRide
+                + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta()) + " player.prev=" + player.stateVector.prevPosition
+                + " player.axes=" + (horizontal == null ? "none" : horizontal.x + "," + horizontal.z) + " player.vertical=" + player.entityContext.hasComponent(VerticalCollisionFlagComponent.TYPE);
     }
 
     // The player stands two blocks from a pig while its follower history ticks. Then the server moves the pig 16 blocks away, and the history stops ticking once the pig it
