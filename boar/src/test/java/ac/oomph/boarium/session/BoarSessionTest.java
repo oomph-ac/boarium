@@ -2489,7 +2489,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vec3 position = onLoop(session, () -> player.stateVector.position.clone());
         Vec3 velocity = onLoop(session, () -> player.stateVector.velocity.clone());
         boolean onGround = onLoop(session, () -> player.getVehicleData().isOnGround());
-        float yOffset = onLoop(session, player::getYOffset);
+        float yOffset = onLoop(session, () -> player.getVehicleData().bodyYOffset());
         float y = launch > 0 ? position.y + launch : onGround && velocity.y <= 0 ? position.y : Math.max(feet.getY(), position.y + velocity.y);
         PlayerAuthInputPacket input = authInput();
         input.setRotation(Vector3f.from(0, -90, -90));
@@ -3507,6 +3507,370 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(first.add(0, 1.2F, 0).down(offset).toString(), onLoop(session, () -> PositionPassenger.prevFeet(player).toString()));
         assertEquals(second.add(0, 1.2F, 0).down(offset).toString(), onLoop(session, () -> PositionPassenger.feet(player).toString()));
         this.assertNothingFailed();
+    }
+
+    // The server moves the pig the player rides. Boar keeps the rider as the client does, in the form it has on foot: its feet the player's Y offset under the seat and its
+    // native Y at the seat, and forwards the seat the client sent.
+    @Test
+    void holdsAPigRiderWithItsFeetUnderTheSeat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 1.2F, 0);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        PlayerAuthInputPacket sent = this.toServer(lookingEast(seat, 6), new ArrayList<>());
+        assertEquals(seat, sent.getPosition());
+        assertEquals(this.riderHeldAt(seat.getY(), session, player), this.riderState(session, player));
+        this.assertNothingFailed();
+    }
+
+    // As above for a passenger of a boat the server moves.
+    @Test
+    void holdsABoatPassengerWithItsFeetUnderTheSeat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.rideABoatBehindItsDriver(session, player);
+        float seatY = this.boatSeatY(session, player, boatAt);
+        Vector3f seat = Vector3f.from(boatAt.getX(), seatY, boatAt.getZ());
+        PlayerAuthInputPacket sent = this.toServer(lookingEast(seat, 6), new ArrayList<>());
+        assertEquals(seat, sent.getPosition());
+        assertEquals(this.riderHeldAt(seatY, session, player), this.riderState(session, player));
+        this.assertNothingFailed();
+    }
+
+    // A boat passenger becomes the driver. Until its client sends the boat's position (IN_CLIENT_PREDICTED_IN_VEHICLE), Boar holds the rider under the seat; from that input on
+    // it holds the boat's body. Each input is forwarded as the client sent it.
+    @Test
+    void holdsANewBoatDriverUnderTheSeatUntilItsInputHasTheBoat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.rideABoatBehindItsDriver(session, player);
+        float seatY = this.boatSeatY(session, player, boatAt);
+        Vector3f seat = Vector3f.from(boatAt.getX(), seatY, boatAt.getZ());
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(lookingEast(seat, tick), new ArrayList<>());
+        }
+        SetEntityDataPacket control = new SetEntityDataPacket();
+        control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 0);
+        this.server.send(control);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().driver);
+        List<String> riderForm = new ArrayList<>();
+        List<Vector3f> sent = new ArrayList<>();
+        for (long tick = 9; tick < 11; tick++) {
+            sent.add(this.toServer(lookingEast(seat, tick), new ArrayList<>()).getPosition());
+            riderForm.add(this.riderState(session, player));
+        }
+        assertEquals(List.of(seat, seat), sent);
+        assertEquals(List.of(this.riderHeldAt(seatY, session, player), this.riderHeldAt(seatY, session, player)), riderForm);
+        PlayerAuthInputPacket boatFormat = boatInput(boatAt, 11);
+        boatFormat.setRotation(Vector3f.from(0, -90, -90));
+        boatFormat.setVehicleRotation(Vector2f.ZERO);
+        assertEquals(boatAt, this.toServer(boatFormat, new ArrayList<>()).getPosition());
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertEquals("bodyIsVehicle=true nativeOriginY=" + boatAt.getY(), onLoop(session, () -> "bodyIsVehicle=" + player.getVehicleData().bodyIsVehicle
+                + " nativeOriginY=" + player.nativeOriginY), trace);
+        this.assertNothingFailed();
+    }
+
+    // A pig rider's input claims the pig's position (IN_CLIENT_PREDICTED_IN_VEHICLE) two blocks over the seat. The server moves the pig, so Boar does not trust the claim:
+    // it keeps the rider under the seat and forwards the seat.
+    @Test
+    void keepsAPigRiderUnderTheSeatWhenItsInputClaimsThePig() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 1.2F, 0);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        PlayerAuthInputPacket input = lookingEast(seat.add(0, 2, 0), 6);
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setPredictedVehicle(PIG_UNIQUE_ID);
+        input.setVehicleRotation(Vector2f.ZERO);
+        PlayerAuthInputPacket sent = this.toServer(input, new ArrayList<>());
+        assertEquals(seat, sent.getPosition());
+        assertEquals(this.riderHeldAt(seat.getY(), session, player), this.riderState(session, player));
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and then an input leaves out IN_CLIENT_PREDICTED_IN_VEHICLE and claims the seat a block over the boat. Boar reads the claim as the player's own
+    // eyes, which do not match the boat it simulates, so it keeps the boat and forwards the boat's position, not the seat.
+    @Test
+    void keepsTheBoatWhenItsDriversInputLeavesOutTheBoat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f boatAt = this.driveABoat(session, player, toClient);
+        Vector3f seat = boatAt.add(0, 1, 0);
+        PlayerAuthInputPacket sent = this.toServer(lookingEast(seat, 9), toClient);
+        float offset = onLoop(session, player::getPlayerYOffset);
+        assertEquals(seat.getY() - offset, onLoop(session, () -> player.claim.position().y));
+        assertEquals(boatAt, sent.getPosition());
+        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        this.assertNothingFailed();
+    }
+
+    // The server saddles a tamed horse the player rides, so the client steers it from where the horse stands. On the first input that steers it, Boar holds the horse there with
+    // its native Y at the horse, and forwards the horse's Y.
+    @Test
+    void startsAHorseSaddledDuringTheRideAtTheTrackedHorse() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        float forwardedY = this.saddleAHorseDuringTheRide(session, player, horseAt, Vector3f.from(0, 2.4F, -0.2F));
+        assertEquals(horseAt, onLoop(session, () -> player.stateVector.position.toVector3f()));
+        assertEquals("bodyIsVehicle=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
+        assertEquals(horseAt.getY(), forwardedY);
+        this.assertNothingFailed();
+    }
+
+    // As above, with the horse at the edge of the chunk the server sent and the seat a block behind it, over a chunk Boar does not have. Boar still starts the horse where it
+    // stands, not at the rider's feet.
+    @Test
+    void startsAHorseSaddledDuringTheRideAtTheTrackedHorseWithTheSeatOverAMissingChunk() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), (feet.getZ() >> 4 << 4) + 0.8F);
+        assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ() - 1)));
+        float forwardedY = this.saddleAHorseDuringTheRide(session, player, horseAt, Vector3f.from(0, 2.4F, -1));
+        assertEquals(horseAt, onLoop(session, () -> player.stateVector.position.toVector3f()));
+        assertEquals("bodyIsVehicle=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
+        assertEquals(horseAt.getY(), forwardedY);
+        this.assertNothingFailed();
+    }
+
+    // Puts the player on a tamed horse with no saddle at this position and this seat offset, which the server moves for five inputs, then saddles it. The client's next input
+    // steers the horse and claims it where it stands. Returns the Y Boar forwards for that input.
+    private float saddleAHorseDuringTheRide(Session session, BoarPlayer player, Vector3f horseAt, Vector3f seatOffset) throws Exception {
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        horse.setPosition(horseAt);
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            horse.getMetadata().setFlag(flag, true);
+        }
+        horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F));
+        horse.getAttributes().add(new AttributeData("minecraft:horse.jump_strength", 0, 2, 0.7F));
+        this.server.send(horse);
+        this.sendSeatOffset(seatOffset);
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && seatOffset.equals(player.seatOffset));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vec3 seat = MathUtil.seatPosition(new Vec3(horseAt), 0, seatOffset);
+        for (long tick = 6; tick < 11; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(seat.toVector3f());
+            input.setTick(tick);
+            this.toServer(input, toClient);
+        }
+        SetEntityDataPacket saddle = new SetEntityDataPacket();
+        saddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            saddle.getMetadata().setFlag(flag, true);
+        }
+        this.server.send(saddle);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).isTamedAndSaddled());
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(horseAt);
+        input.setDelta(Vector3f.from(0, -0.0784F, 0));
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setTick(11);
+        return this.toServer(input, toClient).getPosition().getY();
+    }
+
+    // The server takes the saddle off the horse the player steers, and moves the horse from then on. Boar holds the rider as on foot, its feet the player's Y offset under the
+    // seat and its native Y at the seat, and forwards the seat.
+    @Test
+    void holdsTheRiderUnderTheSeatOfAHorseUnsaddledDuringTheRide() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3i feet = this.rideAHorse(session, player);
+        Vector3f seatOffset = Vector3f.from(0, 2.4F, -0.2F);
+        this.sendSeatOffset(seatOffset);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> seatOffset.equals(player.seatOffset));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 11; tick++) {
+            this.horseStep(session, player, feet, tick, false, 0, toClient);
+        }
+        SetEntityDataPacket unsaddle = new SetEntityDataPacket();
+        unsaddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+            unsaddle.getMetadata().setFlag(flag, true);
+        }
+        unsaddle.getMetadata().setFlag(EntityFlag.SADDLED, false);
+        this.server.send(unsaddle);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> !player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).isTamedAndSaddled());
+        Vector3f seat = onLoop(session, () -> MathUtil.seatPosition(player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getServerPosition(), 0, seatOffset).toVector3f());
+        List<Vector3f> sent = new ArrayList<>();
+        List<String> held = new ArrayList<>();
+        for (long tick = 11; tick < 13; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(seat);
+            input.setTick(tick);
+            sent.add(this.toServer(input, toClient).getPosition());
+            held.add(this.riderState(session, player));
+        }
+        assertEquals(List.of(seat, seat), sent);
+        assertEquals(List.of(this.riderHeldAt(seat.getY(), session, player), this.riderHeldAt(seat.getY(), session, player)), held);
+        this.assertNothingFailed();
+    }
+
+    // A new boat driver whose rider-format input claims a seat half a block too high gets a correction. Boar sends the boat's own position for it.
+    @Test
+    void correctsANewBoatDriverAtTheBoatWhileItsInputIsRiderFormat() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.rideABoatBehindItsDriver(session, player);
+        float seatY = this.boatSeatY(session, player, boatAt);
+        Vector3f seat = Vector3f.from(boatAt.getX(), seatY, boatAt.getZ());
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 6;
+        for (int i = 0; i < 8; i++, tick++) {
+            this.toServer(lookingEast(seat, tick), toClient);
+        }
+        SetEntityDataPacket control = new SetEntityDataPacket();
+        control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 0);
+        this.server.send(control);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().driver);
+        this.toServer(lookingEast(seat, tick++), toClient);
+        this.toServer(lookingEast(seat, tick++), toClient);
+        toClient.clear();
+        this.toServer(lookingEast(seat.add(0, 0.5F, 0), tick++), toClient);
+        this.toServer(lookingEast(seat, tick), toClient);
+        // The correction can reach the client after the last input reaches the server.
+        Thread.sleep(300);
+        for (BedrockPacket packet; (packet = this.client.received.poll()) != null; ) {
+            toClient.add(packet);
+        }
+        List<String> corrections = toClient.stream().filter(CorrectPlayerMovePredictionPacket.class::isInstance)
+                .map(packet -> ((CorrectPlayerMovePredictionPacket) packet).getPredictionType() + " " + ((CorrectPlayerMovePredictionPacket) packet).getPosition()).toList();
+        assertEquals(List.of("VEHICLE " + boatAt), corrections, onLoop(session, () -> player.getMovementTrace().dump("")));
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and its input leaves out IN_CLIENT_PREDICTED_IN_VEHICLE but claims the boat's feet plus the player's Y offset, which reads as the boat's body in
+    // the player's form. Boar does not take it: it keeps the boat's body and native Y, with mitigations on and off. With mitigations off, an input without the flag at the boat
+    // does not put the boat in the floor either.
+    @Test
+    void keepsTheBoatWhenItsDriversInputClaimsItInThePlayersForm() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f boatAt = this.driveABoat(session, player, toClient);
+        for (long tick = 9; tick < 12; tick++) {
+            this.toServer(boatInput(boatAt, tick), toClient);
+        }
+        float boatFeet = boatAt.getY() - VehicleType.BOAT_OFFSET;
+        String boat = "bodyIsVehicle=true y=" + boatFeet + " nativeOriginY=" + boatAt.getY();
+        Vector3f eyes = Vector3f.from(boatAt.getX(), boatFeet + onLoop(session, player::getPlayerYOffset), boatAt.getZ());
+        assertEquals(boatAt, this.toServer(lookingEast(eyes, 12), toClient).getPosition());
+        assertEquals(boat, this.riderState(session, player));
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        this.toServer(lookingEast(eyes, 13), toClient);
+        assertEquals(boat, this.riderState(session, player));
+        this.toServer(lookingEast(boatAt, 14), toClient);
+        assertEquals(boat, this.riderState(session, player));
+        this.assertNothingFailed();
+    }
+
+    // The player rides a pig the server moves, and its inputs claim the pig (IN_CLIENT_PREDICTED_IN_VEHICLE), which Boar does not hold for this ride. With mitigations off, it
+    // hits a cow whose box is 4 blocks east of the seat three times. Reach flags the hits.
+    @Test
+    void flagsAHitOutOfReachOfTheSeatOfAPigWhoseRiderClaimsThePig() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 1.2F, 0);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 1.2F, 0));
+        AddEntityPacket cow = this.addEntity(COW_RUNTIME_ID, COW_UNIQUE_ID, "minecraft:cow");
+        cow.setPosition(Vector3f.from(seat.getX() + 4 + 0.45F, feet.getY(), seat.getZ()));
+        this.server.send(cow);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(COW_RUNTIME_ID) != null);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 10; tick++) {
+            this.toServer(claimingThePig(seat, tick), toClient);
+        }
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(COW_RUNTIME_ID);
+        attack.setItemInHand(ItemData.AIR);
+        attack.setPlayerPosition(seat);
+        attack.setClickPosition(Vector3f.ZERO);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            for (long tick = 10; tick < 13; tick++) {
+                this.client.session.get().sendPacket(attack);
+                this.client.session.get().sendPacket(claimingThePig(seat, tick));
+                long last = tick;
+                for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket sent && sent.getTick() == last); ) {
+                    toServer.add(packet);
+                }
+            }
+            return null;
+        });
+        assertTrue(flags.stream().anyMatch(flag -> flag.startsWith("Reach")), flags.toString());
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket hit && hit.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY), toServer.toString());
+        this.assertNothingFailed();
+    }
+
+    // A pig rider's input at this seat that claims the pig (IN_CLIENT_PREDICTED_IN_VEHICLE)
+    private static PlayerAuthInputPacket claimingThePig(Vector3f seat, long tick) {
+        PlayerAuthInputPacket input = lookingEast(seat, tick);
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setPredictedVehicle(PIG_UNIQUE_ID);
+        input.setVehicleRotation(Vector2f.ZERO);
+        return input;
+    }
+
+    // Whether Boar holds the vehicle's body, and the Y and native Y it holds for the player.
+    private String riderState(Session session, BoarPlayer player) throws Exception {
+        return onLoop(session, () -> "bodyIsVehicle=" + player.getVehicleData().bodyIsVehicle + " y=" + player.stateVector.position.y + " nativeOriginY=" + player.nativeOriginY);
+    }
+
+    // riderState of a rider held under a seat at this Y.
+    private String riderHeldAt(float seatY, Session session, BoarPlayer player) throws Exception {
+        float offset = onLoop(session, player::getPlayerYOffset);
+        return "bodyIsVehicle=false y=" + (seatY - offset) + " nativeOriginY=" + seatY;
+    }
+
+    // Puts the player on a boat on the floor, in its back seat, with the seat a block over the boat. Returns the boat's position.
+    private Vector3f rideABoatBehindItsDriver(Session session, BoarPlayer player) throws Exception {
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        this.sendSeatOffset(Vector3f.from(0, 1, 0));
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 1);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && player.seatOffset.getY() == 1);
+        assertFalse(onLoop(session, () -> player.getVehicleData().driver));
+        return boatAt;
+    }
+
+    // The seat's Y on this boat, which stands still, as the client works it out: the boat's tracked feet plus its offset, plus the seat offset.
+    private float boatSeatY(Session session, BoarPlayer player, Vector3f boatAt) throws Exception {
+        float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
+        return ((boatAt.getY() - boatOffset) + boatOffset) + 1;
     }
 
     // An input of a rider at this seat, which looks and interacts east
@@ -5506,7 +5870,8 @@ class BoarSessionTest extends BoarSessionBase {
         float floorY = onLoop(session, () -> player.stateVector.position.y);
         float nativeY = onLoop(session, () -> player.nativeOriginY);
         String state = onLoop(session, () -> "type=" + player.getVehicleData().type + " nativeY=" + player.nativeOriginY + " feet=" + player.stateVector.position.y);
-        assertEquals(floorY, nativeY, state);
+        // Until the ride's first input Boar holds the rider as it stands, not yet a horse.
+        assertEquals(floorY + onLoop(session, player::getPlayerYOffset), nativeY, state);
         List<Float> forwarded = new ArrayList<>();
         for (long tick = 6; tick < 20; tick++) {
             PlayerAuthInputPacket input = authInput();
