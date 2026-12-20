@@ -20,6 +20,7 @@ import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
 import ac.boar.anticheat.util.Dimension;
+import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Direction;
 import ac.boar.anticheat.util.math.Vec3;
@@ -130,6 +131,8 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateTradePacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -149,6 +152,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -4467,11 +4471,48 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(List.of(0.0F, -0.0392F, 0.0F, 90.0F), List.of(end.velocity().x, end.velocity().y, end.velocity().z, end.yaw()));
     }
 
-    private record TakeoverEnd(String log, Vec3 claim, Vec3 position, Vec3 velocity, float yaw) {
+    // Takeovers whose claimed yaw is not the boat's. Boar may run the tick again turned to the client's yaw or shifted along the path, each time from the same start. It ends at the claim if it keeps the last run, else back at that start.
+    @ParameterizedTest
+    @CsvSource({"0.6, 60", "0.6, 120", "0.3, 80", "1.2, 100", "0, 45", "-0.4, 135"})
+    void runsATurnedTakeoverAgainFromTheSameStart(float back, float yaw) throws Exception {
+        TakeoverEnd end = this.takeABoatOver(back, yaw);
+        String prefix = ": boat takeover uncertainty: ";
+        List<String> decisions = end.log().lines().filter(line -> line.contains(prefix)).map(line -> line.substring(line.indexOf(prefix) + prefix.length())).toList();
+        List<MatchResult> starts = Pattern.compile(": \\[movement-debug] boat: first control start pose position=(Vec3\\(.*?\\)) .* yaw=(\\S+) angularVelocity=").matcher(end.log()).results().toList();
+        assertEquals(1, starts.size(), end.log());
+        MatchResult start = starts.getFirst();
+        float startYaw = Float.parseFloat(start.group(2));
+        assertFalse(decisions.isEmpty(), end.log());
+        // In the air with no input, the boat does not turn, and its velocity after the tick depends neither on where it starts nor on its yaw. So every run from the same start ends with the velocity Boar keeps, at the start yaw plus its own yaw shift.
+        float velocityError = end.velocity().distanceTo(end.claimDelta());
+        decisions.stream().filter(line -> line.startsWith("accepted ") || line.startsWith("declined-replay ")).forEach(line -> {
+            Matcher run = Pattern.compile(" velocityError=(\\S+) yawShift=(\\S+) yawError=(\\S+) ").matcher(line);
+            assertTrue(run.find(), line);
+            assertEquals(velocityError, Float.parseFloat(run.group(1)), 1.0E-6F, end.log());
+            assertEquals(Math.abs(MathUtil.wrapDegrees(yaw - (startYaw + Float.parseFloat(run.group(2))))), Float.parseFloat(run.group(3)), 1.0E-3F, end.log());
+        });
+        String last = decisions.getLast();
+        if (last.startsWith("accepted ")) {
+            Matcher shift = Pattern.compile(" yawShift=(\\S+) ").matcher(last);
+            assertTrue(shift.find(), last);
+            assertEquals(end.claim().toString(), end.position().toString(), end.log());
+            assertEquals(startYaw + Float.parseFloat(shift.group(1)), end.yaw(), 1.0E-3F, end.log());
+        } else {
+            assertEquals(start.group(1), end.position().toString(), end.log());
+            assertEquals(startYaw, end.yaw(), 1.0E-3F, end.log());
+        }
     }
 
-    // The server moves a boat in the air 1.2 blocks along X in two moves and turns it to yaw 90. The player stands on a stone floor and sends inputs 50 ms apart without answering latency, so the path stays in the set of places the client may show. The server then makes the player the boat's driver, and the client claims the boat this far back on the path, at yaw 90, on the first control input.
+    private record TakeoverEnd(String log, Vec3 claim, Vec3 claimDelta, Vec3 position, Vec3 velocity, float yaw) {
+    }
+
+    // The server moves a boat in the air 1.2 blocks along X in two moves and turns it to yaw 90. The player stands on a stone floor and sends inputs 50 ms apart without answering latency, so the path stays in the set of places the client may show. The server then makes the player the boat's driver, and the client claims the boat this far back on the path on the first control input.
     private TakeoverEnd takeABoatOver(float back) throws Exception {
+        return this.takeABoatOver(back, 90);
+    }
+
+    // As above, at this yaw.
+    private TakeoverEnd takeABoatOver(float back, float yaw) throws Exception {
         boolean debug = Boar.getConfig().debugMode();
         Boar.getConfig().setDebugMode(true);
         try {
@@ -4519,7 +4560,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             PlayerAuthInputPacket drive = authInput();
             drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
             drive.setPredictedVehicle(BOAT_UNIQUE_ID);
-            drive.setVehicleRotation(Vector2f.from(0, 90));
+            drive.setVehicleRotation(Vector2f.from(0, yaw));
             drive.setPosition(claimed);
             drive.setTick(tick);
             this.forward(drive);
@@ -4527,7 +4568,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             synchronized (this.logged) {
                 log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
             }
-            return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.stateVector.position.clone(), player.stateVector.velocity.clone(), player.getVehicleData().actorRotation.yaw));
+            return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.claim.delta().clone(), player.stateVector.position.clone(), player.stateVector.velocity.clone(), player.getVehicleData().actorRotation.yaw));
         } finally {
             Boar.getConfig().setDebugMode(debug);
         }

@@ -9,6 +9,7 @@ import ac.boar.anticheat.entity.component.VerticalCollisionFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
+import ac.boar.anticheat.check.api.impl.OffsetHandlerCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.check.impl.prediction.Prediction;
 import ac.boar.anticheat.compensated.CompensatedInventory;
@@ -98,6 +99,7 @@ import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityEventType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
@@ -165,6 +167,7 @@ import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacke
 import org.cloudburstmc.protocol.bedrock.packet.CraftingDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CreativeContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
@@ -2687,6 +2690,50 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player drives a saddled horse where it stands and hits a cow south of it, the way it faces, at the height of the seat, 2.4 over the horse. The cow's box is 2.8
+    // blocks from the seat, and Reach passes the hit. From the horse's feet it would be 3.25 blocks away.
+    @Test
+    void passesAHitFromTheSeatOfADrivenHorse() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideASaddledHorse(session, player, horseAt);
+        this.steersTheHorseWhereItStands(session, player, horseAt, 6, new ArrayList<>());
+        Vector3f seat = horseAt.add(0, 2.4F, 0);
+        AddEntityPacket cow = this.addEntity(COW_RUNTIME_ID, COW_UNIQUE_ID, "minecraft:cow");
+        // The cow's box is 0.9 wide and 1.3 high, and Reach grows it by 0.1.
+        cow.setPosition(Vector3f.from(seat.getX(), seat.getY() - 0.65F, seat.getZ() + 2.8F + 0.55F));
+        this.server.send(cow);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(COW_RUNTIME_ID) != null);
+        InventoryTransactionPacket attack = new InventoryTransactionPacket();
+        attack.setTransactionType(InventoryTransactionType.ITEM_USE_ON_ENTITY);
+        attack.setActionType(1);
+        attack.setRuntimeEntityId(COW_RUNTIME_ID);
+        attack.setItemInHand(ItemData.AIR);
+        attack.setPlayerPosition(seat);
+        attack.setClickPosition(Vector3f.ZERO);
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(horseAt);
+        input.setDelta(Vector3f.from(0, -0.0784F, 0));
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setPredictedVehicle(HORSE_UNIQUE_ID);
+        input.setTick(10);
+        List<BedrockPacket> toServer = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(attack);
+            this.client.session.get().sendPacket(input);
+            for (BedrockPacket packet; !((packet = this.server.await()) instanceof PlayerAuthInputPacket sent && sent.getTick() == 10); ) {
+                toServer.add(packet);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(toServer.stream().anyMatch(packet -> packet instanceof InventoryTransactionPacket hit && hit.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY), toServer.toString());
+        this.assertNothingFailed();
+    }
+
     // The player jumps a steered horse, and the server sets the horse's STANDING too while it is in the air. The client clears its own at the landing and the rider settles back
     // on the seat. After a gap in the inputs, which loses what Boar knew of the client's flag, the rider stays on the seat although the server's flag is still set.
     @ParameterizedTest
@@ -4526,14 +4573,28 @@ class BoarSessionTest extends BoarSessionBase {
 
     // Has the server add a horse with these flags and its speed at this position and link the player to it, with the seat 2.4 over the horse.
     private void rideAHorse(Session session, BoarPlayer player, Vector3f horseAt, EntityFlag... flags) throws Exception {
-        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        this.rideAHorse(session, player, "minecraft:horse", horseAt, true, 0, flags);
+    }
+
+    // As above, for a horse of this kind, which the client gets this many inputs before the link, while the player stands where the horse is
+    private void rideAHorse(Session session, BoarPlayer player, String identifier, Vector3f horseAt, boolean speed, int inputsFirst, EntityFlag... flags) throws Exception {
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, identifier);
         horse.setPosition(horseAt);
         for (EntityFlag flag : flags) {
             horse.getMetadata().setFlag(flag, true);
         }
-        horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F));
+        if (speed) {
+            horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F));
+        }
         horse.getAttributes().add(new AttributeData("minecraft:horse.jump_strength", 0, 2, 0.7F));
         this.server.send(horse);
+        if (inputsFirst > 0) {
+            this.server.send(new Flush());
+            this.answerUntil(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID) != null);
+            for (long tick = 6; tick < 6 + inputsFirst; tick++) {
+                this.toServer(standingOn(Vector3i.from(horseAt.getFloorX(), horseAt.getFloorY(), horseAt.getFloorZ()), tick), new ArrayList<>());
+            }
+        }
         Vector3f horseOffset = Vector3f.from(0, 2.4F, 0);
         this.sendSeatOffset(horseOffset);
         this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
@@ -4561,44 +4622,97 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(), flags);
     }
 
-    // The client drives a ride east into a stone wall. The server sends the ride a motion at ticks 12 and 20, moves it at tick 24, and at tick 29 adds another actor with the
-    // ride's runtime ID. Each ride is held still once it is replaced. Boar cannot tell whether the server drives the horse with no flags. The server drives the unsaddled
-    // horse, and it saddles both at tick 14. The horse in water drives through flowing water into the wall.
-    // The expected file has a line for each input, with the ride's body, the ride and seat Boar tracks, whether Boar held the ride still and what it forwarded, and under it
-    // each correction Boar sent while it handled that input.
+    // The client rides a horse or a boat for 27 inputs, most of them east into a stone wall, while the server sends the ride motions, moves it at tick 24 and at tick 29 adds
+    // another actor with the ride's runtime ID. The expected file has two lines for each input: the ride's body, the ride and seat Boar tracks, whether Boar held the ride and
+    // what it forwarded, then the player's own state and the offset Boar judged the input by. Under them is each correction Boar sent while it handled that input.
     @ParameterizedTest
     @CsvSource({"saddledHorse,false", "saddledHorse,true", "flaglessHorse,false", "flaglessHorse,true", "unsaddledHorse,false", "unsaddledHorse,true", "waterHorse,false",
-            "waterHorse,true", "boatDriver,false", "boatDriver,true"})
+            "waterHorse,true", "boatDriver,false", "boatDriver,true", "droppedFlagHorse,false", "droppedFlagHorse,true", "alternatingFlagHorse,false",
+            "alternatingFlagHorse,true", "newDriverBoat,false", "newDriverBoat,true", "buoyantBoat,false", "buoyantBoat,true", "buoyantBoatWithoutWaves,true",
+            "vehicleFormHorse,false", "vehicleFormHorse,true", "saddleTakenHorse,false", "nearMountHorse,false", "seededMountHorse,false", "icyHorse,false", "honeyHorse,false",
+            "eastChunkHorse,false", "speedlessHorse,false", "unloadedChunkHorse,false"})
     void drivesARideIntoAWallWhileTheServerMovesAndReplacesIt(String ride, boolean mitigationsOff) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
-        for (int y = 0; y < 4; y++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                this.putBlock(session, player, feet.add(3, y, dz), this.stoneRuntimeId);
+        if (ride.equals("eastChunkHorse")) {
+            this.sendChunk((feet.getX() >> 4) + 1, feet.getZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+            Vector3i floor = feet.add(16, -1, 0);
+            awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(floor, 0).isAir());
+        }
+        // unloadedChunkHorse stands in the chunk east of the spawn too, which the server never sent, so no block can be put there.
+        if (ride.endsWith("ChunkHorse")) {
+            feet = feet.add(16, 0, 0);
+        }
+        if (!ride.equals("unloadedChunkHorse")) {
+            for (int y = 0; y < 4; y++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    this.putBlock(session, player, feet.add(3, y, dz), this.stoneRuntimeId);
+                }
             }
         }
-        if (ride.equals("waterHorse")) {
-            int water = this.table().defaultIndex("minecraft:water");
-            for (int dx = -1; dx < 3; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
+        int water = this.table().defaultIndex("minecraft:water");
+        for (int dz = -1; dz <= 1; dz++) {
+            if (ride.equals("waterHorse")) {
+                for (int dx = -1; dx < 3; dx++) {
                     this.putBlock(session, player, feet.add(dx, 0, dz), dx >= 1 ? this.state("minecraft:flowing_water", "liquid_depth", 2) : water);
                 }
+            } else if (ride.startsWith("buoyantBoat")) {
+                // The buoyant boats start under the surface of water that flows towards the wall.
+                for (int dx = -2; dx < 3; dx++) {
+                    this.putBlock(session, player, feet.add(dx, 0, dz), dx >= 1 ? this.state("minecraft:flowing_water", "liquid_depth", 2) : water);
+                    if (dx <= 0) {
+                        this.putBlock(session, player, feet.add(dx, 1, dz), water);
+                    }
+                }
+            } else if (ride.equals("icyHorse")) {
+                for (int dx = 0; dx < 2; dx++) {
+                    this.putBlock(session, player, feet.add(dx, -1, dz), this.table().defaultIndex("minecraft:ice"));
+                }
+            } else if (ride.equals("honeyHorse")) {
+                for (int dx = 0; dx < 2; dx++) {
+                    this.putBlock(session, player, feet.add(dx, -1, dz), this.table().defaultIndex("minecraft:honey_block"));
+                }
+                this.putBlock(session, player, feet.add(2, 0, dz), this.stoneRuntimeId);
             }
         }
         this.disableMitigations(session, player, mitigationsOff);
         Vector3f at = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
-        boolean horse = !ride.equals("boatDriver");
+        boolean horse = ride.endsWith("Horse");
         long runtimeId = horse ? HORSE_RUNTIME_ID : BOAT_RUNTIME_ID;
         long uniqueId = horse ? HORSE_UNIQUE_ID : BOAT_UNIQUE_ID;
         switch (ride) {
-            case "saddledHorse", "waterHorse" -> this.rideASaddledHorse(session, player, at);
+            case "saddledHorse", "waterHorse", "droppedFlagHorse", "alternatingFlagHorse", "vehicleFormHorse", "saddleTakenHorse", "nearMountHorse", "icyHorse", "honeyHorse",
+                 "eastChunkHorse", "unloadedChunkHorse" -> this.rideASaddledHorse(session, player, at);
+            // Boar cannot tell whether the server drives a horse with no flags. The server drives the unsaddled one.
             case "flaglessHorse" -> this.rideAHorse(session, player, at);
             case "unsaddledHorse" -> this.rideAHorse(session, player, at, EntityFlag.HAS_GRAVITY);
-            default -> at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
+            case "speedlessHorse" -> this.rideAHorse(session, player, "minecraft:horse", at, false, 0);
+            // Without the inputs before the link, the mount tick would take the horse's spawn motion of zero as the server's motion, and Boar would not start the horse from the
+            // velocity the client claims.
+            case "seededMountHorse" -> this.rideAHorse(session, player, "minecraft:horse", at, true, 2, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED,
+                    EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY, EntityFlag.NO_AI);
+            case "boatDriver" -> at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
+            case "newDriverBoat" -> {
+                at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
+                // The server gives the boat to the empty back seat and back, so the player becomes its driver again and Boar waits for an input that claims the boat.
+                for (byte seat : new byte[] {1, 0}) {
+                    SetEntityDataPacket control = new SetEntityDataPacket();
+                    control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+                    control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, seat);
+                    this.server.send(control);
+                    this.server.send(new Flush());
+                    this.answerUntil(session, () -> player.getVehicleData().driver == (seat == 0));
+                }
+            }
+            case "buoyantBoat" -> at = this.driveABoat(session, player, at.add(0, 0.6F, 0), Vector3f.from(0, 1, 0), "waves", new ArrayList<>());
+            case "buoyantBoatWithoutWaves" -> at = this.driveABoat(session, player, at.add(0, 0.6F, 0), Vector3f.from(0, 1, 0), "none", new ArrayList<>());
+            default -> throw new IllegalArgumentException("unknown ride " + ride);
         }
         List<String> lines = Collections.synchronizedList(new ArrayList<>());
         BlockingQueue<Long> handled = new LinkedBlockingQueue<>();
+        JudgedOffset judged = new JudgedOffset(player);
+        onLoop(session, () -> player.getCheckHolder().put(JudgedOffset.class, judged));
         this.insert(new BoarPacketHook() {
             private int line;
 
@@ -4607,6 +4721,8 @@ class BoarSessionTest extends BoarSessionBase {
                 if (fromClient && context.packet() instanceof PlayerAuthInputPacket) {
                     this.line = lines.size();
                     lines.add(null);
+                    lines.add(null);
+                    judged.offset = null;
                 }
             }
 
@@ -4614,6 +4730,7 @@ class BoarSessionTest extends BoarSessionBase {
             public void after(BoarPacketContext context, boolean fromClient) {
                 if (fromClient && context.packet() instanceof PlayerAuthInputPacket input) {
                     lines.set(this.line, rideState(player, input, context.cancelled()));
+                    lines.set(this.line + 1, playerState(player, input, judged.offset));
                     handled.add(input.getTick());
                 } else if (!fromClient && context.packet() instanceof CorrectPlayerMovePredictionPacket correction) {
                     lines.add("correction tick=" + correction.getTick() + " " + correction.getPredictionType() + " position=" + correction.getPosition()
@@ -4628,8 +4745,15 @@ class BoarSessionTest extends BoarSessionBase {
         });
         List<NetworkStackLatencyPacket> got = new ArrayList<>();
         long sentNs = 0;
+        // The first motion comes on the mount tick of nearMountHorse and on the tick after the mount of seededMountHorse. icyHorse and honeyHorse get their only motion at tick 20, so they stay on the ice and the honey until then.
+        int firstMotion = switch (ride) {
+            case "nearMountHorse" -> 9;
+            case "seededMountHorse" -> 10;
+            case "icyHorse", "honeyHorse" -> 20;
+            default -> 12;
+        };
         for (long tick = 9; tick < 36; tick++) {
-            if (tick == 14 && (ride.equals("flaglessHorse") || ride.equals("unsaddledHorse"))) {
+            if (tick == 14 && (ride.equals("flaglessHorse") || ride.equals("unsaddledHorse") || ride.equals("speedlessHorse"))) {
                 SetEntityDataPacket saddle = new SetEntityDataPacket();
                 saddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
                 for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
@@ -4639,7 +4763,16 @@ class BoarSessionTest extends BoarSessionBase {
                 this.server.send(new Flush());
                 got.addAll(this.latencyAfter(SetEntityDataPacket.class));
             }
-            if (tick == 12 || tick == 20) {
+            if (tick == 14 && ride.equals("saddleTakenHorse")) {
+                SetEntityDataPacket unsaddle = new SetEntityDataPacket();
+                unsaddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+                unsaddle.getMetadata().setFlag(EntityFlag.SADDLED, false);
+                unsaddle.getMetadata().setFlag(EntityFlag.WASD_CONTROLLED, false);
+                this.server.send(unsaddle);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(SetEntityDataPacket.class));
+            }
+            if (tick == firstMotion || tick == 20) {
                 SetEntityMotionPacket motion = new SetEntityMotionPacket();
                 motion.setRuntimeEntityId(runtimeId);
                 motion.setMotion(Vector3f.from(0.3F, 0.2F, 0));
@@ -4647,11 +4780,13 @@ class BoarSessionTest extends BoarSessionBase {
                 this.server.send(new Flush());
                 got.addAll(this.latencyAfter(SetEntityMotionPacket.class));
             }
-            if (tick == 24) {
+            // Where Boar seats the rider of a ride the server drives depends on when the inputs come, so saddleTakenHorse gets no move.
+            if (tick == 24 && !ride.equals("saddleTakenHorse")) {
                 MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
                 move.setRuntimeEntityId(runtimeId);
                 move.setPosition(at.add(0.5F, 0.2F, 0));
                 move.setRotation(Vector3f.from(0, -90, -90));
+                move.setTeleported(ride.startsWith("buoyantBoat"));
                 this.server.send(move);
                 this.server.send(new Flush());
                 got.addAll(this.latencyAfter(MoveEntityAbsolutePacket.class));
@@ -4665,15 +4800,29 @@ class BoarSessionTest extends BoarSessionBase {
             }
             PlayerAuthInputPacket input = authInput();
             input.setRotation(Vector3f.from(0, -90, -90));
-            input.setPosition(at.add(Math.min(tick - 9, 12) * 0.15F, horse ? 2.4F : 0, 0));
-            input.setDelta(Vector3f.from(0.15F, -0.0784F, 0));
-            input.getInputData().add(PlayerAuthInputData.UP);
-            input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
-            input.setMotion(Vector2f.from(0, 1));
-            input.setRawMoveVector(Vector2f.from(0, 1));
-            input.setAnalogMoveVector(Vector2f.from(0, 1));
-            input.setPredictedVehicle(uniqueId);
-            input.setVehicleRotation(Vector2f.from(0, -90));
+            // The horses claim the seat, 2.4 over the horse. The client mounts nearMountHorse 0.08 east of where the horse stands, and claims seededMountHorse at rest where it
+            // stands for two inputs.
+            boolean nearMount = tick == 9 && ride.equals("nearMountHorse");
+            boolean atRest = tick <= 10 && ride.equals("seededMountHorse");
+            boolean vehicleForm = ride.equals("vehicleFormHorse");
+            float east = atRest || vehicleForm ? 0 : Math.min(tick - 9, 12) * 0.15F + (nearMount ? 0.08F : 0);
+            input.setPosition(at.add(east, horse && !nearMount && !atRest && !vehicleForm ? 2.4F : 0, 0));
+            if (vehicleForm) {
+                // The client claims the horse where it stands, with a speed east so small that Boar accepts it and takes the client's velocity.
+                input.setDelta(Vector3f.from(5.0E-5F, -0.0784F, 0));
+            } else {
+                input.setDelta(Vector3f.from(atRest ? 0 : 0.15F, -0.0784F, 0));
+                input.getInputData().add(PlayerAuthInputData.UP);
+                input.setMotion(Vector2f.from(0, 1));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+            }
+            boolean riderForm = ride.equals("droppedFlagHorse") && tick >= 18 || (ride.equals("alternatingFlagHorse") || ride.equals("newDriverBoat")) && tick % 2 == 1;
+            if (!riderForm) {
+                input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+                input.setPredictedVehicle(uniqueId);
+                input.setVehicleRotation(Vector2f.from(0, -90));
+            }
             input.setTick(tick);
             sentNs = this.answerWithInput(session, player, got, input, sentNs);
             assertEquals(tick, handled.poll(10, TimeUnit.SECONDS), "Boar did not handle the input of tick " + tick + " within 10 seconds");
@@ -4698,9 +4847,72 @@ class BoarSessionTest extends BoarSessionBase {
         }
         for (int i = 0; i < Math.min(expected.size(), actual.size()); i++) {
             String line = actual.get(i);
-            assertEquals(expected.get(i), line, name + " at " + line.substring(0, line.indexOf(" position=")) + ", the whole text is in " + written);
+            assertEquals(expected.get(i), line, name + " at " + line.substring(0, line.indexOf(" ", line.indexOf("tick="))) + ", the whole text is in " + written);
         }
         assertEquals(expected.size(), actual.size(), name + ": the line count differs, the whole text is in " + written);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a saddled donkey without moving it, while the server moves the donkey half a block east. Then the donkey dies and the server takes its saddle. The client
+    // leaves the donkey from where it drove it, which Boar accepted, and not from where the server has it.
+    @Test
+    void leavesADyingDonkeyFromWhereTheClientDroveIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i floor = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        // Boar keeps the result of a donkey's move only when it knows every block the move reads, down to a block below its step down, and it does not know the blocks under
+        // the chunk's floor. So the donkey stands on a pillar two blocks high.
+        this.putBlock(session, player, floor, this.stoneRuntimeId);
+        this.putBlock(session, player, floor.add(0, 1, 0), this.stoneRuntimeId);
+        Vector3i feet = floor.add(0, 2, 0);
+        Vector3f at = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideAHorse(session, player, "minecraft:donkey", at, true, 0, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.HAS_GRAVITY);
+        List<NetworkStackLatencyPacket> got = new ArrayList<>();
+        long sentNs = 0;
+        long tick = 9;
+        for (; tick < 16; tick++) {
+            if (tick == 12) {
+                MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                move.setRuntimeEntityId(HORSE_RUNTIME_ID);
+                move.setPosition(at.add(0.5F, 0, 0));
+                move.setRotation(Vector3f.ZERO);
+                move.setOnGround(true);
+                this.server.send(move);
+                this.server.send(new Flush());
+                got.addAll(this.latencyAfter(MoveEntityAbsolutePacket.class));
+            }
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(at);
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            input.setPredictedVehicle(HORSE_UNIQUE_ID);
+            input.setVehicleRotation(Vector2f.ZERO);
+            input.setTick(tick);
+            sentNs = this.answerWithInput(session, player, got, input, sentNs);
+        }
+        EntityEventPacket death = new EntityEventPacket();
+        death.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        death.setType(EntityEventType.DEATH);
+        this.server.send(death);
+        SetEntityDataPacket unsaddle = new SetEntityDataPacket();
+        unsaddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        unsaddle.getMetadata().setFlag(EntityFlag.SADDLED, false);
+        unsaddle.getMetadata().setFlag(EntityFlag.WASD_CONTROLLED, false);
+        this.server.send(unsaddle);
+        this.server.send(new Flush());
+        got.addAll(this.latencyAfter(SetEntityDataPacket.class));
+        PlayerAuthInputPacket leave = authInput();
+        leave.setPosition(eyes(feet));
+        leave.setDelta(Vector3f.from(0, -0.0784F, 0));
+        leave.setTick(tick);
+        this.answerWithInput(session, player, got, leave, sentNs);
+        BedrockPacket packet;
+        do {
+            packet = this.server.await();
+        } while (!(packet instanceof PlayerAuthInputPacket sent && sent.getTick() == leave.getTick()));
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertNull(onLoop(session, player::getVehicleData), trace);
+        assertEquals(new Vec3(at.getX(), at.getY() + 0.001F, at.getZ()).toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
         this.assertNothingFailed();
     }
 
@@ -4747,6 +4959,26 @@ class BoarSessionTest extends BoarSessionBase {
                 + " bodyIsVehicle=" + vehicle.bodyIsVehicle + " clientSimulates=" + vehicle.clientSimulatesRide
                 + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta()) + " player.prev=" + player.stateVector.prevPosition
                 + " player.axes=" + (horizontal == null ? "none" : horizontal.x + "," + horizontal.z) + " player.vertical=" + player.entityContext.hasComponent(VerticalCollisionFlagComponent.TYPE);
+    }
+
+    // The player's own state after this input, which the ride's body does not show, and the offset Boar judged the input by, if it judged it.
+    private static String playerState(BoarPlayer player, PlayerAuthInputPacket input, Float offset) {
+        return "player tick=" + input.getTick() + " box=" + player.aabbShape.boundingBox + " onGround=" + player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)
+                + " yOffset=" + player.getYOffset() + " offset=" + (offset == null ? "none" : offset);
+    }
+
+    @CheckInfo(name = "JudgedOffset")
+    private static final class JudgedOffset extends BaseCheck implements OffsetHandlerCheck {
+        private Float offset;
+
+        JudgedOffset(BoarPlayer player) {
+            super(player);
+        }
+
+        @Override
+        public void onPredictionComplete(float offset) {
+            this.offset = offset;
+        }
     }
 
     // The player stands two blocks from a pig while its follower history ticks. Then the server moves the pig 16 blocks away, and the history stops ticking once the pig it
@@ -5272,11 +5504,19 @@ class BoarSessionTest extends BoarSessionBase {
 
     // As above, for a player who already stands on the floor at these feet, with this seat offset
     private Vector3f driveABoat(Session session, BoarPlayer player, Vector3i feet, Vector3f seatOffset, List<BedrockPacket> toClient) throws Exception {
+        return this.driveABoat(session, player, Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F), seatOffset, null, toClient);
+    }
+
+    // As above, for a boat at this position that floats on water and flowing water with this movement type, or does not float if it is null
+    private Vector3f driveABoat(Session session, BoarPlayer player, Vector3f boatAt, Vector3f seatOffset, String buoyancy, List<BedrockPacket> toClient) throws Exception {
         this.sendSeatOffset(seatOffset);
-        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
         AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
         boat.setPosition(boatAt);
         boat.setRotation(Vector2f.from(0, 30));
+        if (buoyancy != null) {
+            boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"base_buoyancy\":1.0,\"apply_gravity\":true,\"movement_type\":\"" + buoyancy
+                    + "\",\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\"]}");
+        }
         this.server.send(boat);
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
