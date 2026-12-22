@@ -4396,6 +4396,34 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server adds the player's boat a second time before the player's first input on it, which ends the ride in the client. Boar has no boat to simulate, so it corrects the player, at the seat.
+    @Test
+    void correctsThePlayerWhoseBoatIsReplacedBeforeTheFirstInput() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f boatAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + VehicleType.BOAT_OFFSET, feet.getZ() + 0.5F);
+        this.sendSeatOffset(Vector3f.from(0, 1, 0));
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null && !player.getVehicleData().isMountedEntity(player.compensatedWorld.getEntity(BOAT_RUNTIME_ID)));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        // Boar first checks the offset of the player's 11th input. A 12th toServer would read its correction before the await.
+        for (long tick = 6; tick < 12; tick++) {
+            PlayerAuthInputPacket off = authInput();
+            off.setPosition(eyes(feet).add(0.5F, 0, 0));
+            off.setTick(tick);
+            this.toServer(off, toClient);
+        }
+        CorrectPlayerMovePredictionPacket correction = this.client.await(CorrectPlayerMovePredictionPacket.class);
+        assertEquals("PLAYER " + boatAt.add(0, 1.001F, 0), correction.getPredictionType() + " " + correction.getPosition());
+        this.assertNothingFailed();
+    }
+
     // The server pushes the boat the player drives, and the next input leaves out IN_CLIENT_PREDICTED_IN_VEHICLE, so Boar slides the boat while it holds the player at rest on the
     // seat. Then the server gives the boat to the empty back seat and back. When the player drives again, the boat goes on with the boat's speed, not the player's.
     @Test

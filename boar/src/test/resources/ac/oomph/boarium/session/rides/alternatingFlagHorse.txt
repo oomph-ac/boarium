@@ -50,16 +50,16 @@ tick=29 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0
 player tick=29 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=1.62001 offset=0.5757225
 tick=30 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=30 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=0.0 offset=2.4756818
-correction tick=30 PLAYER position=(5.301749, 1.001, 6.1074514) delta=(0.0, 0.0, 0.0) onGround=true
+correction tick=30 PLAYER position=(5.301749, 3.401, 6.07572) delta=(0.0, 0.0, 0.0) onGround=true
 tick=31 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=31 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=1.62001 offset=0.5757225
 tick=32 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=32 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=0.0 offset=2.4756818
-correction tick=32 PLAYER position=(5.301749, 1.001, 6.1074514) delta=(0.0, 0.0, 0.0) onGround=true
+correction tick=32 PLAYER position=(5.301749, 3.401, 6.07572) delta=(0.0, 0.0, 0.0) onGround=true
 tick=33 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=33 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=1.62001 offset=0.5757225
 tick=34 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=34 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=0.0 offset=2.4756818
-correction tick=34 PLAYER position=(5.301749, 1.001, 6.1074514) delta=(0.0, 0.0, 0.0) onGround=true
+correction tick=34 PLAYER position=(5.301749, 3.401, 6.07572) delta=(0.0, 0.0, 0.0) onGround=true
 tick=35 position=Vec3(x=5.301749, y=1.0, z=6.1074514) velocity=Vec3(x=0.0, y=0.0, z=0.0) nativeOriginY=1.0 ride=Vec3(x=5.301749, y=1.0, z=6.1074514) seat=Vec3(x=5.301749, y=3.4, z=6.07572) held=true bodyIsVehicle=true clientSimulates=false forwarded=none player.prev=Vec3(x=5.301749, y=1.0, z=6.07572)
 player tick=35 box=Box[5.001749, 1.7799901, 5.7757196] -> [5.6017494, 3.57999, 6.37572] onGround=true yOffset=1.62001 offset=0.5757225
