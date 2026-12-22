@@ -170,7 +170,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
     private static final long PIG_RUNTIME_ID = 30;
     private static final long PIG_UNIQUE_ID = -30;
     private static final ItemData BOW = ItemData.builder().definition(new SimpleItemDefinition("minecraft:bow", 331, false)).count(1).build();
-    private static final long SEAT_RUNTIME_ID = 50;
     // A packet Boar passes at once, after the packets a test checks.
     private static final MobEquipmentPacket MARKER = hold(0);
 

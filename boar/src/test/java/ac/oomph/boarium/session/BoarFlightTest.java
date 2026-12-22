@@ -70,7 +70,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // Flight. The player stands on a stone floor 3 chunks east of the spawn, with its feet at Y 1, and the server lets it fly or not.
 class BoarFlightTest extends BoarSessionBase {
     private static final float EYES = 1.62001F;
-    private static final long SEAT_RUNTIME_ID = 50;
     private static final SimpleItemDefinition TRIDENT = new SimpleItemDefinition("minecraft:trident", 1556, false);
 
     private Session session;

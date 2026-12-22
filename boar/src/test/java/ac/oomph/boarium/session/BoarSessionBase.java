@@ -100,6 +100,7 @@ abstract class BoarSessionBase {
     // Every packet Boar sees, after Boar's work on it.
     static final Recorder RECORDER = new Recorder();
     static final long BOAT_RUNTIME_ID = 20;
+    static final long SEAT_RUNTIME_ID = 50;
     static final long BOAT_UNIQUE_ID = -20;
     // The fake server's items, with their 1.26.30 runtime IDs
     static final SimpleItemDefinition STONE = new SimpleItemDefinition("minecraft:stone", 1, false);

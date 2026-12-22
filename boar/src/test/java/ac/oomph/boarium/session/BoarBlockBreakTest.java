@@ -2,13 +2,16 @@ package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.impl.timer.Timer;
+import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
+import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
+import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NbtMap;
@@ -20,12 +23,15 @@ import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerBlockActionData;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemVersion;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemStackRequest;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.ItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.PlaceAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
+import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
@@ -36,6 +42,7 @@ import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDefaultGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
@@ -247,6 +254,42 @@ class BoarBlockBreakTest extends BoarSessionBase {
             return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, snow, PlayerActionType.BLOCK_PREDICT_DESTROY, snow));
         });
         assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player gets in a boat with its head in water, and drives it where the water is one block deep. Its head is at the seat, over the water, so the shovel breaks the
+    // snow at a rider's speed, 8 / (0.1 x 30) / 5 of it in each tick after the start, and the second tick completes it.
+    @Test
+    void breaksSnowFromTheSeatOfABoatInShallowWater() throws Exception {
+        this.stand(GameType.SURVIVAL, DIAMOND_SHOVEL);
+        this.hold(ItemData.builder().definition(DIAMOND_SHOVEL).count(1).build());
+        this.put(this.feet, "minecraft:water");
+        this.put(this.feet.up(), "minecraft:water");
+        Vector3i snow = this.put(this.feet.add(1, 0, 0), "minecraft:snow_layer");
+        this.idle(2);
+        assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)));
+        Vector3f boatAt = Vector3f.from(this.feet.getX() + 0.5F, this.feet.getY() + VehicleType.BOAT_OFFSET, this.feet.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1, 0));
+        this.server.send(seat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(this.session, () -> this.player.getVehicleData() != null);
+        this.put(this.feet.up(), "minecraft:air");
+        for (int i = 0; i < 3; i++) {
+            this.send(this.drive(boatAt, this.input()));
+        }
+        List<String> flags = this.breakFlagsWhile(() -> {
+            this.send(this.drive(boatAt, this.input(PlayerActionType.START_BREAK, snow)));
+            this.send(this.drive(boatAt, this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, snow)));
+            return this.send(this.drive(boatAt, this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, snow, PlayerActionType.BLOCK_PREDICT_DESTROY, snow)));
+        });
+        assertEquals(List.of(), flags);
+        assertEquals("minecraft:air", this.blockAt(snow));
         this.assertNothingFailed();
     }
 
@@ -2446,6 +2489,16 @@ class BoarBlockBreakTest extends BoarSessionBase {
             action.setFace(1);
             input.getPlayerActions().add(action);
         }
+        return input;
+    }
+
+    // This input from a client that drives the boat here without moving it
+    private PlayerAuthInputPacket drive(Vector3f boatAt, PlayerAuthInputPacket input) {
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setPredictedVehicle(BOAT_UNIQUE_ID);
+        input.setVehicleRotation(Vector2f.ZERO);
+        input.setPosition(boatAt);
+        input.setDelta(Vector3f.ZERO);
         return input;
     }
 
