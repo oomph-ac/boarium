@@ -3,7 +3,6 @@ package ac.oomph.boarium.session;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
-import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.compensated.cache.container.impl.TradeContainerCache;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
@@ -4680,9 +4679,18 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
             List<String> retries = new ArrayList<>();
             List<Float> ys = new ArrayList<>();
-            for (int i = 0; i < 8; i++) {
+            // The client shows a move up to 800 ms late, the later the further apart the server's moves came, so Boar's own boat is surely down only after a second.
+            for (int i = 0; i < (withSpeed ? 8 : 24); i++) {
                 Thread.sleep(50);
                 creditTimer(session, player);
+                // Boar retries the boat's top only while the last 40 inputs came about evenly, which a slow machine may not give it.
+                onLoop(session, () -> {
+                    long now = System.nanoTime();
+                    for (int ago = 39; ago >= 0; ago--) {
+                        player.followerArrivalClock.observe(now - TimeUnit.MILLISECONDS.toNanos(50L * ago), player.tick - ago);
+                    }
+                    return null;
+                });
                 int logStart = this.logged.size();
                 // With no input, the tick moves the player by its speed, and the ground's friction (0.6 times 0.91) then slows it.
                 Vec3[] state = onLoop(session, () -> new Vec3[]{player.stateVector.position.clone(), player.stateVector.velocity.clone()});
@@ -4957,38 +4965,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
     }
 
-    // Gives Timer 1.9 seconds of inputs to the client's credit, for a test that sends its inputs faster than a client.
-    private static void creditTimer(Session session, BoarPlayer player) throws Exception {
-        onLoop(session, () -> {
-            setTimer(player, -TimeUnit.MILLISECONDS.toNanos(1900));
-            return null;
-        });
-    }
-
-    // Sets Timer's balance, with the last input now, no latency answer pending and the current loading screen credited.
-    private static Timer setTimer(BoarPlayer player, long balance) throws ReflectiveOperationException {
-        Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
-        setLong(timer, "lastNS", System.nanoTime());
-        setLong(timer, "balance", balance);
-        setLong(timer, "loseBalance", 0);
-        Field beforeAuthInput = Timer.class.getDeclaredField("beforeAuthInput");
-        beforeAuthInput.setAccessible(true);
-        beforeAuthInput.setBoolean(timer, false);
-        Field credited = Timer.class.getDeclaredField("creditedLoadingScreens");
-        credited.setAccessible(true);
-        credited.setInt(timer, player.loadingScreens);
-        return timer;
-    }
-
     private static void assertTimerRefusedOneInput(List<String> violations) {
         assertEquals(1, violations.size(), violations.toString());
         assertTrue(violations.getFirst().startsWith("Timer balance="), violations.toString());
-    }
-
-    private static void setLong(Object target, String name, long value) throws ReflectiveOperationException {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        field.setLong(target, value);
     }
 
     private InputRun run(Session session, BoarPlayer player, PlayerAuthInputPacket input) throws Exception {

@@ -1,6 +1,7 @@
 package ac.oomph.boarium.session;
 
 import ac.boar.anticheat.Boar;
+import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.violation.ViolationListener;
@@ -68,6 +69,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -355,6 +357,35 @@ abstract class BoarSessionBase {
         BedrockCodecHelper clientHelper = this.client.session.get().getPeer().getCodecHelper();
         clientHelper.setItemDefinitions(Definitions.items(this.server.items));
         clientHelper.setBlockDefinitions(Definitions.ANY_BLOCK);
+    }
+
+    // Gives Timer 1.9 seconds of inputs to the client's credit, for a test that sends its inputs faster than a client.
+    static void creditTimer(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            setTimer(player, -TimeUnit.MILLISECONDS.toNanos(1900));
+            return null;
+        });
+    }
+
+    // Sets Timer's balance, with the last input now, no latency answer pending and the current loading screen credited.
+    static Timer setTimer(BoarPlayer player, long balance) throws ReflectiveOperationException {
+        Timer timer = (Timer) player.getCheckHolder().get(Timer.class);
+        setLong(timer, "lastNS", System.nanoTime());
+        setLong(timer, "balance", balance);
+        setLong(timer, "loseBalance", 0);
+        Field beforeAuthInput = Timer.class.getDeclaredField("beforeAuthInput");
+        beforeAuthInput.setAccessible(true);
+        beforeAuthInput.setBoolean(timer, false);
+        Field credited = Timer.class.getDeclaredField("creditedLoadingScreens");
+        credited.setAccessible(true);
+        credited.setInt(timer, player.loadingScreens);
+        return timer;
+    }
+
+    static void setLong(Object target, String name, long value) throws ReflectiveOperationException {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.setLong(target, value);
     }
 
     // Answers each NetworkStackLatency the client was sent, as a real client does.

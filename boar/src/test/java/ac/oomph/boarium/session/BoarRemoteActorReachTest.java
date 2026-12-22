@@ -780,10 +780,9 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.server.send(add);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        long arrived = System.nanoTime();
         awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(MOB_RUNTIME_ID) != null);
         ClientPredictedMovement client = new ClientPredictedMovement(new float[]{startX, this.feet.y, this.feet.z});
-        client.add(arrived, new float[]{startX, this.feet.y, this.feet.z}, false);
+        client.add(0, new float[]{startX, this.feet.y, this.feet.z}, false);
         // The moves sent: {when, x}.
         List<float[]> sent = new ArrayList<>();
         sent.add(new float[]{0, startX});
@@ -792,28 +791,19 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
             float lastX = startX;
             boolean jumped = false;
             for (int i = 0; i < 100; i++) {
+                // The client's own clock, 50 ms a tick. By this machine's clock, one late tick can keep it from ever showing the cow in reach.
+                final long clientNs = TimeUnit.MILLISECONDS.toNanos(50L * i);
                 final boolean jump = i == 65;
                 if (i % 4 == 0 && i < 60 || jump) {
                     final float x = jump ? lastX + 14 : startX + 0.04F * (i / 4 + 1);
-                    MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
-                    move.setRuntimeEntityId(MOB_RUNTIME_ID);
-                    move.setPosition(Vector3f.from(x, this.feet.y, this.feet.z));
-                    move.setRotation(Vector3f.ZERO);
-                    move.setOnGround(false);
-                    move.setTeleported(jump);
-                    this.server.send(move);
-                    this.server.send(new Flush());
-                    List<NetworkStackLatencyPacket> latencies = this.latencyAfter(MoveEntityAbsolutePacket.class);
-                    long now = System.nanoTime();
-                    this.answerOrHold(latencies, now);
-                    client.add(now, new float[]{x, this.feet.y, this.feet.z}, false);
+                    this.move(x, jump);
+                    client.add(clientNs, new float[]{x, this.feet.y, this.feet.z}, false);
                     sent.add(new float[]{i, x});
                     lastX = jump ? lastX : x;
                     jumped |= jump;
                 }
                 this.answerOthers();
                 this.nextTick();
-                long now = System.nanoTime();
                 float shownX = client.position()[0];
                 // The nearest of the moves of the last 2 seconds.
                 float nearest = Float.MAX_VALUE;
@@ -826,7 +816,7 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
                     this.client.session.get().sendPacket(attack());
                     attacks[0]++;
                 }
-                client.tick(now);
+                client.tick(clientNs);
                 this.input(shownX);
             }
             this.answerOthers();
@@ -834,7 +824,8 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
             this.input(this.feet.x + 20);
             return null;
         });
-        assertTrue(attacks[0] >= 1, attacks[0] + " attacks");
+        // Two, as Reach reports only from the second attack it refuses.
+        assertEquals(2, attacks[0]);
         assertTrue(reach.isEmpty(), reach.toString());
     }
 
@@ -1325,6 +1316,8 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         input.setDelta(Vector3f.from(0, -0.0784F, 0));
         input.setMotion(Vector2f.ZERO);
         input.setTick(this.tick++);
+        // After a pause of the machine the inputs come faster, and Timer would drop one.
+        creditTimer(this.session, this.player);
         this.client.session.get().sendPacket(input);
         while (true) {
             BedrockPacket packet = this.server.received.poll(10, TimeUnit.SECONDS);

@@ -41,7 +41,6 @@ import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -305,9 +304,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.send(this.input());
         List<String> flags = this.breakFlagsWhile(() -> {
             this.send(this.input(PlayerActionType.START_BREAK, dirt));
-            for (int i = 0; i < 4; i++) {
-                this.sendCancelledNow(this.input());
-            }
+            this.sendCancelledNow(4);
             this.idle(10);
             return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
         });
@@ -348,10 +345,9 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.send(this.input());
         List<String> flags = this.breakFlagsWhile(() -> {
             this.send(this.input(PlayerActionType.START_BREAK, dirt));
-            for (int i = 0; i < 12; i++) {
-                this.sendCancelledNow(this.input());
-            }
-            this.idle(2);
+            this.sendCancelledNow(12);
+            // 4 inputs, so that the test fails when Boar takes 400 ms of jitter or more.
+            this.idle(4);
             return this.send(this.input(PlayerActionType.BLOCK_CONTINUE_DESTROY, dirt, PlayerActionType.BLOCK_PREDICT_DESTROY, dirt));
         });
         assertEquals(1, flags.size(), flags.toString());
@@ -2373,6 +2369,17 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.sendNowAndWait(input);
     }
 
+    // Sends this many inputs at once, so that hardly any time passes between them, with Timer's balance at one second, so Timer cancels them all. Returns once Boar has taken them, with the balance back at 0.
+    private void sendCancelledNow(int inputs) throws Exception {
+        long before = onLoop(this.session, () -> this.player.tick);
+        this.timerBalance(1_000_000_000L);
+        for (int i = 0; i < inputs; i++) {
+            this.sendNow(this.input());
+        }
+        awaitOnLoop(this.session, () -> this.player.tick >= before + inputs);
+        this.timerBalance(0);
+    }
+
     // Sends this input at once, and returns once Boar has taken it
     private void sendNowAndWait(PlayerAuthInputPacket input) throws Exception {
         long before = onLoop(this.session, () -> this.player.tick);
@@ -2399,9 +2406,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
 
     private void timerBalance(long ns) throws Exception {
         onLoop(this.session, () -> {
-            Field balance = Timer.class.getDeclaredField("balance");
-            balance.setAccessible(true);
-            balance.setLong(this.player.getCheckHolder().get(Timer.class), ns);
+            setLong(this.player.getCheckHolder().get(Timer.class), "balance", ns);
             return null;
         });
     }
