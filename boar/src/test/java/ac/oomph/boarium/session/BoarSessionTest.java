@@ -2441,7 +2441,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertTrue(onLoop(session, () -> player.getVehicleData().needsVehicleRestart), "restart requested");
 
         Vec3 position = onLoop(session, () -> player.judged().position().clone());
-        float yOffset = onLoop(session, player::getYOffset);
+        float yOffset = onLoop(session, () -> player.judged().yOffset());
         PlayerAuthInputPacket input = authInput();
         input.setRotation(Vector3f.from(0, -90, -90));
         input.setPosition(Vector3f.from(position.x, position.y + yOffset, position.z));
@@ -4150,8 +4150,8 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A ride can seat the rider more than once in an input, as a boat does while its driver's input is still in rider format. The rider's previous feet are under the last
-    // seat of the input before. Here the test seats the rider of a pig once more after each of two inputs.
+    // The rider's previous feet are under the seat it had when the last input began, also when it is seated again after that input. Here the test seats the rider of a pig once more
+    // after each of two inputs.
     @Test
     void keepsTheLastSeatOfTheInputBeforeAsTheRidersPreviousSeat() throws Exception {
         Session session = this.spawn();
@@ -4206,8 +4206,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A boat passenger becomes the driver. Until its client sends the boat's position (IN_CLIENT_PREDICTED_IN_VEHICLE), Boar holds the rider under the seat; from that input on
-    // it holds the boat's body. Each input is forwarded as the client sent it.
+    // A boat passenger becomes the driver. Until the client sends the boat's position (IN_CLIENT_PREDICTED_IN_VEHICLE), Boar keeps the rider under the seat and the boat where it is. Each input is forwarded as the client sent it.
     @Test
     void holdsANewBoatDriverUnderTheSeatUntilItsInputHasTheBoat() throws Exception {
         Session session = this.spawn();
@@ -4228,10 +4227,12 @@ class BoarSessionTest extends BoarSessionBase {
         List<Vector3f> sent = new ArrayList<>();
         for (long tick = 9; tick < 11; tick++) {
             sent.add(this.toServer(lookingEast(seat, tick), new ArrayList<>()).getPosition());
-            riderForm.add(this.riderState(session, player));
+            riderForm.add(this.riderState(session, player) + " rider y=" + onLoop(session, () -> player.stateVector.position.y + " " + player.nativeOriginY));
         }
         assertEquals(List.of(seat, seat), sent);
-        assertEquals(List.of(this.riderHeldAt(seatY, session, player), this.riderHeldAt(seatY, session, player)), riderForm);
+        float feetY = seatY - onLoop(session, player::getPlayerYOffset);
+        String held = "bodyIsVehicle=true y=" + (boatAt.getY() - VehicleType.BOAT_OFFSET) + " nativeOriginY=" + boatAt.getY() + " rider y=" + feetY + " " + seatY;
+        assertEquals(List.of(held, held), riderForm);
         PlayerAuthInputPacket boatFormat = boatInput(boatAt, 11);
         boatFormat.setRotation(Vector3f.from(0, -90, -90));
         boatFormat.setVehicleRotation(Vector2f.ZERO);
@@ -4239,6 +4240,76 @@ class BoarSessionTest extends BoarSessionBase {
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertEquals("bodyIsVehicle=true nativeOriginY=" + boatAt.getY(), onLoop(session, () -> "bodyIsVehicle=" + player.getVehicleData().bodyIsVehicle
                 + " nativeOriginY=" + player.judged().nativeOriginY()), trace);
+        this.assertNothingFailed();
+    }
+
+    // A boat passenger becomes the driver, sends three inputs that leave out the boat, asks to leave, and sends its next input from 0.001 over the floor a block north of the seat,
+    // where the client puts a player who leaves on its own before the server answers. Boar ends the ride there. On a boat with the server-only dismount flag the client waits for
+    // the server on the seat, and Boar keeps the ride.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void letsANewBoatDriverLeaveOnItsOwnUnlessTheServerDismountsIt(boolean serverDismounts) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.rideABoatBehindItsDriver(session, player);
+        Vector3f seat = Vector3f.from(boatAt.getX(), this.boatSeatY(session, player, boatAt), boatAt.getZ());
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 9; tick++) {
+            this.toServer(lookingEast(seat, tick), toClient);
+        }
+        SetEntityDataPacket control = new SetEntityDataPacket();
+        control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 0);
+        control.getMetadata().setFlag(EntityFlag.DOES_SERVER_AUTH_ONLY_DISMOUNT, serverDismounts);
+        this.server.send(control);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().driver);
+        for (long tick = 9; tick < 12; tick++) {
+            this.toServer(lookingEast(seat, tick), toClient);
+        }
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setMousePosition(Vector3f.ZERO);
+        this.client.session.get().sendPacket(leave);
+        float standing = boatAt.getFloorY() + onLoop(session, player::getPlayerYOffset);
+        Vector3f next = serverDismounts ? seat : Vector3f.from(boatAt.getX(), standing + 0.001F, boatAt.getZ() - 1);
+        assertEquals(next, this.toServer(lookingEast(next, 12), toClient).getPosition());
+        assertEquals(serverDismounts, onLoop(session, () -> player.getVehicleData() != null), onLoop(session, () -> player.getMovementTrace().dump("")));
+        assertFalse(onLoop(session, () -> player.getTeleportUtil().hasPendingCorrection()));
+        this.assertNothingFailed();
+    }
+
+    // The driver of a boat or a horse with the server-only dismount flag asks to leave, and then sends an input on foot from where a player who leaves on its own would be.
+    // Boar keeps the ride and forwards the seat.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void keepsTheRideOfADriverThatLeavesAlthoughTheServerDismountsIt(boolean horse) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f at = horse ? this.driveAHorseWhereItStands(session, player) : this.driveABoat(session, player, toClient);
+        long runtimeId = horse ? HORSE_RUNTIME_ID : BOAT_RUNTIME_ID;
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(runtimeId);
+        if (horse) {
+            for (EntityFlag flag : new EntityFlag[]{EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY}) {
+                data.getMetadata().setFlag(flag, true);
+            }
+        }
+        data.getMetadata().setFlag(EntityFlag.DOES_SERVER_AUTH_ONLY_DISMOUNT, true);
+        this.server.send(data);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(runtimeId).hasFlag(EntityFlag.DOES_SERVER_AUTH_ONLY_DISMOUNT));
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(runtimeId);
+        leave.setMousePosition(Vector3f.ZERO);
+        this.client.session.get().sendPacket(leave);
+        Vector3f exit = Vector3f.from(at.getX(), at.getFloorY() + onLoop(session, player::getPlayerYOffset) + 0.001F, at.getZ() - 1);
+        Vector3f seat = at.add(0, horse ? 2.4F : 1, 0);
+        assertEquals(seat, this.toServer(lookingEast(exit, 10), toClient).getPosition(), onLoop(session, () -> player.getMovementTrace().dump("")));
+        assertTrue(onLoop(session, () -> player.getVehicleData() != null));
         this.assertNothingFailed();
     }
 
@@ -5778,7 +5849,7 @@ class BoarSessionTest extends BoarSessionBase {
     // The player's own state after this input, which the ride's body does not show, and the offset Boar judged the input by, if it judged it.
     private static String playerState(BoarPlayer player, PlayerAuthInputPacket input, Float offset) {
         return "player tick=" + input.getTick() + " box=" + player.aabbShape.boundingBox + " onGround=" + player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)
-                + " yOffset=" + player.getYOffset() + " offset=" + (offset == null ? "none" : offset);
+                + " yOffset=" + player.judged().yOffset() + " offset=" + (offset == null ? "none" : offset);
     }
 
     @CheckInfo(name = "JudgedOffset")
@@ -8673,8 +8744,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of(eyes.getY(), eyes.getY(), eyes.getY(), eyes.getY()), forwarded, state);
     }
 
-    // the player rides a boat as a passenger, then the server makes it the driver. On the first input, a rider-format one, Boar projects the
-    // rider onto the seat (projectRider) and forwards the seat's Y exactly: at seat Y 0.08, seat - 0.375 + 0.375 is 0.07999998.
+    // The player rides a boat as a passenger, then the server makes it the driver. The first input still has the player's own position, and Boar forwards the seat's Y exactly: at seat Y 0.08, seat - 0.375 + 0.375 is 0.07999998.
     @Test
     void forwardsTheDriverSwitchSeatExactly() throws Exception {
         Session session = this.spawn();
@@ -8716,7 +8786,7 @@ class BoarSessionTest extends BoarSessionBase {
         ride.setTick(tick);
         float sent = this.toServer(ride, new ArrayList<>()).getPosition().getY();
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
-        assertTrue(trace.contains("boat: rider-format validation seat="), trace);
+        assertTrue(trace.contains("boat: driver switch remote tick"), trace);
         assertEquals(seatY, sent, trace);
     }
 
