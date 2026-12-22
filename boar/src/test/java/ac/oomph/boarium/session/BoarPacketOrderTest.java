@@ -882,7 +882,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.driveABoat(session, player);
         VehicleData ride = onLoop(session, () -> player.getVehicleData());
-        String before = onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.stateVector.position);
+        String before = onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.judged().position());
         UpdateAttributesPacket attributes = speed(0.3F);
         attributes.getAttributes().add(new AttributeData("minecraft:player.hunger", 0, 20, 5, 0, 20, 20, List.of()));
         this.server.send(attributes);
@@ -891,7 +891,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.answerTheBatchesSoFar();
         assertEquals(List.of(0.3F, 5.0F), onLoop(session, () -> List.of(player.attributes.attributes.get("minecraft:movement").getValue(), player.hunger)));
         assertSame(ride, onLoop(session, () -> player.getVehicleData()));
-        assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.stateVector.position));
+        assertEquals(before, onLoop(session, () -> ride.type + " " + ride.driver + " " + ride.vehicleRuntimeId + " " + ride.mountedEntity + " " + player.judged().position()));
 
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
@@ -4568,7 +4568,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             synchronized (this.logged) {
                 log = this.logged.toString(StandardCharsets.UTF_8).substring(logStart);
             }
-            return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.claim.delta().clone(), player.stateVector.position.clone(), player.stateVector.velocity.clone(), player.getVehicleData().actorRotation.yaw));
+            return onLoop(session, () -> new TakeoverEnd(log, player.claim.position().clone(), player.claim.delta().clone(), player.judged().position().clone(), player.judged().velocity().clone(), player.getVehicleData().actorRotation.yaw));
         } finally {
             Boar.getConfig().setDebugMode(debug);
         }
