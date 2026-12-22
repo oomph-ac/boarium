@@ -4,7 +4,6 @@ import ac.boar.anticheat.entity.component.ActorRotationComponent;
 import ac.boar.anticheat.entity.component.JumpPendingScaleComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.BoatPaddleComponent;
-import ac.boar.anticheat.entity.component.HorizontalCollisionFlagComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
 import ac.boar.anticheat.check.api.BaseCheck;
@@ -2273,8 +2272,6 @@ class BoarSessionTest extends BoarSessionBase {
         boat.body.setPosition(new Vec3(n * 5, n * 6, n * 7));
         boat.body.setVelocity(new Vec3(n * 0.4F, n * 0.5F, n * 0.6F));
         boat.body.setNativeOriginY(n * 8);
-        boat.body.setHorizontalCollision(n % 2 == 1, n % 2 == 0);
-        boat.body.setVerticalCollision(n % 2 == 1);
         boat.setActorBox(new Box(n, n, n, n + 1.375F, n + 0.5625F, n + 1.375F), cache.getDimensions());
         boat.actorRotation.yaw = n * 10;
         boat.actorRotation.pitch = n * 2;
@@ -2304,9 +2301,7 @@ class BoarSessionTest extends BoarSessionBase {
     private static List<Object> boatState(VehicleData boat, EntityCache cache) {
         Box box = boat.box();
         BoatPaddleComponent paddles = boat.boatPaddle();
-        HorizontalCollisionFlagComponent horizontal = boat.entity.tryGetComponent(HorizontalCollisionFlagComponent.TYPE);
         return List.of(boat.body.position().toString(), boat.body.prevPosition().toString(), boat.body.velocity().toString(), boat.body.nativeOriginY(),
-                horizontal != null && horizontal.x, horizontal != null && horizontal.z, boat.body.hasVerticalCollision(),
                 List.of(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ),
                 boat.actorRotation.yaw, boat.actorRotation.pitch, boat.actorRotation.prevYaw, boat.actorRotation.prevPitch, boat.isOnGround(), boat.yawVelocity,
                 paddles.tick, List.of(paddles.first.rowStart, paddles.first.lastRowStart, paddles.first.speed),
@@ -5267,32 +5262,112 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The horse the player steers stands on the floor. The server takes its saddle and gives it back. The rider collides with nothing, and Boar starts the horse again at rest, so the input after each change is forwarded without the horse's old collision.
-    @Test
-    void forwardsNoOldCollisionOfAHorseThatLosesItsSaddleAndGetsItBack() throws Exception {
+    // The client mounts from the floor, in a jump off it, or pressed against a wall. The horse it steers stands on the floor, the server pushes it to the wall, takes its saddle and gives it back.
+    // A rider does not move by itself, so it keeps its own collision from before the mount, and Boar forwards that one and not the horse's.
+    @ParameterizedTest
+    @ValueSource(strings = {"floor", "jump", "wall"})
+    void forwardsARidersCollisionFromBeforeTheMount(String from) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        Vector3f horseAt = this.driveAHorseWhereItStands(session, player);
-        // The server pushes the horse, which is 1.4 wide, 0.8 blocks east to a wall it cannot step on.
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        // The horse is 1.4 wide, so it can go 0.8 blocks east to this wall, which it cannot step on.
         for (int y = 0; y < 2; y++) {
-            this.putBlock(session, player, horseAt.toInt().add(2, y, 0), this.stoneRuntimeId);
+            this.putBlock(session, player, feet.add(2, y, 0), this.stoneRuntimeId);
+        }
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 6;
+        Set<PlayerAuthInputData> beforeTheMount = Set.of(PlayerAuthInputData.VERTICAL_COLLISION);
+        if (from.equals("jump")) {
+            PlayerAuthInputPacket jump = authInput();
+            jump.setPosition(eyes(feet).add(0, 0.42F, 0));
+            jump.setDelta(Vector3f.from(0, (0.42F - 0.08F) * 0.98F, 0));
+            jump.getInputData().addAll(List.of(PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN, PlayerAuthInputData.START_JUMPING));
+            jump.setTick(tick++);
+            beforeTheMount = Set.of();
+            assertEquals(beforeTheMount, collisionFlags(this.toServer(jump, toClient)));
+        } else if (from.equals("wall")) {
+            SetEntityMotionPacket push = new SetEntityMotionPacket();
+            push.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            push.setMotion(Vector3f.from(2, 0, 0));
+            this.server.send(push);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+            PlayerAuthInputPacket pushed = authInput();
+            pushed.setPosition(eyes(feet).add(1.2F, 0, 0));
+            pushed.setDelta(Vector3f.from(0, -0.0784F, 0));
+            pushed.setTick(tick++);
+            beforeTheMount = Set.of(PlayerAuthInputData.HORIZONTAL_COLLISION, PlayerAuthInputData.VERTICAL_COLLISION);
+            assertEquals(beforeTheMount, collisionFlags(this.toServer(pushed, toClient)));
+        }
+        Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideASaddledHorse(session, player, horseAt);
+        List<Set<PlayerAuthInputData>> collisions = new ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            collisions.add(collisionFlags(this.toServer(horseInputWithNoKeys(horseAt, tick++), toClient)));
         }
         this.pushTheHorse(session, player, Vector3f.from(1, -0.0784F, 0));
-        List<BedrockPacket> toClient = new ArrayList<>();
-        List<Set<PlayerAuthInputData>> collisions = new ArrayList<>();
-        collisions.add(collisionFlags(this.toServer(horseInputWithNoKeys(horseAt.add(0.8F, 0, 0), 10), toClient)));
+        collisions.add(collisionFlags(this.toServer(horseInputWithNoKeys(horseAt.add(0.8F, 0, 0), tick++), toClient)));
         this.setSaddledHorseFlags(session, player, false, null);
-        PlayerAuthInputPacket followed = authInput();
-        followed.setPosition(horseAt.add(0, 2.4F, 0));
-        followed.setTick(11);
-        collisions.add(collisionFlags(this.toServer(followed, toClient)));
-        this.setSaddledHorseFlags(session, player, true, null);
-        for (long tick = 12; tick < 14; tick++) {
-            collisions.add(collisionFlags(this.toServer(horseInputWithNoKeys(horseAt, tick), toClient)));
+        for (int n = 0; n < 2; n++) {
+            PlayerAuthInputPacket followed = authInput();
+            followed.setPosition(horseAt.add(0, 2.4F, 0));
+            followed.setTick(tick++);
+            collisions.add(collisionFlags(this.toServer(followed, toClient)));
         }
-        assertEquals(List.of(Set.of(PlayerAuthInputData.HORIZONTAL_COLLISION, PlayerAuthInputData.VERTICAL_COLLISION), Set.of(), Set.of(), Set.of(PlayerAuthInputData.VERTICAL_COLLISION)),
-                collisions, onLoop(session, () -> player.getMovementTrace().dump("")));
+        this.setSaddledHorseFlags(session, player, true, null);
+        for (int n = 0; n < 2; n++) {
+            collisions.add(collisionFlags(this.toServer(horseInputWithNoKeys(horseAt, tick++), toClient)));
+        }
+        assertEquals(Collections.nCopies(9, beforeTheMount), collisions, onLoop(session, () -> player.getMovementTrace().dump("")));
         this.assertNothingFailed();
+    }
+
+    // The player walks into a wall, rides a pig that stands in a ladder, and gets off it. The player still has the sideways collision from before the mount, so its first step on foot climbs.
+    @Test
+    void climbsOnTheFirstStepOnFootAfterARideWithTheCollisionFromBeforeTheMount() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        for (int y = 0; y < 2; y++) {
+            this.putBlock(session, player, feet.add(1, y, 0), this.stoneRuntimeId);
+        }
+        Vector3i ladder = feet.add(0, 0, 3);
+        for (int y = 0; y < 3; y++) {
+            this.putBlock(session, player, ladder.add(1, y, 0), this.stoneRuntimeId);
+            this.putBlock(session, player, ladder.add(0, y, 0), this.state("minecraft:ladder", "facing_direction", 4));
+        }
+        List<BedrockPacket> toClient = new ArrayList<>();
+        Vector3f atTheWall = eyes(feet).add(0.2F, 0, 0);
+        this.teleportsOnto(session, player, atTheWall, 6, toClient);
+        for (long tick = 7; tick < 10; tick++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setRotation(Vector3f.from(0, -90, -90));
+            input.setPosition(atTheWall);
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            input.getInputData().add(PlayerAuthInputData.UP);
+            input.setTick(tick);
+            this.toServer(input, toClient);
+        }
+        Vector3f pig = Vector3f.from(ladder.getX() + 0.5F, ladder.getY() + 1, ladder.getZ() + 0.5F);
+        this.rideAPig(session, player, pig, -90, Vector3f.from(0, 1.62F, 0));
+        for (long tick = 10; tick < 13; tick++) {
+            PlayerAuthInputPacket seated = authInput();
+            seated.setPosition(pig.add(0, 1.62F, 0));
+            seated.setTick(tick);
+            this.toServer(seated, toClient);
+        }
+        this.unlink(session, player, PIG_UNIQUE_ID);
+        Vector3f eyes = onLoop(session, () -> player.stateVector.position.toVector3f().add(0, player.getPlayerYOffset(), 0));
+        PlayerAuthInputPacket climb = authInput();
+        climb.setRotation(Vector3f.from(0, -90, -90));
+        climb.setPosition(eyes.add(0, 0.2F, 0));
+        climb.setDelta(Vector3f.from(0, (0.2F - 0.08F) * 0.98F, 0));
+        climb.setTick(13);
+        assertEquals(List.of(), this.violationsWhile(player, () -> this.toServer(climb, toClient)));
+        assertFalse(onLoop(session, () -> player.getTeleportUtil().hasPendingCorrection()));
     }
 
     private static Set<PlayerAuthInputData> collisionFlags(PlayerAuthInputPacket input) {
@@ -5838,12 +5913,10 @@ class BoarSessionTest extends BoarSessionBase {
     private static String rideState(BoarPlayer player, PlayerAuthInputPacket input, boolean dropped) {
         VehicleData vehicle = player.getVehicleData();
         MovingBody body = player.mover();
-        HorizontalCollisionFlagComponent horizontal = (vehicle.bodyIsVehicle ? vehicle.entity : player.entityContext).tryGetComponent(HorizontalCollisionFlagComponent.TYPE);
         return "tick=" + input.getTick() + " position=" + body.position() + " velocity=" + body.velocity() + " nativeOriginY=" + body.nativeOriginY()
-                + " horizontal=" + body.hasHorizontalCollision() + " ride=" + vehicle.position + " seat=" + vehicle.riderSeat + " held=" + vehicle.needsVehicleRestart
+                + " ride=" + vehicle.position + " seat=" + vehicle.riderSeat + " held=" + vehicle.needsVehicleRestart
                 + " bodyIsVehicle=" + vehicle.bodyIsVehicle + " clientSimulates=" + vehicle.clientSimulatesRide
-                + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta()) + " player.prev=" + body.prevPosition()
-                + " player.axes=" + (horizontal == null ? "none" : horizontal.x + "," + horizontal.z) + " player.vertical=" + body.hasVerticalCollision();
+                + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta() + " " + collisionFlags(input)) + " player.prev=" + body.prevPosition();
     }
 
     // The player's own state after this input, which the ride's body does not show, and the offset Boar judged the input by, if it judged it.
