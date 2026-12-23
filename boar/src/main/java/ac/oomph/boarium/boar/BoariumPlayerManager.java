@@ -15,7 +15,6 @@ import ac.boar.protocol.BoarConnection;
 import ac.boar.protocol.BoarPacketContext;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
-import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.session.Session;
 import io.netty.channel.Channel;
 import io.netty.util.ReferenceCountUtil;
@@ -90,7 +89,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
 
     @Override
     protected NetworkSession createNetworkSession(Session session) {
-        return new BoariumNetworkSession(session, deviceOs(session.client().clientData()), new BedrockItems.SessionItems(BedrockItems.forProtocol(session.codec().getProtocolVersion()), session.itemDefinitions(), Definitions.ANY_BLOCK, this.getGameContent(session).blocks()));
+        return new BoariumNetworkSession(session, deviceOs(session.client().clientData()));
     }
 
     @Override
@@ -147,7 +146,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         }
     }
 
-    record BoariumNetworkSession(Session session, int deviceOs, BedrockItems.SessionItems items) implements NetworkSession, BedrockItems.ItemSession {
+    record BoariumNetworkSession(Session session, int deviceOs) implements NetworkSession {
         @Override
         public String name() {
             return this.session.client().identity().displayName();
