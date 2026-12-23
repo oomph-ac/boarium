@@ -9420,6 +9420,7 @@ class BoarSessionTest extends BoarSessionBase {
     private void serverFlags(boolean immobile, boolean sprinting) throws Exception {
         SetEntityDataPacket flags = new SetEntityDataPacket();
         flags.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        flags.getMetadata().setFlag(EntityFlag.HAS_GRAVITY, true);
         flags.getMetadata().setFlag(EntityFlag.NO_AI, immobile);
         flags.getMetadata().setFlag(EntityFlag.SPRINTING, sprinting);
         this.server.send(flags);
