@@ -416,6 +416,64 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player flies east against blocks whose top is half a block over its feet, and steps up as on the ground (AutoStepFilterSystem 1050b49a0). In a level flight or on the way up it flies on, and in a flight that goes down it lands on them, which stops the flight in survival. The input that stops the flight still moves as a flight. Not flagged.
+    @ParameterizedTest
+    @ValueSource(strings = {"level", "up", "down", "stop"})
+    void stepsUpInAFlight(String how) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 1; x < 5; x++) {
+            this.put(this.feet.add(x, 0, 0));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        int edge = this.feet.getX() + 1;
+        Vec3 start = new Vec3(edge - 0.34F, 1.5F, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> x + 0.3F > edge ? 2 : 1;
+        boolean flies = how.equals("level") || how.equals("up");
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(switch (how) {
+                case "up" -> mover.fly(true, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMP_DOWN);
+                case "down" -> mover.fly(true, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN);
+                case "stop" -> mover.toggle(false, true);
+                default -> mover.fly(true, false);
+            });
+            assertEquals(2, mover.feet.y);
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.step(flies, flies, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(flies, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the top of the block is 0.6 over the feet, more than the client steps up. Flagged.
+    @Test
+    void flagsAStepOfMoreThanTheClientsHeightInAFlight() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(1, 0, 0));
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        int edge = this.feet.getX() + 1;
+        Vec3 start = new Vec3(edge - 0.34F, 1.4F, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> x + 0.3F > edge ? 2 : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.fly(true, false));
+            return null;
+        });
+        assertEquals(2, mover.feet.y);
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
     // A flight start that claims a move of 3 blocks east and up, with that velocity, and a stop in the next tick that carries the velocity on. Flagged.
     @Test
     void flagsTheVelocityOfAFlightStartCarriedPastItsStop() throws Exception {
@@ -5673,7 +5731,7 @@ class BoarFlightTest extends BoarSessionBase {
             if (forward) {
                 this.velocity = this.velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F * this.slowdown), speed, -90));
             }
-            this.move();
+            this.move(flying);
             // The friction of the ground, the air or the flight, with the override of the vertical control (105b713bc, 105b738f4, 105b756a4)
             float horizontal;
             if (override != null || this.legacyFriction) {
@@ -5724,7 +5782,7 @@ class BoarFlightTest extends BoarSessionBase {
                 velocity = velocity.add(0.1F + (1.5F - velocity.x) * 0.5F, -velocity.y * 0.5F, -velocity.z * 0.5F);
             }
             this.velocity = velocity.multiply(0.99F, 0.98F, 0.99F);
-            this.move();
+            this.move(false);
             return this.input(keys);
         }
 
@@ -5749,14 +5807,14 @@ class BoarFlightTest extends BoarSessionBase {
                 movement = movement.add((look.x / lookHorizontal * horizontal - movement.x) * 0.1F, 0, (look.z / lookHorizontal * horizontal - movement.z) * 0.1F);
             }
             this.velocity = movement.multiply(0.99F, 0.98F, 0.99F);
-            this.move();
+            this.move(false);
             PlayerAuthInputPacket input = this.input(keys);
             input.setRotation(Vector3f.from(pitch, -90, -90));
             return input;
         }
 
-        // The move of the velocity, Y before X and Z as on the client: Y stopped by the floor under the box where it was and by the ceiling, then X and Z, which step up onto a higher floor from the ground, and are stopped by it in the air. A move that stays at the height keeps the player on the ground.
-        private void move() {
+        // The move of the velocity, Y before X and Z as on the client: Y stopped by the floor under the box where it was and by the ceiling, then X and Z, which step up onto a higher floor from the ground or in a flight, and are stopped by it otherwise. A move that stays at the height keeps the player on the ground.
+        private void move(boolean flying) {
             float dy = this.velocity.y;
             float y = this.feet.y + dy;
             float floor = (float) this.floor.applyAsDouble(this.feet.x);
@@ -5786,8 +5844,12 @@ class BoarFlightTest extends BoarSessionBase {
             this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
             float x = this.feet.x + this.velocity.x;
             float top = (float) this.floor.applyAsDouble(x);
-            if (y < top && this.onGround) {
+            if (y < top && (this.onGround || flying)) {
                 y = top;
+                if (flying) {
+                    this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
+                    this.onGround = dy < 0;
+                }
             } else if (y < top) {
                 x = this.feet.x;
                 this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
