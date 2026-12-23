@@ -15,7 +15,7 @@ class BoariumPlayerManagerTest {
     void onlyWindowsAndXboxSeedRandomOffsetsFromWideX() {
         for (int deviceOs = -1; deviceOs <= 16; deviceOs++) {
             boolean wide = deviceOs == 7 || deviceOs == 8 || deviceOs == 13;
-            assertEquals(wide, new BoariumPlayerManager.BoariumNetworkSession(null, deviceOs, null).wideRandomOffsetSeed(), "DeviceOS " + deviceOs);
+            assertEquals(wide, new BoariumPlayerManager.BoariumNetworkSession(null, deviceOs).wideRandomOffsetSeed(), "DeviceOS " + deviceOs);
         }
     }
 
