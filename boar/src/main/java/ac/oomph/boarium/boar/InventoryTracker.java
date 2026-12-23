@@ -1,5 +1,6 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.ack.types.ItemStackResponseAck;
 import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.data.inventory.UnknownItem;
 import ac.boar.anticheat.player.BoarPlayer;
@@ -27,7 +28,7 @@ final class InventoryTracker implements InventoryAccessor {
     private static final int SIZE = 36;
 
     private final Session session;
-    // The server's last item for each slot, until Boar's copy has its stack network ID; null when there is none.
+    // The server's last item for each slot, or null when it has sent none since the last transfer or the last item stack response that named the slot.
     private final ItemData[] serverItems = new ItemData[SIZE];
     // Boar makes the player after its accessors.
     BoarPlayer player;
@@ -48,7 +49,13 @@ final class InventoryTracker implements InventoryAccessor {
                 this.serverItems[slot.getSlot()] = slot.getItem();
             }
             // A server can change slots with only its response to the client's request, which Boar's copy follows.
-            case ItemStackResponsePacket ignored -> this.clear();
+            case ItemStackResponsePacket response -> {
+                for (int slot : ItemStackResponseAck.inventorySlots(response.getEntries())) {
+                    if (slot >= 0 && slot < SIZE) {
+                        this.serverItems[slot] = null;
+                    }
+                }
+            }
             default -> {
             }
         }
@@ -62,21 +69,16 @@ final class InventoryTracker implements InventoryAccessor {
     // The packet skips Boar, which sees the server's own packet for this item.
     @Override
     public void updateSlot(int slot) {
-        ItemData boarItem = this.player.compensatedInventory.inventoryContainer.getBacking(slot).getData();
-        ItemData serverItem = this.serverItems[slot];
-        // Once Boar has the server's stack, its copy also counts what the client has done with it since, such as the blocks placed. A server can change an item's damage or NBT and keep its net ID, so those must match too.
-        if (serverItem != null && serverItem.getNetId() == boarItem.getNetId() && serverItem.equals(boarItem, false, true, true)) {
-            this.serverItems[slot] = null;
-            serverItem = null;
-        }
-        // The client has the server's item, which Boar does not know.
-        if (serverItem == null && UnknownItem.is(boarItem)) {
+        CompensatedInventory inventory = this.player.compensatedInventory;
+        ItemData item = inventory.hasUnansweredWrite(slot) ? this.serverItems[slot] : inventory.inventoryContainer.getBacking(slot).getData();
+        // The client has an item that Boar does not know, or one from an item stack response or the last server that Boar has not applied yet.
+        if (item == null || UnknownItem.is(item)) {
             return;
         }
         InventorySlotPacket packet = new InventorySlotPacket();
         packet.setContainerId(ContainerId.INVENTORY);
         packet.setSlot(slot);
-        packet.setItem(serverItem != null ? serverItem : boarItem);
+        packet.setItem(item);
         this.session.sendToClient(packet, false);
         ((BoariumPlayerManager.AckTransport) this.player.getAckTransport()).flushLater();
     }
