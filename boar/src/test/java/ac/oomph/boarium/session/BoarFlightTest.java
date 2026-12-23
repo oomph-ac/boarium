@@ -65,6 +65,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleUnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // Flight. The player stands on a stone floor 3 chunks east of the spawn, with its feet at Y 1, and the server lets it fly or not.
@@ -727,6 +728,64 @@ class BoarFlightTest extends BoarSessionBase {
         assertTrue(sent.getInputData().contains(PlayerAuthInputData.START_FLYING));
         assertTrue(!flags.isEmpty(), flags.toString());
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // ---- jumps ----
+
+    // The player jumps on the spot and lands. Honey right under the feet, or under the carpet the player stands on, keeps 0.6 of the jump and of the Jump Boost (MobJumpFromGroundSystemImpl::mobJumpFromGround 104af3bd0). Not flagged.
+    @ParameterizedTest(name = "on {0} with {1} on it, its top at Y {3}, Jump Boost {2}")
+    @CsvSource({"honey_block,air,0,1", "honey_block,air,2,1", "honey_block,air,0,7", "honey_block,air,2,7", "honey_block,short_grass,2,1", "honey_block,white_carpet,0,1", "honey_block,white_carpet,2,1", "stone,white_carpet,2,1", "stone,honey_block,2,1"})
+    void jumpsWithWhatHoneyKeepsOfTheJump(String under, String above, int boost, int floorY) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, floorY - 2, 0), this.table().defaultIndex("minecraft:" + under));
+        if (!above.equals("air")) {
+            this.put(this.feet.add(0, floorY - 1, 0), this.table().defaultIndex("minecraft:" + above));
+        }
+        if (boost > 0) {
+            this.effect(8, boost - 1);
+            awaitOnLoop(this.session, () -> this.player.getJumpBoostPower() > 0);
+        }
+        float top = switch (above) {
+            case "white_carpet" -> 0.0625F;
+            case "honey_block" -> 1;
+            default -> 0;
+        };
+        Mover mover = new Mover(this.standing().add(0, floorY - 1 + top, 0));
+        mover.floor = x -> floorY + top;
+        mover.jumpPower = (under + above).contains("honey_block") ? (0.42F + 0.1F * boost) * 0.6F : 0.42F + 0.1F * boost;
+        onLoop(this.session, () -> {
+            this.player.setPos(mover.feet);
+            return null;
+        });
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.at(mover.feet, mover.velocity));
+            }
+            this.send(mover.jump());
+            for (int i = 0; i < 18; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(floorY + top, mover.feet.y);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A cheat stands on honey, claims its feet 0.00005 over it, which Boar accepts, and jumps as high as off stone. Flagged.
+    @Test
+    void flagsAFullJumpFromJustOverHoney() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:honey_block"));
+        Mover mover = new Mover(this.standing().add(0, 5.0E-5F, 0));
+        assertEquals(List.of(), this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.at(mover.feet, mover.velocity));
+            }
+            return null;
+        }));
+        assertFalse(this.flagsWhile(() -> this.send(mover.jump())).isEmpty());
         this.assertNothingFailed();
     }
 
