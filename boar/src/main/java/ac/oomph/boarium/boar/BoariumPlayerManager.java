@@ -3,8 +3,6 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
 import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
-import ac.boar.anticheat.data.vanilla.Attribute;
-import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.boar.api.anticheat.model.NetworkSession;
@@ -61,12 +59,6 @@ final class BoariumPlayerManager extends BedrockPlayerManager<Session> {
     @Override
     protected InventoryAccessor createInventoryAccessor(Session session) {
         return new InventoryTracker(session);
-    }
-
-    @Override
-    protected Map<String, AttributeInstance> createDefaultAttributes() {
-        // A player's base movement speed.
-        return Map.of(Attribute.MOVEMENT.getIdentifier(), new AttributeInstance(0.1F));
     }
 
     @Override

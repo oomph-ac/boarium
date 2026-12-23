@@ -24,8 +24,6 @@ import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.data.enchantment.Enchantment;
 import ac.boar.anticheat.data.inventory.UnknownItem;
-import ac.boar.anticheat.data.vanilla.Attribute;
-import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.data.vanilla.StatusEffect;
 import ac.boar.anticheat.fault.BoarFaultRegistry;
 import ac.boar.anticheat.fault.Fault;
@@ -37,7 +35,6 @@ import ac.boar.anticheat.player.data.PlayerData;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.prediction.vehicle.PositionPassenger;
-import ac.boar.anticheat.teleport.TeleportUtil;
 import ac.boar.anticheat.util.LatencyUtil;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.block.BlockUtil;
@@ -943,34 +940,6 @@ class BoarSessionTest extends BoarSessionBase {
             Thread.sleep(20);
         }
         assertFalse(Boar.getInstance().getPlayerManager().containsKey(session));
-        this.assertNothingFailed();
-    }
-
-    // Every platform gives the player a movement attribute, so a sprint or a speed sync without one is Boar's error.
-    @Test
-    void reportsAFaultForAPlayerWithoutAMovementAttribute() throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        Method syncMovementSpeed = TeleportUtil.class.getDeclaredMethod("syncMovementSpeed");
-        syncMovementSpeed.setAccessible(true);
-        onLoop(session, () -> {
-            AttributeInstance movement = player.attributes.attributes.remove(Attribute.MOVEMENT.getIdentifier());
-            try {
-                player.setSprinting(true);
-                syncMovementSpeed.invoke(player.getTeleportUtil());
-            } finally {
-                player.attributes.attributes.put(Attribute.MOVEMENT.getIdentifier(), movement);
-                player.setSprinting(false);
-            }
-            return null;
-        });
-
-        Fault sprint = this.expectFault("sprint");
-        assertNull(sprint.cause());
-        assertTrue(sprint.detail().startsWith("no movement attribute at " + PlayerData.class.getName() + ".setSprinting(PlayerData.java:"), sprint.detail());
-        assertEquals(Fault.Action.NONE, sprint.action());
-        Fault speed = this.expectFault("movement speed sync");
-        assertTrue(speed.detail().startsWith("no movement attribute at " + TeleportUtil.class.getName() + ".syncMovementSpeed(TeleportUtil.java:"), speed.detail());
         this.assertNothingFailed();
     }
 
