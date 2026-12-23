@@ -37,6 +37,7 @@ import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NbtMap;
+import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.data.Ability;
 import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
@@ -660,13 +661,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // An input carries an item use transaction with no block position, so its check throws. With mitigations on, Boar reports it, removes the transaction and lets the input go on.
+    // An input carries an item use transaction with no block position, so its check throws. With mitigations on, Boar reports it, removes the transaction, sends the client the slot again and lets the input go on.
     // With mitigations off, the input keeps the transaction.
     @Test
     void removesAnItemUseTransactionWhoseCheckThrowsFromTheInput() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        // Boar sends the client back the block of the break.
         this.readItemsOnTheClient();
         PlayerAuthInputPacket input = this.throwingInput(1);
         BoarPacketContext context = fromClient(session, player, input);
@@ -676,6 +676,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Fault fault = this.expectFault("item use transaction in PlayerAuthInputPacket");
         assertInstanceOf(NullPointerException.class, fault.cause());
         assertTrue(fault.detail().endsWith(", removed from the input"), fault.detail());
+        assertEquals(0, this.client.await(InventorySlotPacket.class).getSlot());
 
         mitigationsOff(session, player);
         PlayerAuthInputPacket kept = this.throwingInput(2);
@@ -1150,6 +1151,48 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertTrue(violations.get(1).startsWith("Inventory invalid item stack request: "), violations.toString());
         toClient = this.toClientUntilAFence();
         assertTrue(toClient.stream().noneMatch(packet -> packet instanceof UpdateBlockPacket || packet instanceof InventorySlotPacket), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // Slot 0 holds 64 stone, and Boar refuses a click or a drop that claims a bow from it. Boar sends again each slot the actions name, and for the click on a block also that block and the one next to it, with the blocks over and under both.
+    // With mitigations off the transaction goes on and Boar sends nothing.
+    @ParameterizedTest(name = "{0}, mitigations off {1}")
+    @CsvSource({"block,false", "air,false", "bucket,false", "jab,false", "drop,false", "block,true"})
+    void sendsTheBlocksAndTheItemAgainAfterARefusedTransaction(String use, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        if (mitigationsOff) {
+            mitigationsOff(session, player);
+        }
+        Vector3f eyes = this.startGame.getPlayerPosition();
+        Vector3i clicked = eyes.toInt().add(1, -2, 0);
+        InventoryActionData taken = new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 0, BOW, ItemData.AIR);
+        InventoryTransactionPacket refused;
+        if (use.equals("drop")) {
+            InventoryActionData world = new InventoryActionData(InventorySource.fromWorldInteraction(InventorySource.Flag.DROP_ITEM), 0, ItemData.AIR, BOW);
+            refused = new InventoryTransactionPacket();
+            refused.setTransactionType(InventoryTransactionType.NORMAL);
+            refused.getActions().addAll(this.codec().getProtocolVersion() >= Bedrock_v1001.CODEC.getProtocolVersion() ? List.of(taken, world) : List.of(world, taken));
+        } else {
+            refused = this.place(use.equals("block") ? clicked : Vector3i.ZERO, eyes, BOW);
+            refused.setActionType(use.equals("block") ? 0 : use.equals("jab") ? 3 : 1);
+            refused.getActions().add(taken);
+            if (use.equals("bucket")) {
+                refused.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 1, ItemData.AIR, BOW));
+            }
+        }
+        this.client.received.clear();
+        this.client.session.get().sendPacket(refused);
+        this.client.session.get().sendPacket(authInput());
+        List<BedrockPacket> toServer = this.toServerBeforeInput(1);
+        assertEquals(mitigationsOff, toServer.stream().anyMatch(InventoryTransactionPacket.class::isInstance), toServer.toString());
+
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        List<String> blocks = toClient.stream().filter(UpdateBlockPacket.class::isInstance).map(UpdateBlockPacket.class::cast).map(block -> block.getBlockPosition().sub(clicked).getY() + " layer " + block.getDataLayer()).toList();
+        assertEquals(use.equals("block") && !mitigationsOff ? List.of("1 layer 0", "1 layer 1", "2 layer 0", "2 layer 1", "0 layer 0", "0 layer 1", "-1 layer 0", "-1 layer 1") : List.of(), blocks);
+        List<String> slots = toClient.stream().filter(InventorySlotPacket.class::isInstance).map(InventorySlotPacket.class::cast).map(slot -> slot.getSlot() + " has " + slot.getItem().getCount() + " " + slot.getItem().getDefinition().getIdentifier()).toList();
+        assertEquals(mitigationsOff ? List.of() : use.equals("bucket") ? List.of("0 has 64 minecraft:stone", "1 has 0 minecraft:air") : List.of("0 has 64 minecraft:stone"), slots);
         this.assertNothingFailed();
     }
 
