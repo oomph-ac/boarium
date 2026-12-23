@@ -4465,9 +4465,9 @@ class BoarFlightTest extends BoarSessionBase {
 
     // ---- friction and air drag ----
 
-    // The server changes the player's friction and air drag modifiers, and gives it the USES_LEGACY_FRICTION flag or not. The player walks, stops, jumps, flies and comes down. Not flagged.
+    // The server changes the player's friction and air drag modifiers, and gives it the USES_LEGACY_FRICTION flag or not, with which the friction modifier does not count. The player walks, stops, jumps, flies and comes down. Not flagged.
     @ParameterizedTest(name = "friction {0}, air drag {1}, legacy friction {2}")
-    @CsvSource({"0.2, 1, false", "4, 1, false", "1, 0, false", "1, 3, false", "0.5, 20, false", "1.5, 3, true"})
+    @CsvSource({"0.2, 1, false", "4, 1, false", "1, 0, false", "1, 3, false", "0.5, 20, false", "1.5, 3, true", "0.2, 1, true"})
     void movesWithOtherFrictionAndAirDrag(float friction, float airDrag, boolean legacy) throws Exception {
         this.stand(GameType.SURVIVAL);
         this.dragModifiers(friction, airDrag, legacy);
@@ -4484,12 +4484,12 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // As above, but the client moves with modifiers of 1 and without the flag. Flagged.
-    @ParameterizedTest(name = "friction {0}, air drag {1}, legacy friction {2}")
-    @CsvSource({"4, 1, false", "1, 3, false", "0.5, 1, true"})
-    void flagsAPlayerThatDoesNotTakeItsFrictionOrAirDrag(float friction, float airDrag, boolean legacy) throws Exception {
+    // As above without the flag, but the client moves with modifiers of 1. Flagged.
+    @ParameterizedTest(name = "friction {0}, air drag {1}")
+    @CsvSource({"4, 1", "1, 3"})
+    void flagsAPlayerThatDoesNotTakeItsFrictionOrAirDrag(float friction, float airDrag) throws Exception {
         this.stand(GameType.SURVIVAL);
-        this.dragModifiers(friction, airDrag, legacy);
+        this.dragModifiers(friction, airDrag, false);
         List<String> flags = this.flagsWhile(() -> {
             this.walkJumpAndFly(new Mover(this.standing()));
             return null;
@@ -6659,7 +6659,7 @@ class BoarFlightTest extends BoarSessionBase {
             // The friction of the ground, the air or the flight, with the override of the vertical control (105b713bc, 105b738f4, 105b756a4)
             float horizontal;
             if (override != null || this.legacyFriction) {
-                horizontal = friction * (override != null ? override : this.frictionModifier) * 0.91F;
+                horizontal = friction * (override != null ? override : 1) * 0.91F;
             } else {
                 float modifier = grounded && !flying ? this.frictionModifier : this.airDragModifier;
                 horizontal = (1 - clamp01((1 - friction) * modifier)) * (1 - clamp01(0.089999974F * this.airDragModifier));
