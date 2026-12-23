@@ -156,6 +156,7 @@ class CheckedVersionsTest {
         chunk.setData(subChunk(table.defaultIndex("minecraft:air"), stone, Map.of(FENCE, fence, PLANKS, planks, POPLAR_FENCE, poplarFence)));
         this.server.send(chunk);
         this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
         awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(origin, 0).isAir());
         assertBlock(session, player, origin, "minecraft:stone", stone);
         assertBlock(session, player, origin.add(FENCE), "minecraft:oak_fence", fence);
@@ -282,6 +283,7 @@ class CheckedVersionsTest {
         chunk.setData(subChunk(air, stone, Map.of(FENCE, spike)));
         this.server.send(chunk);
         this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
         awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(origin, 0).isAir());
         assertBlock(session, player, origin, "minecraft:stone", stone);
         Vector3i at = origin.add(FENCE);
