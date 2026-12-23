@@ -4226,14 +4226,14 @@ class BoarSessionTest extends BoarSessionBase {
         }
         assertEquals(List.of(seat, seat), sent);
         float feetY = seatY - onLoop(session, player::getPlayerYOffset);
-        String held = "bodyIsVehicle=true y=" + (boatAt.getY() - VehicleType.BOAT_OFFSET) + " nativeOriginY=" + boatAt.getY() + " rider y=" + feetY + " " + seatY;
+        String held = "boarSimulates=true y=" + (boatAt.getY() - VehicleType.BOAT_OFFSET) + " nativeOriginY=" + boatAt.getY() + " rider y=" + feetY + " " + seatY;
         assertEquals(List.of(held, held), riderForm);
         PlayerAuthInputPacket boatFormat = boatInput(boatAt, 11);
         boatFormat.setRotation(Vector3f.from(0, -90, -90));
         boatFormat.setVehicleRotation(Vector2f.ZERO);
         assertEquals(boatAt, this.toServer(boatFormat, new ArrayList<>()).getPosition());
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
-        assertEquals("bodyIsVehicle=true nativeOriginY=" + boatAt.getY(), onLoop(session, () -> "bodyIsVehicle=" + player.getVehicleData().bodyIsVehicle
+        assertEquals("boarSimulates=true nativeOriginY=" + boatAt.getY(), onLoop(session, () -> "boarSimulates=" + player.getVehicleData().boarSimulatesRide
                 + " nativeOriginY=" + player.judged().nativeOriginY()), trace);
         this.assertNothingFailed();
     }
@@ -4626,7 +4626,7 @@ class BoarSessionTest extends BoarSessionBase {
         float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertTrue(trace.contains("boat: first control start pose position=" + new Vec3(boatAt.getX(), boatAt.getY() - boatOffset, boatAt.getZ()) + " "), trace);
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle), trace);
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide), trace);
         this.assertNothingFailed();
     }
 
@@ -4778,7 +4778,7 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = this.inSurvival(session);
         Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
         this.disableMitigations(session, player, mitigationsOff);
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         this.unlink(session, player, BOAT_UNIQUE_ID);
         this.fallsFromTheSeat(session, player, new Vec3(boatAt.getX(), this.boatSeatY(session, player, boatAt, 2), boatAt.getZ()), 1, 9);
         this.assertNothingFailed();
@@ -4945,7 +4945,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f horseAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), feet.getZ() + 0.5F);
         this.rideASaddledHorse(session, player, horseAt);
         this.steersTheHorseWhereItStands(session, player, horseAt, 6, new ArrayList<>());
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         this.unlink(session, player, HORSE_UNIQUE_ID);
         this.fallsFromTheSeat(session, player, new Vec3(horseAt.add(0, 2.4F, 0)), feet.getY(), 10);
         this.assertNothingFailed();
@@ -5735,7 +5735,7 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = this.inSurvival(session);
         Vector3f at = this.driveAHorseWhereItStands(session, player);
         Vector3i feet = at.toInt();
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle && player.getVehicleData().stillTicks >= 2));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide && player.getVehicleData().stillTicks >= 2));
         if (dies) {
             EntityEventPacket death = new EntityEventPacket();
             death.setRuntimeEntityId(HORSE_RUNTIME_ID);
@@ -5784,7 +5784,7 @@ class BoarSessionTest extends BoarSessionBase {
             body = new Vec3(this.driveAHorseWhereItStands(session, player));
             unique = HORSE_UNIQUE_ID;
         }
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         SetEntityLinkPacket unlink = new SetEntityLinkPacket();
         unlink.setEntityLink(new EntityLinkData(unique, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, true, false));
         this.server.send(unlink);
@@ -5943,8 +5943,8 @@ class BoarSessionTest extends BoarSessionBase {
         MovingBody body = player.mover();
         return "tick=" + input.getTick() + " position=" + body.position() + " velocity=" + body.velocity() + " nativeOriginY=" + body.nativeOriginY()
                 + " ride=" + vehicle.position + " seat=" + vehicle.riderSeat + " held=" + vehicle.needsVehicleRestart
-                + " bodyIsVehicle=" + vehicle.bodyIsVehicle + " clientSimulates=" + vehicle.clientSimulatesRide
-                + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta() + " " + collisionFlags(input)) + " player.prev=" + body.prevPosition();
+                + " boarSimulates=" + vehicle.boarSimulatesRide + " clientSimulates=" + vehicle.clientSimulatesRide
+                + " forwarded=" + (dropped ? "none" : input.getPosition() + " " + input.getDelta() + " " + collisionFlags(input)) + " prev=" + body.prevPosition();
     }
 
     // The player's own state after this input, which the ride's body does not show, and the offset Boar judged the input by, if it judged it.
@@ -6169,7 +6169,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
         float forwardedY = this.saddleAHorseDuringTheRide(session, player, horseAt, Vector3f.from(0, 2.4F, -0.2F));
         assertEquals(horseAt, onLoop(session, () -> player.judged().position().toVector3f()));
-        assertEquals("bodyIsVehicle=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
+        assertEquals("boarSimulates=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
         assertEquals(horseAt.getY(), forwardedY);
         this.assertNothingFailed();
     }
@@ -6185,7 +6185,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ() - 1)));
         float forwardedY = this.saddleAHorseDuringTheRide(session, player, horseAt, Vector3f.from(0, 2.4F, -1));
         assertEquals(horseAt, onLoop(session, () -> player.judged().position().toVector3f()));
-        assertEquals("bodyIsVehicle=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
+        assertEquals("boarSimulates=true y=" + horseAt.getY() + " nativeOriginY=" + horseAt.getY(), this.riderState(session, player));
         assertEquals(horseAt.getY(), forwardedY);
         this.assertNothingFailed();
     }
@@ -6316,7 +6316,7 @@ class BoarSessionTest extends BoarSessionBase {
             this.toServer(boatInput(boatAt, tick), toClient);
         }
         float boatFeet = boatAt.getY() - VehicleType.BOAT_OFFSET;
-        String boat = "bodyIsVehicle=true y=" + boatFeet + " nativeOriginY=" + boatAt.getY();
+        String boat = "boarSimulates=true y=" + boatFeet + " nativeOriginY=" + boatAt.getY();
         Vector3f eyes = Vector3f.from(boatAt.getX(), boatFeet + onLoop(session, player::getPlayerYOffset), boatAt.getZ());
         assertEquals(boatAt.add(0, 1, 0), this.toServer(lookingEast(eyes, 12), toClient).getPosition());
         assertEquals(boat, this.riderState(session, player));
@@ -6389,13 +6389,13 @@ class BoarSessionTest extends BoarSessionBase {
 
     // Whether Boar simulates the vehicle's body, and the Y and native Y of the body the inputs move.
     private String riderState(Session session, BoarPlayer player) throws Exception {
-        return onLoop(session, () -> "bodyIsVehicle=" + player.getVehicleData().bodyIsVehicle + " y=" + player.mover().position().y + " nativeOriginY=" + player.mover().nativeOriginY());
+        return onLoop(session, () -> "boarSimulates=" + player.getVehicleData().boarSimulatesRide + " y=" + player.mover().position().y + " nativeOriginY=" + player.mover().nativeOriginY());
     }
 
     // riderState of a rider held under a seat at this Y.
     private String riderHeldAt(float seatY, Session session, BoarPlayer player) throws Exception {
         float offset = onLoop(session, player::getPlayerYOffset);
-        return "bodyIsVehicle=false y=" + (seatY - offset) + " nativeOriginY=" + seatY;
+        return "boarSimulates=false y=" + (seatY - offset) + " nativeOriginY=" + seatY;
     }
 
     // Puts the player on a boat on the floor, in its back seat, with the seat a block over the boat. Returns the boat's position.
@@ -6827,7 +6827,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i feet = roof ? this.standUnderARoof(session, player) : this.standOnAStoneFloor(session);
         this.weather(LevelEvent.START_RAINING, 65535);
         this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         assertEquals(!roof, this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
         this.assertNothingFailed();
     }
@@ -6878,7 +6878,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f claim = eyes(feet.add(1, 0, 0));
         this.toServer(lookingEast(claim, 9), new ArrayList<>());
         Vec3 seat = onLoop(session, () -> player.getVehicleData().riderSeat);
-        assertTrue(onLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave && player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave && player.getVehicleData().boarSimulatesRide));
         assertEquals(seatToClaim, claim.getX() - seat.x, 0.01F);
         assertEquals(1F, claim.getX() - boatAt.getX());
         boolean inTheRain = onLoop(session, player::isInWaterOrRain);
@@ -6895,7 +6895,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i feet = this.standOnAStoneFloor(session);
         this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
         this.putBlock(session, player, feet.add(0, 1, 0), this.table().defaultIndex("minecraft:water"));
-        assertTrue(onLoop(session, () -> player.getVehicleData().bodyIsVehicle));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         boolean driving = onLoop(session, player::isInWaterOrRain);
         InteractPacket leave = new InteractPacket();
         leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
