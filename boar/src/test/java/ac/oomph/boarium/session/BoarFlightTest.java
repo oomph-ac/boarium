@@ -5405,6 +5405,65 @@ class BoarFlightTest extends BoarSessionBase {
         return ((this.feet.getX() >> 4) + 1) << 4;
     }
 
+    // ---- below the world ----
+
+    // The player falls out of the world and lands on the floor the client puts 40 blocks below it, where it walks and jumps. With unpredicted, Boar does not predict the landing. Not flagged.
+    @ParameterizedTest(name = "unpredicted: {0}")
+    @ValueSource(booleans = {false, true})
+    void landsOnTheFloorBelowTheWorld(boolean unpredicted) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int floor = onLoop(this.session, () -> this.player.compensatedWorld.getMinY()) - 40;
+        Vec3 start = this.standing().add(0, floor + 10 - this.feet.getY(), 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> floor;
+        List<String> flags = this.flagsWhile(() -> {
+            while (!mover.onGround) {
+                PlayerAuthInputPacket fall = mover.fall();
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = unpredicted && mover.onGround ? 0 : 10);
+                this.send(fall);
+            }
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            this.send(mover.jump());
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(floor, mover.feet.y);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server puts the player inside the floor below the world. The client pushes it sideways out of it as out of a block, by 0.1 a tick, and it falls on. Not flagged.
+    @Test
+    void isPushedInTheFloorBelowTheWorld() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE);
+        // A move uses the push flag of the move before it. Without this first input, the client leaves the floor sideways in one tick.
+        this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+        Vec3 start = this.standing().add(0, onLoop(this.session, () -> this.player.compensatedWorld.getMinY()) - 50 - this.feet.getY(), 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> Integer.MIN_VALUE;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(this.pushedOut(mover, mover.fall(), 1, 1));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- the stand ----
 
     private void stand(GameType gameType) throws Exception {
