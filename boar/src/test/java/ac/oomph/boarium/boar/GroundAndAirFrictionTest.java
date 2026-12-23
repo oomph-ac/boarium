@@ -8,7 +8,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,9 +22,9 @@ class GroundAndAirFrictionTest {
     // MobMovementFriction::tickNormalFriction<Ground/Air> (105b713bc, 105b738f4) zeroes a horizontal velocity of at most FLT_EPSILON (1.1920929E-7), and multiplies a larger one by the friction, here the ground's 0.6 times 0.91.
     @Test
     void zeroesAHorizontalVelocityOfAtMostFltEpsilon() {
-        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, Map.of(), false);
+        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, false);
         player.stateVector.velocity = new Vec3(1.1920929E-7F, 0, 0.5F);
-        new GroundAndAirPredictionEngine(player, Vec3.ZERO, 1).finalizeMovement();
+        new GroundAndAirPredictionEngine(player, Vec3.ZERO, null).finalizeMovement();
         assertEquals(0, player.stateVector.velocity.x);
         assertEquals(0.5F * 0.6F * 0.91F, player.stateVector.velocity.z);
     }

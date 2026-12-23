@@ -7,7 +7,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,7 +24,7 @@ class LatencyUtilTest {
     // How long the oldest latency packet without an answer had waited when the input came: none, then one sent 1.2 s before, then none again once answered.
     @Test
     void measuresHowLongTheOldestUnansweredLatencyPacketWaitedAtTheInput() {
-        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, Map.of(), false);
+        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, false);
         LatencyUtil latency = player.getLatencyUtil();
         player.inputArrivalNs = System.nanoTime();
         latency.observeInputArrival(player.inputArrivalNs);
