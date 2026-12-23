@@ -1122,16 +1122,7 @@ class BoarFlightTest extends BoarSessionBase {
                     this.knock(Vector3f.from(0, knock, 0));
                 }
                 feet = feet.add(0, i == 5 ? knocked : jump || i > 0 ? 0.2F : 0, 0);
-                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, jump ? (0.2F - 0.08F) * 0.98F : 0.2F, 0));
-                if (jump) {
-                    input.getInputData().add(PlayerAuthInputData.JUMPING);
-                } else {
-                    input.setMotion(Vector2f.from(0, 1));
-                    input.setRawMoveVector(Vector2f.from(0, 1));
-                    input.setAnalogMoveVector(Vector2f.from(0, 1));
-                    input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.HORIZONTAL_COLLISION));
-                }
-                this.send(input);
+                this.send(this.climb(feet, jump));
             }
             return null;
         });
@@ -1244,6 +1235,58 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         this.assertNothingFailed();
+    }
+
+    // The player lands on a floor at this Y and climbs a vine there, with the jump held or by walking into the wall behind it. It sends its eyes as the float Y + 1.62001, and that minus 1.62001 is one float step under Y 1 and Y 2, in the block below the vine, and one over Y 7. With unpredicted, Boar does not predict one input between the landing and the climb. Not flagged.
+    @ParameterizedTest(name = "at Y {0}, jump {1}, mitigations off {2}, unpredicted {3}")
+    @CsvSource({"1,false,false,false", "1,true,false,false", "1,true,true,false", "2,false,false,false", "2,true,false,false", "7,false,false,false", "7,true,false,false", "1,false,false,true", "2,true,false,true", "2,true,true,true"})
+    void climbsAVineFromAFloor(int floor, boolean jump, boolean mitigationsOff, boolean unpredicted) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(mitigationsOff);
+        int up = floor - this.feet.getY();
+        this.put(this.feet.add(0, up - 1, 0));
+        Vec3 landed = this.standing().add(0.2F, up, 0);
+        Vec3 start = landed.add(0, 0.5F, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> floor;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fall());
+            }
+            for (int y = up; y < up + 3; y++) {
+                this.put(this.feet.add(1, y, 0));
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+            }
+            if (unpredicted) {
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                this.send(this.at(landed, new Vec3(0, -0.0784F, 0)));
+            }
+            Vec3 feet = landed;
+            for (int i = 0; i < 6; i++) {
+                feet = feet.add(0, jump || i > 0 ? 0.2F : 0, 0);
+                this.send(this.climb(feet, jump));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // An input of a client that climbs a vine to these feet, with the jump held or by walking into the wall behind it
+    private PlayerAuthInputPacket climb(Vec3 feet, boolean jump) {
+        PlayerAuthInputPacket input = this.at(feet, new Vec3(0, jump ? (0.2F - 0.08F) * 0.98F : 0.2F, 0));
+        if (jump) {
+            input.getInputData().add(PlayerAuthInputData.JUMPING);
+        } else {
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.HORIZONTAL_COLLISION));
+        }
+        return input;
     }
 
     // ---- inputs Boar does not predict ----
