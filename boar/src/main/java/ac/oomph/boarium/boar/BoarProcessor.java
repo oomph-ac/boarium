@@ -272,21 +272,13 @@ final class BoarProcessor implements Processor {
         if (!droppable) {
             context.setUndroppable();
         }
-        boolean received = sender == BoarPacketContext.Sender.CLIENT;
-        if (received) {
+        if (sender == BoarPacketContext.Sender.CLIENT) {
             BoarPipeline.fromClient(context);
         } else {
             BoarPipeline.fromServer(context);
         }
-        if (context.cancelled()) {
-            return context;
-        }
-        for (Runnable task : context.postTasks()) {
-            try {
-                task.run();
-            } catch (Throwable e) {
-                player.fault("task after " + packet.getClass().getSimpleName() + (received ? " from the client" : " to the client"), null, e, Fault.Action.NONE, !received);
-            }
+        if (!context.cancelled()) {
+            context.runPostTasks();
         }
         return context;
     }
