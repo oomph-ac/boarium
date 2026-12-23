@@ -2665,6 +2665,73 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server gives the player an air drag modifier of 5, and through 10 exempt inputs the player dives with an elytra at a pitch of 80, or drifts on in a flight after a knock-back of 3 east. A glide does not read the modifier, and a flight with no key held keeps more of its speed than the modifier leaves in the air. So Boar takes each velocity the client claims.
+    @ParameterizedTest(name = "in a glide: {0}")
+    @ValueSource(booleans = {true, false})
+    void keepsTheSpeedThatAnotherAirDragDoesNotTake(boolean glides) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        this.dragModifiers(1, 5, false);
+        Vec3 top = this.standing().add(0, 60, 0);
+        Mover mover;
+        if (glides) {
+            this.teleport(top);
+            mover = new Mover(top);
+            mover.airDragModifier = 5;
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.glide(80, 0.08F));
+            }
+        } else {
+            mover = new Mover(this.standing());
+            mover.airDragModifier = 5;
+            this.takeOff(mover);
+            this.knock(Vector3f.from(3, 0, 0));
+            mover.velocity = new Vec3(3, 0, 0);
+        }
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(glides ? mover.glide(80, 0.08F) : mover.fly(false, false));
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // With a friction modifier of 10 and an air drag modifier of 0.5, a creative player starts a flight on the floor, and after a knock-back of 3 east flies on along the floor through exempt inputs. A flight along the floor takes the air drag modifier where a walk takes the friction modifier. So Boar takes each velocity the client claims.
+    @Test
+    void keepsTheSpeedOfAFlightAlongTheFloor() throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.dragModifiers(10, 0.5F, false);
+        Mover mover = new Mover(this.standing());
+        mover.creative = true;
+        mover.frictionModifier = 10;
+        mover.airDragModifier = 0.5F;
+        this.send(mover.toggle(true, false));
+        this.knock(Vector3f.from(3, 0, 0));
+        mover.velocity = new Vec3(3, 0, 0);
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fly(true, false));
+            String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!velocity.equals(mover.velocity.toString())) {
+                taken.add(i + ": " + velocity + " for " + mover.velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
     // The server knocks a gliding player 1.5 east, and through 60 exempt inputs each input claims 16 up and 16 east. The lift costs the glide horizontal speed, and the gravity of the pitch that gives it, so the climb Boar takes dies out with the speed.
     @Test
     void boundsAGlideClimbingFromAKnockThroughALongRunOfExemptInputs() throws Exception {
@@ -3422,6 +3489,77 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- friction and air drag ----
+
+    // The server changes the player's friction and air drag modifiers, and gives it the USES_LEGACY_FRICTION flag or not. The player walks, stops, jumps, flies and comes down. Not flagged.
+    @ParameterizedTest(name = "friction {0}, air drag {1}, legacy friction {2}")
+    @CsvSource({"0.2, 1, false", "4, 1, false", "1, 0, false", "1, 3, false", "0.5, 20, false", "1.5, 3, true"})
+    void movesWithOtherFrictionAndAirDrag(float friction, float airDrag, boolean legacy) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.dragModifiers(friction, airDrag, legacy);
+        Mover mover = new Mover(this.standing());
+        mover.frictionModifier = friction;
+        mover.airDragModifier = airDrag;
+        mover.legacyFriction = legacy;
+        List<String> flags = this.flagsWhile(() -> {
+            this.walkJumpAndFly(mover);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the client moves with modifiers of 1 and without the flag. Flagged.
+    @ParameterizedTest(name = "friction {0}, air drag {1}, legacy friction {2}")
+    @CsvSource({"4, 1, false", "1, 3, false", "0.5, 1, true"})
+    void flagsAPlayerThatDoesNotTakeItsFrictionOrAirDrag(float friction, float airDrag, boolean legacy) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.dragModifiers(friction, airDrag, legacy);
+        List<String> flags = this.flagsWhile(() -> {
+            this.walkJumpAndFly(new Mover(this.standing()));
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // The server lets the player fly, gives it these modifiers, and the flag or not, and the client answers.
+    private void dragModifiers(float friction, float airDrag, boolean legacy) throws Exception {
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        attributes.setAttributes(List.of(new AttributeData("minecraft:friction_modifier", 0, 2048, friction, 1), new AttributeData("minecraft:air_drag_modifier", 0, 2048, airDrag, 1)));
+        this.server.send(attributes);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(UpdateAttributesPacket.class);
+        this.actorFlags(legacy ? new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.USES_LEGACY_FRICTION} : new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION});
+    }
+
+    private void walkJumpAndFly(Mover mover) throws Exception {
+        for (int i = 0; i < 6; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+        for (int i = 0; i < 6; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.jump());
+        for (int i = 0; i < 16; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+        this.takeOff(mover);
+        for (int i = 0; i < 4; i++) {
+            this.send(mover.fly(true, false, PlayerAuthInputData.WANT_UP));
+        }
+        for (int i = 0; i < 4; i++) {
+            this.send(mover.fly(true, false, PlayerAuthInputData.WANT_DOWN));
+        }
+        this.send(mover.toggle(false, false, PlayerAuthInputData.JUMP_DOWN));
+        for (int i = 0; i < 20; i++) {
+            this.send(mover.fall());
+        }
+    }
+
     // ---- next to a chunk the client does not have ----
 
     // The player walks east into a chunk the client does not have, or into stone 6 blocks before one. The client takes the chunk as a wall, and near it no wall takes the speed (ResetHorizontalVelocitySystem::tick 104c0693c). Not flagged.
@@ -4023,6 +4161,9 @@ class BoarFlightTest extends BoarSessionBase {
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F, jumpPower = 0.42F;
         // The friction of the floor, and the speed attribute without the sprint
         private float slip = 0.6F, speed = 0.1F;
+        // The friction and air drag modifiers the server gave the player, and its USES_LEGACY_FRICTION flag
+        private float frictionModifier = 1, airDragModifier = 1;
+        private boolean legacyFriction;
         private boolean creative;
         // A firework boosts the glide
         private boolean firework;
@@ -4064,7 +4205,7 @@ class BoarFlightTest extends BoarSessionBase {
         private PlayerAuthInputPacket step(boolean control, boolean flying, boolean forward, boolean sprint, boolean jump, PlayerAuthInputData... keys) {
             Set<PlayerAuthInputData> held = Set.of(keys);
             boolean up = held.contains(PlayerAuthInputData.WANT_UP), down = held.contains(PlayerAuthInputData.WANT_DOWN);
-            float override = 1;
+            Float override = null;
             float y = this.velocity.y;
             if (control) {
                 // VerticalFlySpeedControlSystem::doFlySpeedControlSystem (105ab9608)
@@ -4080,7 +4221,8 @@ class BoarFlightTest extends BoarSessionBase {
                     y += this.verticalFlySpeed * ((up ? 0.15F : 0) + (down ? -0.22F : 0));
                 }
             }
-            float friction = this.onGround ? this.slip : 1;
+            boolean grounded = this.onGround;
+            float friction = grounded ? this.slip : 1;
             float speed;
             if (flying) {
                 // FlyingPlayerStuckOnGroundWorkaroundSystem::tickAutoLiftoff (105b5a978)
@@ -4105,8 +4247,16 @@ class BoarFlightTest extends BoarSessionBase {
             }
             this.move();
             // The friction of the ground, the air or the flight, with the override of the vertical control (105b713bc, 105b738f4, 105b756a4)
-            float horizontal = friction * override * 0.91F;
-            float nextY = flying ? this.velocity.y * 0.6F : (this.velocity.y - 0.08F) * 0.98F;
+            float horizontal;
+            if (override != null || this.legacyFriction) {
+                horizontal = friction * (override != null ? override : this.frictionModifier) * 0.91F;
+            } else {
+                float modifier = grounded && !flying ? this.frictionModifier : this.airDragModifier;
+                horizontal = (1 - clamp01((1 - friction) * modifier)) * (1 - clamp01(0.089999974F * this.airDragModifier));
+            }
+            // MobMovementDrag (105b6c028 in a flight, 105b69e88 on the ground and in the air)
+            float drag = flying ? 0.39999998F : 0.01999998F;
+            float nextY = (flying ? this.velocity.y : this.velocity.y - 0.08F) * (1 - clamp01(drag * this.airDragModifier));
             this.velocity = new Vec3(this.velocity.x * horizontal, nextY, this.velocity.z * horizontal);
             List<PlayerAuthInputData> data = new ArrayList<>(held);
             if (jump) {
@@ -4126,6 +4276,10 @@ class BoarFlightTest extends BoarSessionBase {
                 input.setAnalogMoveVector(Vector2f.from(0, 1));
             }
             return input;
+        }
+
+        private static float clamp01(float value) {
+            return value < 0 ? 0 : value > 1 ? 1 : value;
         }
 
         // A tick of an elytra glide facing east at pitch 0: gravity times 0.25 less, the lift of a fall turned east, the velocity turned toward the look, the push of a firework if one boosts it, and the glide's drag.
