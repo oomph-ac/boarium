@@ -520,7 +520,7 @@ class BedrockStateTest {
     }
 
     private static BoarPlayer player() {
-        BoarPlayer player = new BoarPlayer(new Offline(), null, null, new GameContent(BedrockPalette.mappingInfo(new StartGamePacket())), null, null, null, Map.of(), false);
+        BoarPlayer player = new BoarPlayer(new Offline(), null, new GameContent(BedrockPalette.mappingInfo(new StartGamePacket())), null, null, Map.of(), false);
         player.compensatedWorld.setDimension(Dimension.OVERWORLD);
         return player;
     }

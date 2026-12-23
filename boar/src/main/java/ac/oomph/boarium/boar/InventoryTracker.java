@@ -1,14 +1,18 @@
 package ac.oomph.boarium.boar;
 
+import ac.boar.anticheat.compensated.CompensatedInventory;
 import ac.boar.anticheat.data.inventory.UnknownItem;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.oomph.boarium.session.Session;
+import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemStackResponsePacket;
 
 import java.util.Arrays;
@@ -80,5 +84,20 @@ final class InventoryTracker implements InventoryAccessor {
         packet.setItem(serverItem != null ? serverItem : boarItem);
         this.session.sendToClient(packet, false);
         ((BoariumPlayerManager.AckTransport) this.player.getAckTransport()).flushLater();
+    }
+
+    // Stops the use with the transaction a real client sends when it lets go of an item.
+    @Override
+    public void releaseItem() {
+        CompensatedInventory inventory = this.player.compensatedInventory;
+        InventoryTransactionPacket release = new InventoryTransactionPacket();
+        release.setTransactionType(InventoryTransactionType.ITEM_RELEASE);
+        // Release, not consume
+        release.setActionType(0);
+        release.setHotbarSlot(inventory.heldItemSlot);
+        release.setItemInHand(inventory.inventoryContainer.getHeldItemData());
+        // The head position from the client's input before the one Boar is handling
+        release.setHeadPosition(Vector3f.from(this.player.claim.position().x, this.player.claim.nativeOriginY(), this.player.claim.position().z));
+        this.player.injectClientPacket(release);
     }
 }
