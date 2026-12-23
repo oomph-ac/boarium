@@ -1487,14 +1487,23 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     // The link's acknowledgment of the boat's riders comes before the one that starts the player's ride.
-    @Test
-    void ridesABoatItIsLinkedToAsItsDriverFromTheMount() throws Exception {
+    @ParameterizedTest(name = "link in the boat''s spawn: {0}")
+    @ValueSource(booleans = {false, true})
+    void ridesABoatItIsLinkedToAsItsDriverFromTheMount(boolean inTheSpawn) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        SetEntityLinkPacket ride = link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER);
+        if (inTheSpawn) {
+            boat.getEntityLinks().add(ride.getEntityLink());
+        }
+        this.server.send(boat);
+        if (!inTheSpawn) {
+            this.server.send(ride);
+        }
         this.server.send(new Flush());
-        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        Class<? extends BedrockPacket> last = inTheSpawn ? AddEntityPacket.class : SetEntityLinkPacket.class;
+        this.answerLatencyAfter(last);
         awaitOnLoop(session, () -> player.getVehicleData() != null);
 
         assertEquals(VehicleType.BOAT, onLoop(session, () -> player.getVehicleData().type));
