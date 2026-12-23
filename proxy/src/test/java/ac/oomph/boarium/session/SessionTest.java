@@ -40,6 +40,8 @@ import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -664,6 +666,27 @@ class SessionTest {
         this.server.send(new Flush());
         assertEquals(7000, this.client.await(SetTimePacket.class).getTime());
         assertTrue(processor.calls.contains("flush"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void passesTheClientsCacheStatusOnlyWithTheBlobCache(boolean clientCache) throws Exception {
+        this.processor = new Processor() {
+            @Override
+            public boolean clientCache() {
+                return clientCache;
+            }
+        };
+        this.connect(Duration.ofMinutes(1));
+        this.spawnAndSettle();
+
+        ClientCacheStatusPacket status = new ClientCacheStatusPacket();
+        status.setSupported(true);
+        this.client.session.get().getPeer().sendPacketsImmediately(0, 0, status, chat("after the status"));
+        if (clientCache) {
+            assertTrue(assertInstanceOf(ClientCacheStatusPacket.class, this.server.await()).isSupported());
+        }
+        assertEquals("after the status", assertInstanceOf(TextPacket.class, this.server.await()).getMessage());
     }
 
     @Test

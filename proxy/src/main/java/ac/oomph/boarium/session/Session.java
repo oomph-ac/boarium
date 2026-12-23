@@ -31,6 +31,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
+import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UnknownPacket;
 import org.cloudburstmc.protocol.common.DefinitionRegistry;
@@ -78,6 +79,8 @@ public final class Session {
     private final Processor processor;
     private final Set<Integer> clientDecode;
     private final Set<Integer> serverDecode;
+    private final int clientCacheStatusId;
+    private final boolean clientCache;
     // Decodes what servers send for the processor, with the client's item definitions and Cloudburst's limits for a game client, which a server's large lists and strings need.
     private final BedrockCodecHelper serverHelper;
 
@@ -108,6 +111,8 @@ public final class Session {
         this.processor = settings.processors().apply(client);
         this.clientDecode = Set.copyOf(this.processor.clientDecode());
         this.serverDecode = Set.copyOf(this.processor.serverDecode());
+        this.clientCache = this.processor.clientCache();
+        this.clientCacheStatusId = this.codec.getPacketDefinition(ClientCacheStatusPacket.class).getId();
         this.serverHelper = this.codec.createHelper();
         this.serverHelper.setEncodingSettings(EncodingSettings.CLIENT);
         this.serverHelper.setBlockDefinitions(Definitions.ANY_BLOCK);
@@ -179,7 +184,7 @@ public final class Session {
         CompletableFuture<ServerConn> dial;
         try {
             ConnectionRequest request = new ConnectionRequest(this.clientAddr, this.clientData, this.identityData, this.codec.getProtocolVersion(), this.cache);
-            dial = ServerConn.dial(this.transport, addr, this.codec, conn -> new ServerHandshake(conn, request, this.client.clientCacheSupported() && this.processor.clientCache(), new ServerForwarder(this, conn)));
+            dial = ServerConn.dial(this.transport, addr, this.codec, conn -> new ServerHandshake(conn, request, this.client.clientCacheSupported() && this.clientCache, new ServerForwarder(this, conn)));
         } catch (RuntimeException e) {
             // Such as an address without a port.
             return CompletableFuture.failedFuture(e);
@@ -408,7 +413,8 @@ public final class Session {
             }
             List<ByteBuf> out = new ArrayList<>(contexts.size());
             for (PacketContext context : contexts) {
-                if (context.cancelled()) {
+                // When the processor turned the blob cache off, a later status from the client must not turn it on again.
+                if (context.cancelled() || (!this.clientCache && readPacketId(context.payload().duplicate()) == this.clientCacheStatusId)) {
                     continue;
                 }
                 if (context.modified()) {
@@ -518,11 +524,15 @@ public final class Session {
             return null;
         }
         ByteBuf in = payload.duplicate();
-        int id = VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
+        int id = readPacketId(in);
         if (!ids.contains(id) || !asked.test(id, in.duplicate())) {
             return null;
         }
         return this.codec.tryDecode(helper, in, id, recipient);
+    }
+
+    private static int readPacketId(ByteBuf in) {
+        return VarInts.readUnsignedInt(in) & SpectrumPackets.PACKET_ID_MASK;
     }
 
     // The packet's header and body, as the client and the server read them.
