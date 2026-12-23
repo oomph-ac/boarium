@@ -3269,6 +3269,122 @@ class BoarSessionTest extends BoarSessionBase {
     void tracksAnotherPlayerAsAPlayer() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.anotherPlayer());
+        this.server.send(new Flush());
+
+        this.answerLatencyAfter(AddPlayerPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(30) != null);
+        EntityCache other = onLoop(session, () -> player.compensatedWorld.getEntity(30));
+        assertTrue(other.getType().is(EntityTypes.PLAYER));
+        assertEquals(1.62001F, other.getYOffset());
+        assertEquals(0.6F, other.getDimensions().width());
+        assertEquals(1.8F, other.getDimensions().height());
+        this.assertNothingFailed();
+    }
+
+    // The other player drives the boat that names it in its spawn, or that its own spawn names, so this player gets the back seat. It is on foot again when the boat is removed.
+    @ParameterizedTest(name = "link in the boat''s spawn: {0}, the boat spawns first: {1}")
+    @CsvSource({"false,true", "true,false", "true,true"})
+    void seatsAnotherPlayerInTheBoatItComesWith(boolean inTheBoat, boolean boatFirst) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        AddPlayerPacket add = this.anotherPlayer();
+        AddEntityPacket boat = addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        (inTheBoat ? boat.getEntityLinks() : add.getEntityLinks()).add(new EntityLinkData(BOAT_UNIQUE_ID, add.getUniqueEntityId(), EntityLinkData.Type.RIDER, false, false));
+        this.server.send(boatFirst ? boat : add);
+        this.server.send(boatFirst ? add : boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        assertFalse(onLoop(session, () -> player.getVehicleData().driver));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getEntity(30).isInVehicle()));
+
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+        assertFalse(onLoop(session, () -> player.compensatedWorld.getEntity(30).isInVehicle()));
+        this.assertNothingFailed();
+    }
+
+    // Another player rides, also on a static seat, which Boar does not track, and also when the end of its ride on the first boat comes after the start of the one on the second.
+    @ParameterizedTest
+    @ValueSource(strings = {"a static seat", "a static seat that names it in its spawn", "a boat and then a static seat", "a boat that spawns after the link", "a second boat, and the first is removed", "a second boat, and then leaves the first"})
+    void countsAnotherPlayerAsRiding(String how) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        long rider = this.anotherPlayer().getUniqueEntityId(), second = BOAT_UNIQUE_ID - 1, seatId = -SEAT_RUNTIME_ID;
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"), seat = this.addEntity(SEAT_RUNTIME_ID, seatId, TestBoar.STATIC_SEAT);
+        this.server.send(this.anotherPlayer());
+        switch (how) {
+            case "a static seat" -> {
+                this.server.send(seat);
+                this.server.send(link(seatId, rider, EntityLinkData.Type.RIDER));
+            }
+            case "a static seat that names it in its spawn" -> {
+                seat.getEntityLinks().add(link(seatId, rider, EntityLinkData.Type.RIDER).getEntityLink());
+                this.server.send(seat);
+            }
+            case "a boat and then a static seat" -> {
+                this.server.send(boat);
+                this.server.send(seat);
+                this.server.send(link(BOAT_UNIQUE_ID, rider, EntityLinkData.Type.RIDER));
+                this.server.send(link(BOAT_UNIQUE_ID, rider, EntityLinkData.Type.REMOVE));
+                this.server.send(link(seatId, rider, EntityLinkData.Type.RIDER));
+            }
+            case "a boat that spawns after the link" -> {
+                this.server.send(link(BOAT_UNIQUE_ID, rider, EntityLinkData.Type.RIDER));
+                this.server.send(boat);
+            }
+            default -> {
+                this.server.send(boat);
+                this.server.send(this.addEntity(BOAT_RUNTIME_ID + 1, second, "minecraft:boat"));
+                this.server.send(link(BOAT_UNIQUE_ID, rider, EntityLinkData.Type.RIDER));
+                this.server.send(link(second, rider, EntityLinkData.Type.RIDER));
+                if (how.endsWith("removed")) {
+                    RemoveEntityPacket remove = new RemoveEntityPacket();
+                    remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+                    this.server.send(remove);
+                } else {
+                    this.server.send(link(BOAT_UNIQUE_ID, rider, EntityLinkData.Type.REMOVE));
+                }
+            }
+        }
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(30) != null && !player.getLatencyUtil().hasInFlight());
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getEntity(30).isInVehicle()));
+        this.assertNothingFailed();
+    }
+
+    // Another player's spawn seats this player in a boat and names the end of a ride on a second boat, which changes nothing. The next one ends the ride.
+    @Test
+    void ridesByTheLinksInAnotherPlayersSpawn() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(addEntity(BOAT_RUNTIME_ID + 1, BOAT_UNIQUE_ID - 1, "minecraft:boat"));
+        AddPlayerPacket start = this.anotherPlayer();
+        start.getEntityLinks().add(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER).getEntityLink());
+        start.getEntityLinks().add(link(BOAT_UNIQUE_ID - 1, EntityLinkData.Type.REMOVE).getEntityLink());
+        this.server.send(start);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(30) != null && !player.getLatencyUtil().hasInFlight());
+        assertEquals(BOAT_UNIQUE_ID, onLoop(session, () -> player.getVehicleData().vehicleUniqueId));
+        assertEquals(BOAT_UNIQUE_ID, onLoop(session, () -> player.serverVehicle().getUniqueId()));
+
+        AddPlayerPacket end = this.anotherPlayer();
+        end.getEntityLinks().add(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE).getEntityLink());
+        this.server.send(end);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() == null);
+        assertNull(onLoop(session, player::serverVehicle));
+        this.assertNothingFailed();
+    }
+
+    private AddPlayerPacket anotherPlayer() {
         AddPlayerPacket add = new AddPlayerPacket();
         add.setUuid(UUID.randomUUID());
         add.setUsername("Other");
@@ -3281,17 +3397,7 @@ class BoarSessionTest extends BoarSessionBase {
         add.setMotion(Vector3f.ZERO);
         add.setRotation(Vector3f.ZERO);
         add.setHand(ItemData.AIR);
-        this.server.send(add);
-        this.server.send(new Flush());
-
-        this.answerLatencyAfter(AddPlayerPacket.class);
-        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(30) != null);
-        EntityCache other = onLoop(session, () -> player.compensatedWorld.getEntity(30));
-        assertTrue(other.getType().is(EntityTypes.PLAYER));
-        assertEquals(1.62001F, other.getYOffset());
-        assertEquals(0.6F, other.getDimensions().width());
-        assertEquals(1.8F, other.getDimensions().height());
-        this.assertNothingFailed();
+        return add;
     }
 
     @Test

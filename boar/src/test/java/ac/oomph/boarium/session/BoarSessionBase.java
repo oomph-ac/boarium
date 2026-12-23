@@ -322,8 +322,12 @@ abstract class BoarSessionBase {
 
     // A link between the vehicle and the player, by their unique IDs.
     static SetEntityLinkPacket link(long vehicleUniqueId, EntityLinkData.Type type) {
+        return link(vehicleUniqueId, FakeSpectrumServer.UNIQUE_ID, type);
+    }
+
+    static SetEntityLinkPacket link(long vehicleUniqueId, long riderUniqueId, EntityLinkData.Type type) {
         SetEntityLinkPacket link = new SetEntityLinkPacket();
-        link.setEntityLink(new EntityLinkData(vehicleUniqueId, FakeSpectrumServer.UNIQUE_ID, type, false, false));
+        link.setEntityLink(new EntityLinkData(vehicleUniqueId, riderUniqueId, type, false, false));
         return link;
     }
 
