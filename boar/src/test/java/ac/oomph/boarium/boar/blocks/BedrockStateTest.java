@@ -51,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(NoFaults.class)
 class BedrockStateTest {
     private static final String[] KEYS = {"age_1", "age_3", "bell_attachment", "bites", "chest_type", "door_hinge", "drag", "dripstone_thickness", "half", "hanging",
-            "has_book", "horizontal_facing", "level", "lit", "open", "respawn_anchor_charges", "slab_type", "vault_state", "vertical_direction", "waterlogged"};
+            "has_book", "horizontal_facing", "level", "lit", "open", "potent_sulfur_state", "respawn_anchor_charges", "slab_type", "vault_state", "vertical_direction", "waterlogged"};
     private static final Vector3i POS = Vector3i.from(8, 64, 8);
 
     private static BedrockBlockTable table;
@@ -185,6 +185,9 @@ class BedrockStateTest {
         int vault = find("minecraft:vault", "vault_state", "unlocking");
         assertEquals("unlocking", get(vault, "vault_state"));
         assertEquals("active", table.states(with(vault, "vault_state", "active")).getString("vault_state"));
+
+        int sulfur = find("minecraft:potent_sulfur", "potent_sulfur_state", "erupting");
+        assertEquals("erupting", get(sulfur, "potent_sulfur_state"));
 
         int gate = find("minecraft:fence_gate", "open_bit", (byte) 1);
         assertEquals(true, get(gate, "open"));
