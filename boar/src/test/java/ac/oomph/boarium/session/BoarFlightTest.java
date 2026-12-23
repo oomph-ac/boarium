@@ -3502,13 +3502,18 @@ class BoarFlightTest extends BoarSessionBase {
     // The server lets the player fly, gives it these modifiers, and the flag or not, and the client answers.
     private void dragModifiers(float friction, float airDrag, boolean legacy) throws Exception {
         this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
-        UpdateAttributesPacket attributes = new UpdateAttributesPacket();
-        attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        attributes.setAttributes(List.of(new AttributeData("minecraft:friction_modifier", 0, 2048, friction, 1), new AttributeData("minecraft:air_drag_modifier", 0, 2048, airDrag, 1)));
-        this.server.send(attributes);
+        this.attributes(new AttributeData("minecraft:friction_modifier", 0, 2048, friction, 1), new AttributeData("minecraft:air_drag_modifier", 0, 2048, airDrag, 1));
+        this.actorFlags(legacy ? new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.USES_LEGACY_FRICTION} : new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION});
+    }
+
+    // The server gives the player these attributes, and the client answers.
+    private void attributes(AttributeData... attributes) throws Exception {
+        UpdateAttributesPacket packet = new UpdateAttributesPacket();
+        packet.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        packet.setAttributes(List.of(attributes));
+        this.server.send(packet);
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateAttributesPacket.class);
-        this.actorFlags(legacy ? new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.USES_LEGACY_FRICTION} : new EntityFlag[]{EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION});
     }
 
     private void walkJumpAndFly(Mover mover) throws Exception {
@@ -3532,6 +3537,142 @@ class BoarFlightTest extends BoarSessionBase {
         this.send(mover.toggle(false, false, PlayerAuthInputData.JUMP_DOWN));
         for (int i = 0; i < 20; i++) {
             this.send(mover.fall());
+        }
+    }
+
+    // ---- bounciness ----
+
+    // The server gives the player a bounciness. The player jumps, against a low ceiling or not, bounces off the floor, and walks east into a wall, which it bounces off too. Not flagged.
+    @ParameterizedTest(name = "bounciness {0}, low ceiling {1}")
+    @CsvSource({"0.5, false", "1, false", "0.5, true", "1, true"})
+    void bouncesOffTheFloorTheCeilingAndAWall(float bounciness, boolean ceiling) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.bouncingRoom(bounciness, ceiling);
+        mover.bounciness = bounciness;
+        List<String> flags = this.flagsWhile(() -> {
+            this.jumpAndWalkEast(mover);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the client moves with another bounciness than the server gave it. Flagged.
+    @ParameterizedTest(name = "bounciness {0}, the client''s {1}")
+    @CsvSource({"1, 0", "0, 1", "0.5, 0.7"})
+    void flagsAPlayerWithAnotherBounciness(float bounciness, float client) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.bouncingRoom(bounciness, false);
+        mover.bounciness = client;
+        List<String> flags = this.flagsWhile(() -> {
+            this.jumpAndWalkEast(mover);
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A player with a bounciness of 1 lands without a bounce while it sneaks, and next to a chunk the client does not have. Not flagged.
+    @ParameterizedTest(name = "sneaks: {0}")
+    @ValueSource(booleans = {false, true})
+    void landsWithoutABounceInASneakOrNextToAMissingChunk(boolean sneaks) throws Exception {
+        this.stand(GameType.SURVIVAL, sneaks ? 1 : 0);
+        this.attributes(new AttributeData("minecraft:bounciness", 0, 1, 1, 0));
+        Vec3 start = sneaks ? this.standing() : new Vec3(this.missingChunk() - 4, this.feet.getY(), this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 20; i++) {
+                PlayerAuthInputPacket input = i == 2 ? mover.jump() : mover.fall();
+                if (sneaks) {
+                    input.getInputData().addAll(List.of(PlayerAuthInputData.SNEAKING, PlayerAuthInputData.SNEAK_DOWN));
+                }
+                if (sneaks && i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A player with a bounciness jumps on a block that has one too. Honey takes the bounce away, and off a slime block or a bed the player bounces with the higher of the two. Not flagged.
+    @ParameterizedTest(name = "bounciness {0} on {1}")
+    @CsvSource({"1, honey_block, -1, 1, 0.25200002", "0.5, slime, 1, 1, 0.42", "0.5, bed, 0.75, 0.5625, 0.42", "1, bed, 0.75, 0.5625, 0.42"})
+    void bouncesOffABlockThatHasABouncinessToo(float bounciness, String block, float blockBounciness, float top, float jumpPower) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.attributes(new AttributeData("minecraft:bounciness", 0, 1, bounciness, 0));
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:" + block));
+        Vec3 start = this.standing().add(0, top - 1, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> top;
+        mover.bounciness = bounciness;
+        mover.blockBounciness = blockBounciness;
+        mover.jumpPower = jumpPower;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.send(mover.jump());
+            for (int i = 0; i < 30; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // A player with a bounciness of 0.9 lands, or jumps against a low ceiling, in an exempt input. Boar takes the bounce the client claims.
+    @ParameterizedTest(name = "off a low ceiling: {0}")
+    @ValueSource(booleans = {false, true})
+    void takesTheBounceOfABouncyPlayerInAnExemptInput(boolean ceiling) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.bouncingRoom(0.9F, ceiling);
+        mover.bounciness = 0.9F;
+        PlayerAuthInputPacket bounce = mover.jump();
+        if (!ceiling) {
+            while (!mover.onGround) {
+                this.send(bounce);
+                bounce = mover.fall();
+            }
+        }
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        bounce.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+        this.send(bounce);
+        assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    // The server gives the player this bounciness, and puts a wall 2 blocks east of it, and stone right over its head on the way there or not.
+    private Mover bouncingRoom(float bounciness, boolean ceiling) throws Exception {
+        this.attributes(new AttributeData("minecraft:bounciness", 0, 1, bounciness, 0));
+        this.put(this.feet.add(2, 0, 0));
+        this.put(this.feet.add(2, 1, 0));
+        for (int x = -1; ceiling && x < 2; x++) {
+            this.put(this.feet.add(x, 2, 0));
+        }
+        Mover mover = new Mover(this.standing());
+        mover.wall = this.feet.getX() + 2;
+        mover.wallTakesSpeed = true;
+        mover.ceiling = ceiling ? 3 - 1.8F : Float.MAX_VALUE;
+        return mover;
+    }
+
+    private void jumpAndWalkEast(Mover mover) throws Exception {
+        this.send(mover.jump());
+        for (int i = 0; i < 16; i++) {
+            this.send(mover.fall());
+        }
+        for (int i = 0; i < 25; i++) {
+            this.send(mover.step(false, false, true, false, false));
         }
     }
 
@@ -4139,6 +4280,10 @@ class BoarFlightTest extends BoarSessionBase {
         // The friction and air drag modifiers the server gave the player, and its USES_LEGACY_FRICTION flag
         private float frictionModifier = 1, airDragModifier = 1;
         private boolean legacyFriction;
+        // The bounciness the server gave the player, and the gravity of a tick, which a bounce changes
+        private float bounciness, gravity;
+        // The bounciness of the block under the player
+        private float blockBounciness;
         private boolean creative;
         // A firework boosts the glide
         private boolean firework;
@@ -4231,7 +4376,7 @@ class BoarFlightTest extends BoarSessionBase {
             }
             // MobMovementDrag (105b6c028 in a flight, 105b69e88 on the ground and in the air)
             float drag = flying ? 0.39999998F : 0.01999998F;
-            float nextY = (flying ? this.velocity.y : this.velocity.y - 0.08F) * (1 - clamp01(drag * this.airDragModifier));
+            float nextY = (flying ? this.velocity.y : this.velocity.y + this.gravity) * (1 - clamp01(drag * this.airDragModifier));
             this.velocity = new Vec3(this.velocity.x * horizontal, nextY, this.velocity.z * horizontal);
             List<PlayerAuthInputData> data = new ArrayList<>(held);
             if (jump) {
@@ -4315,8 +4460,20 @@ class BoarFlightTest extends BoarSessionBase {
                 y = this.ceiling;
                 collided = true;
             }
+            this.gravity = -0.08F;
             if (collided) {
-                this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
+                // ComputeEntityRestitutionSystem::tick (1051240f4)
+                float bounce = dy >= 0 || dy <= -0.08000012F ? 0 - dy * this.bounciness : 0;
+                if (dy <= -0.08000012F && this.blockBounciness != 0) {
+                    // ComputeBlockRestitutionSystem::tick (1050fe364)
+                    bounce = this.blockBounciness == -1 && bounce > 0 ? 0 : Math.max(bounce, 0 - dy * this.blockBounciness);
+                }
+                this.velocity = new Vec3(this.velocity.x, bounce, this.velocity.z);
+                float moved = Math.abs(y - this.feet.y);
+                if (bounce != 0 && moved > 1.1920929E-7F) {
+                    // MobMovementGravity::tickApplyGravityWithBounceCorrection: the gravity of the part of the tick after the bounce, against the bounce
+                    this.gravity = 0.08F * Math.signum(dy) * (1 - Math.abs(Math.abs(dy) - (float) Math.sqrt(dy * dy + 0.16F * moved)) / 0.08F);
+                }
             }
             this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
             float x = this.feet.x + this.velocity.x;
@@ -4330,7 +4487,7 @@ class BoarFlightTest extends BoarSessionBase {
             if (x > this.wall - 0.3F) {
                 x = this.wall - 0.3F;
                 if (this.wallTakesSpeed) {
-                    this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
+                    this.velocity = new Vec3(0 - this.velocity.x * this.bounciness, this.velocity.y, this.velocity.z);
                 }
             }
             this.feet = new Vec3(x, y, this.feet.z + this.velocity.z);
