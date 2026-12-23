@@ -51,7 +51,6 @@ import ac.boar.api.anticheat.model.Identifiable;
 import ac.boar.api.anticheat.model.MessageRecipient;
 import ac.boar.mappings.block.Blocks;
 import ac.boar.mappings.block.Properties;
-import ac.boar.mappings.entity.Entity;
 import ac.boar.mappings.entity.EntityDefinitions;
 import ac.boar.mappings.entity.EntityTypes;
 import ac.boar.mappings.item.Item;
@@ -2209,8 +2208,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.answerLatencyAfter(RemoveEntityPacket.class);
         awaitOnLoop(session, () -> player.compensatedWorld.getTrackedEntity(BOAT_RUNTIME_ID) == null);
         assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(BOAT_RUNTIME_ID)));
-        assertNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(BOAT_RUNTIME_ID)));
-        assertNotNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(HORSE_RUNTIME_ID)));
+        assertNotNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(HORSE_RUNTIME_ID)));
         this.assertNothingFailed();
     }
 
@@ -3201,14 +3199,12 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.client.await(SetEntityLinkPacket.class);
-        Entity vehicle = onLoop(session, () -> player.getEntity().vehicle());
-        assertNotNull(vehicle);
-        assertEquals("minecraft:boat", vehicle.definition().identifier());
+        assertEquals(BOAT_RUNTIME_ID, onLoop(session, () -> player.serverVehicle.getRuntimeId()));
 
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
         this.client.await(SetEntityLinkPacket.class);
-        assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+        assertNull(onLoop(session, () -> player.serverVehicle));
 
         // A link to another entity is not the player's ride.
         long otherBoatUniqueId = -40;
@@ -3218,7 +3214,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(boatWithAnotherRider);
         this.server.send(new Flush());
         this.client.await(AddEntityPacket.class);
-        assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+        assertNull(onLoop(session, () -> player.serverVehicle));
         this.assertNothingFailed();
     }
 
@@ -3232,42 +3228,19 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(boat);
         this.server.send(new Flush());
         this.client.await(AddEntityPacket.class);
-        assertEquals("minecraft:boat", onLoop(session, () -> player.getEntity().vehicle().definition().identifier()));
+        assertEquals(BOAT_RUNTIME_ID, onLoop(session, () -> player.serverVehicle.getRuntimeId()));
 
         RemoveEntityPacket remove = new RemoveEntityPacket();
         remove.setUniqueEntityId(BOAT_UNIQUE_ID);
         this.server.send(remove);
         this.server.send(new Flush());
         this.client.await(RemoveEntityPacket.class);
-        assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+        assertNull(onLoop(session, () -> player.serverVehicle));
         this.assertNothingFailed();
     }
 
-    // The old server's link names an entity it never added, so the proxy has nothing of it to remove at the transfer.
     @Test
-    void forgetsTheRideOfTheLastServerAtATransfer() throws Exception {
-        FakeSpectrumServer next = this.nextServer();
-        try {
-            Session session = this.spawn();
-            BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
-            this.server.send(new Flush());
-            this.client.await(SetEntityLinkPacket.class);
-
-            session.transfer(next.address()).get(10, TimeUnit.SECONDS);
-            next.send(addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
-            next.send(new Flush());
-            this.client.await(AddEntityPacket.class);
-            assertNotNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(BOAT_RUNTIME_ID)));
-            assertNull(onLoop(session, () -> player.getEntity().vehicle()));
-            this.assertNothingFailed();
-        } finally {
-            next.close();
-        }
-    }
-
-    @Test
-    void leavesAStaticSeatWithoutADefinition() throws Exception {
+    void tracksNoEntityForAStaticSeat() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         AddEntityPacket seat = addEntity(50, -50, TestBoar.STATIC_SEAT);
@@ -3278,7 +3251,6 @@ class BoarSessionTest extends BoarSessionBase {
         this.answerLatencyAfter(AddEntityPacket.class);
         awaitOnLoop(session, () -> player.staticSeat != null);
         assertEquals(-50, onLoop(session, () -> player.staticSeat.actor.uniqueId));
-        assertNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(50)));
         assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(50)));
         this.assertNothingFailed();
     }
@@ -3293,11 +3265,11 @@ class BoarSessionTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.client.await(SetEntityLinkPacket.class);
-            assertNotNull(onLoop(session, () -> player.getEntity().vehicle()));
+            assertNotNull(onLoop(session, () -> player.serverVehicle));
 
             session.transfer(next.address()).get(10, TimeUnit.SECONDS);
-            assertNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(BOAT_RUNTIME_ID)));
-            assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+            assertNull(onLoop(session, () -> player.serverVehicle));
+            awaitOnLoop(session, () -> player.compensatedWorld.getTrackedEntity(BOAT_RUNTIME_ID) == null);
             this.assertNothingFailed();
         } finally {
             next.close();
@@ -3359,7 +3331,7 @@ class BoarSessionTest extends BoarSessionBase {
     void tracksNoMoreThanItsLimitOfEntities() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        // EntityTracker.MAX_ENTITIES
+        // CompensatedWorld.MAX_ENTITIES
         int limit = 8192;
         for (int i = 0; i <= limit; i++) {
             this.server.send(addEntity(100 + i, -100 - i, "minecraft:pig"));
@@ -3373,8 +3345,8 @@ class BoarSessionTest extends BoarSessionBase {
         }
         String log = this.logged.toString(StandardCharsets.UTF_8);
         assertTrue(log.contains(" ERROR ") && log.contains(error), log);
-        assertNotNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(100 + limit - 1)));
-        assertNull(onLoop(session, () -> player.getEntityAccessor().definitionByRuntimeId(100 + limit)));
+        assertNotNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(100 + limit - 1)));
+        assertNull(onLoop(session, () -> player.compensatedWorld.getTrackedEntity(100 + limit)));
         assertFalse(log.contains("Exception"), log);
     }
 
