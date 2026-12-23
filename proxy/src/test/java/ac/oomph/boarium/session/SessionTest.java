@@ -50,6 +50,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -424,7 +425,9 @@ class SessionTest {
 
             assertTrue(this.server.connection.get(10, TimeUnit.SECONDS).closeFuture().await(10, TimeUnit.SECONDS));
             assertArrayEquals(new byte[]{7}, next.request.get(10, TimeUnit.SECONDS).cache());
-            assertTrue(this.client.await(SetEntityDataPacket.class).getMetadata().getFlags().get(EntityFlag.NO_AI));
+            Map<EntityFlag, Boolean> flags = this.client.await(SetEntityDataPacket.class).getMetadata().getFlags();
+            assertEquals(true, flags.get(EntityFlag.NO_AI));
+            assertEquals(false, flags.get(EntityFlag.SLEEPING));
             assertEquals(1, this.client.await(ChangeDimensionPacket.class).getDimension());
             this.client.await(LevelChunkPacket.class);
             assertEquals(42, this.client.await(RemoveEntityPacket.class).getUniqueEntityId());

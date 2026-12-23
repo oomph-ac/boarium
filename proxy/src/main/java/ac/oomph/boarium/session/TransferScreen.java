@@ -37,13 +37,14 @@ final class TransferScreen {
     private TransferScreen() {
     }
 
-    // Stops the player from moving while the next server connects, as spectrum-internal's sendMetadata(true) does.
+    // Stops the player from moving while the next server connects, as spectrum-internal's sendMetadata(true) does, and wakes a player that sleeps. The client keeps its sleep in a dimension change.
     static void freeze(Consumer<BedrockPacket> send, long runtimeId) {
         SetEntityDataPacket data = new SetEntityDataPacket();
         data.setRuntimeEntityId(runtimeId);
         data.getMetadata().setFlag(EntityFlag.NO_AI, true);
         data.getMetadata().setFlag(EntityFlag.BREATHING, true);
         data.getMetadata().setFlag(EntityFlag.HAS_GRAVITY, true);
+        data.getMetadata().setFlag(EntityFlag.SLEEPING, false);
         send.accept(data);
     }
 

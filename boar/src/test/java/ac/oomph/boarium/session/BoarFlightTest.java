@@ -62,11 +62,13 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -1841,6 +1843,9 @@ class BoarFlightTest extends BoarSessionBase {
     private void actorFlags(EntityFlag... flags) throws Exception {
         SetEntityDataPacket data = new SetEntityDataPacket();
         data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        // A flag of the first word and one of the second, so that the packet holds both
+        data.getMetadata().setFlag(EntityFlag.ON_FIRE, false);
+        data.getMetadata().setFlag(EntityFlag.CRAWLING, false);
         for (EntityFlag flag : flags) {
             data.getMetadata().setFlag(flag, true);
         }
@@ -3244,6 +3249,86 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         this.assertNothingFailed();
+    }
+
+    // In a glide the server sends one flag that is off and in another flag word than GLIDING. The client then keeps its flags of the word the server did not send, so the player glides on, and Boar predicts each velocity.
+    @Test
+    void glidesOnThroughFlagsOfAnotherWord() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.glide(30, 0.08F, PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 20; i++) {
+                if (i == 5) {
+                    SetEntityDataPacket data = new SetEntityDataPacket();
+                    data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                    data.getMetadata().setFlag(EntityFlag.CRAWLING, false);
+                    this.server.send(data);
+                    this.server.send(new Flush());
+                    this.answerLatencyAfter(SetEntityDataPacket.class);
+                }
+                this.send(mover.glide(30, 0.08F));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends the player's two flag words one at a time, or only the second, and Boar corrects a wrong move. The flags Boar sends with the correction hold the words the server sent, and no other, since that would switch off the client's flags in it.
+    @ParameterizedTest(name = "first word sent {0}")
+    @ValueSource(booleans = {true, false})
+    void correctsWithBothFlagWordsOfTheServer(boolean first) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (EntityFlag flag : first ? List.of(EntityFlag.HAS_GRAVITY, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE) : List.of(EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE)) {
+            SetEntityDataPacket data = new SetEntityDataPacket();
+            data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            data.getMetadata().setFlag(flag, true);
+            this.server.send(data);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+        }
+        this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+        this.send(this.at(this.standing().add(0, 2, 0), Vec3.ZERO));
+        List<BedrockPacket> toClient = this.toClient();
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        List<Map<EntityFlag, Boolean>> sent = flagsSent(toClient);
+        assertEquals(1, sent.size());
+        assertEquals(first ? true : null, sent.getFirst().get(EntityFlag.HAS_GRAVITY));
+        assertEquals(true, sent.getFirst().get(EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE));
+        this.assertNothingFailed();
+    }
+
+    // The player starts a crawl or a glide of its own after the server sent all its flags without it, and Boar corrects a wrong move. The flags Boar sends with the correction keep it.
+    @ParameterizedTest
+    @EnumSource(value = EntityFlag.class, names = {"CRAWLING", "GLIDING"})
+    void correctsWithTheCrawlOrTheGlideOfThePlayer(EntityFlag flag) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(flag == EntityFlag.GLIDING ? mover.glide(PlayerAuthInputData.START_GLIDING) : mover.step(false, false, false, false, false, PlayerAuthInputData.START_CRAWLING));
+        this.send(this.at(mover.feet.add(0, 2, 0), Vec3.ZERO));
+        List<BedrockPacket> toClient = this.toClient();
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(List.of(true), flagsSent(toClient).stream().map(flags -> flags.get(flag)).toList());
+        this.assertNothingFailed();
+    }
+
+    private static List<Map<EntityFlag, Boolean>> flagsSent(List<BedrockPacket> packets) {
+        return packets.stream().filter(SetEntityDataPacket.class::isInstance).<Map<EntityFlag, Boolean>>map(packet -> ((SetEntityDataPacket) packet).getMetadata().getFlags()).toList();
     }
 
     // With Slow Falling the player starts a glide, the server knocks it 1.5 east and 0.6 up, and it glides on at pitch 0 through inputs Boar checks. doGlideMoveSystem (1051ce3fc) takes Slow Falling's gravity of 0.01 while the glide rises too, so Boar predicts each velocity. Not flagged.
