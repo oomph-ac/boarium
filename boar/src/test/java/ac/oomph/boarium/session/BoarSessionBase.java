@@ -342,6 +342,18 @@ abstract class BoarSessionBase {
         return data;
     }
 
+    // A chunk column of the overworld whose sections below this limit the client asks the server for, or all of them with -1. The others are air.
+    static LevelChunkPacket requestedChunk(int chunkX, int chunkZ, int limit) {
+        LevelChunkPacket chunk = new LevelChunkPacket();
+        chunk.setChunkX(chunkX);
+        chunk.setChunkZ(chunkZ);
+        chunk.setDimension(0);
+        chunk.setRequestSubChunks(true);
+        chunk.setSubChunkLimit(limit);
+        chunk.setData(Unpooled.EMPTY_BUFFER);
+        return chunk;
+    }
+
     void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
         LevelChunkPacket chunk = new LevelChunkPacket();
         chunk.setChunkX(chunkX);

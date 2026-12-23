@@ -11,6 +11,7 @@ import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
+import io.netty.buffer.Unpooled;
 import org.cloudburstmc.math.GenericMath;
 import org.cloudburstmc.math.TrigMath;
 import org.cloudburstmc.math.vector.Vector2f;
@@ -24,9 +25,12 @@ import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.HeightMapDataType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
+import org.cloudburstmc.protocol.bedrock.data.SubChunkData;
+import org.cloudburstmc.protocol.bedrock.data.SubChunkRequestResult;
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
@@ -51,6 +55,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAttributesPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
@@ -3613,6 +3618,123 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client has the chunk column in the east, but it still asks the server for its sections, also when it had the whole column before, with a floor or with air only. Each of their blocks is a full cube until then (LevelChunk::LevelChunk 10a09b6e0), so the player stops there. Once the section with the floor has come, it walks on. When the server sends the column again with fewer sections to ask for, the client keeps the floor. Not flagged.
+    @ParameterizedTest(name = "had before: {0}")
+    @ValueSource(strings = {"nothing", "floor", "air"})
+    void stopsAtASectionTheClientStillAsksFor(String before) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int wall = this.missingChunk() + (before.equals("floor") ? 0 : 16);
+        if (before.equals("air")) {
+            this.sendRequestedChunks(wall >> 4, 0);
+        }
+        this.sendRequestedChunks(wall >> 4, -1);
+        Vec3 start = new Vec3(wall - 1, this.feet.getY(), this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.wall = wall;
+        mover.wallTakesSpeed = true;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            assertEquals(wall - 0.3F, mover.feet.x, 1.0E-5F);
+            assertEquals(0, onLoop(this.session, () -> this.player.stateVector.velocity.x));
+            this.sendRequestedSections(wall >> 4, 4);
+            mover.wall = Integer.MAX_VALUE;
+            for (int i = 0; i < 25; i++) {
+                if (i == 10) {
+                    this.sendRequestedChunks(wall >> 4, 4);
+                }
+                this.send(mover.step(false, false, true, false, false));
+            }
+            assertEquals(mover.feet.x, onLoop(this.session, () -> this.player.stateVector.position.x), 1.0E-3F);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The client moves the player only while it has the section with the player's eyes (InitialTickFilterSystem::validChunkFilterTickEntity 104a540bc): with the feet in a section that has come and the eyes in the next one, which it still asks for, it hangs in the air, and falls once that has come too. Not flagged.
+    @Test
+    void hangsInASectionTheClientStillAsksFor() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int chunkX = (this.missingChunk() >> 4) + 1;
+        this.sendRequestedChunks(chunkX, -1);
+        this.sendRequestedSections(chunkX, 4);
+        Vec3 start = new Vec3((chunkX << 4) + 8.5F, 15, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(start, Vec3.ZERO));
+            }
+            this.sendRequestedSections(chunkX, 5);
+            for (int i = 0; i < 30; i++) {
+                this.send(mover.fall());
+            }
+            assertEquals(1, onLoop(this.session, () -> this.player.stateVector.position.y), 1.0E-5F);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The client has the section with the player's eyes and still asks for the one below it, so the player falls onto that one, whose blocks are full cubes, and walks on it. Not flagged.
+    @Test
+    void walksOnASectionTheClientStillAsksFor() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int chunkX = (this.missingChunk() >> 4) + 1;
+        this.sendRequestedChunks(chunkX, -1);
+        this.sendRequestedSections(chunkX, 5);
+        Vec3 start = new Vec3((chunkX << 4) + 2.5F, 17, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> 16;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 30; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            assertEquals(mover.feet.x, onLoop(this.session, () -> this.player.stateVector.position.x), 1.0E-3F);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends the chunk column at this X, and the ones next to it, without their sections, and the client answers.
+    private void sendRequestedChunks(int chunkX, int limit) throws Exception {
+        for (int dz = -1; dz <= 1; dz++) {
+            this.server.send(requestedChunk(chunkX, (this.feet.getZ() >> 4) + dz, limit));
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
+    }
+
+    // The server sends this section of the columns of sendRequestedChunks, the fifth with a stone floor at Y 0 and the others as air, and the client answers.
+    private void sendRequestedSections(int chunkX, int section) throws Exception {
+        SubChunkPacket sections = new SubChunkPacket();
+        sections.setDimension(0);
+        sections.setCenterPosition(Vector3i.from(chunkX, section - 4, this.feet.getZ() >> 4));
+        for (int dz = -1; dz <= 1; dz++) {
+            SubChunkData data = new SubChunkData();
+            data.setPosition(Vector3i.from(0, 0, dz));
+            data.setResult(section == 4 ? SubChunkRequestResult.SUCCESS : SubChunkRequestResult.SUCCESS_ALL_AIR);
+            data.setData(section == 4 ? stoneFloor(this.airRuntimeId, this.stoneRuntimeId) : Unpooled.EMPTY_BUFFER);
+            data.setHeightMapType(HeightMapDataType.NO_DATA);
+            data.setRenderHeightMapType(HeightMapDataType.NO_DATA);
+            sections.getSubChunks().add(data);
+        }
+        this.server.send(sections);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SubChunkPacket.class);
+    }
+
     // The player walks into a wall one block high in water one block deep. The client hops out over the wall, but not with a chunk it does not have within 8 blocks (MobMovementClimbOutOfLiquid::climbOutOfLiquid 105b3cd8c). Not flagged.
     @ParameterizedTest(name = "chunks around: {0}")
     @ValueSource(ints = {1, 0})
@@ -3879,8 +4001,9 @@ class BoarFlightTest extends BoarSessionBase {
         private boolean firework;
         // The highest the feet go under the ceiling
         private float ceiling = Float.MAX_VALUE;
-        // The X of a wall that does not take the speed, next to a chunk column the client does not have
+        // The X of a wall. It does not take the speed next to a chunk column the client does not have.
         private int wall = Integer.MAX_VALUE;
+        private boolean wallTakesSpeed;
         // The top of the floor under the box with its centre at this X
         private DoubleUnaryOperator floor = x -> 1;
 
@@ -4048,7 +4171,13 @@ class BoarFlightTest extends BoarSessionBase {
                 x = this.feet.x;
                 this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
             }
-            this.feet = new Vec3(Math.min(x, this.wall - 0.3F), y, this.feet.z + this.velocity.z);
+            if (x > this.wall - 0.3F) {
+                x = this.wall - 0.3F;
+                if (this.wallTakesSpeed) {
+                    this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
+                }
+            }
+            this.feet = new Vec3(x, y, this.feet.z + this.velocity.z);
         }
 
         private PlayerAuthInputPacket input(PlayerAuthInputData... data) {
