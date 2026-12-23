@@ -3589,6 +3589,79 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player falls onto a pile of powder snow two blocks high. After a fall of more than 2.5 blocks it stands for one input 0.1 under the top and then sinks, in leather boots to the top of the next block of snow (PowderSnowBlock::getCollisionShape 109d2e484). After a shorter fall it goes right in, or stands on the top in leather boots. Not flagged.
+    @ParameterizedTest(name = "{0} blocks, leather boots: {1}")
+    @CsvSource({"3.4,false", "3.4,true", "2.4,false", "2.4,true"})
+    void fallsOntoPowderSnow(float height, boolean leatherBoots) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        if (leatherBoots) {
+            this.wearLeatherBoots();
+        }
+        for (int y = 0; y < 2; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:powder_snow"));
+        }
+        float floor = this.feet.getY(), top = floor + 2;
+        this.teleport(this.standing().add(0, 2 + height, 0));
+        List<Float> stops = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            float y = top + height, velocity = 0, fallen = 0;
+            boolean slowed = false;
+            for (int i = 0; i < 24; i++) {
+                float move = slowed ? velocity * 1.5F : velocity;
+                float under = y >= top && fallen > 2.5F ? top - 0.1F : !leatherBoots ? floor : y >= top ? top : y >= top - 1 ? top - 1 : floor;
+                boolean stopped = y + move <= under;
+                float to = stopped ? under : y + move;
+                fallen = stopped ? 0 : fallen + y - to;
+                y = to;
+                velocity = ((stopped || slowed ? 0 : velocity) - 0.08F) * 0.98F;
+                slowed = y < top;
+                if (slowed) {
+                    fallen = 0;
+                }
+                if (stopped) {
+                    stops.add(y - floor);
+                }
+                this.send(this.at(new Vec3(this.standing().x, y, this.standing().z), new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(height > 2.5F ? 1.9F : leatherBoots ? 2 : 0, stops.getFirst(), 1.0E-5F);
+        this.assertNothingFailed();
+    }
+
+    // The player stands on the corner of a block of powder snow at its head, with no snow at its feet. The snow slows it there too, for the next move.
+    @Test
+    void isSlowedByPowderSnowAtItsHead() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 1, 0), this.table().defaultIndex("minecraft:powder_snow"));
+        Vec3 corner = new Vec3(this.feet.getX(), this.feet.getY(), this.feet.getZ());
+        this.teleport(corner);
+        this.send(this.at(corner, new Vec3(0, -0.0784F, 0)));
+        awaitOnLoop(this.session, () -> this.player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier.y == 1.5F);
+        this.assertNothingFailed();
+    }
+
+    // The player flies through a cobweb without a slowdown. Boar flags that only of a player that cannot build at once, as in creative (BlockMovementSlowdownMultiplierSystem::immunePlayer 1050c8964).
+    @ParameterizedTest(name = "instabuild: {0}")
+    @ValueSource(booleans = {true, false})
+    void fliesThroughACobweb(boolean instabuild) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.INSTABUILD), instabuild ? Set.of(Ability.MAY_FLY, Ability.INSTABUILD) : Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        for (int y = 0; y < 3; y++) {
+            this.put(Vector3i.from(this.feet.getX() + 2, (int) mover.feet.y + y, this.feet.getZ()), this.table().defaultIndex("minecraft:web"));
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 14; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(instabuild, flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
     // ---- the sneak slowdown ----
 
     // The player walks east in leggings of Swift Sneak III, sneaks from input 1 to 4, stands up for no more than the input that lets go of the key, and sneaks again. The client takes the multiplier of the tick before, which has the enchantment only once the flag is on (SneakingSystem 104c6e5a4). Not flagged.
