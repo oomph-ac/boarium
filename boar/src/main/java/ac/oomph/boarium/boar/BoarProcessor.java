@@ -131,7 +131,7 @@ final class BoarProcessor implements Processor {
         }
         BoarPlayer player;
         try {
-            player = this.players.add(session, startGame);
+            player = this.players.add(session, session.client().identity().displayName(), new BedrockContentProvider.GameStart(session.codec().getProtocolVersion(), startGame, session.itemDefinitions()));
         } catch (Throwable e) {
             BoarPlayer added = this.players.get(session);
             Boar.getInstance().getFaultRegistry().dispatch(Fault.of(added, "player add", added == null ? "player " + session.client().identity().displayName() : null, e));
@@ -247,7 +247,6 @@ final class BoarProcessor implements Processor {
         BoarPlayer player = this.players.remove(session);
         if (player != null) {
             this.players.alerts.forget(player);
-            BedrockPalette.release(player.gameContent.blocks());
         }
     }
 

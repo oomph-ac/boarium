@@ -1,12 +1,14 @@
 package ac.oomph.boarium.boar;
 
 import ac.boar.anticheat.Boar;
+import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class BoariumPlayerManagerTest {
 
@@ -37,5 +39,11 @@ class BoariumPlayerManagerTest {
         } finally {
             Boar.getConfig().setDisableMitigations(before);
         }
+    }
+
+    @Test
+    void addsNoPlayerOfAVersionWithoutBlocks() throws Exception {
+        TestBoar.start();
+        assertNull(new BoariumPlayerManager(1).add(null, "Tester", new BedrockContentProvider.GameStart(1000, new StartGamePacket(), null)));
     }
 }
