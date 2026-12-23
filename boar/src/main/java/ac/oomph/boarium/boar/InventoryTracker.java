@@ -54,11 +54,6 @@ final class InventoryTracker implements InventoryAccessor {
         Arrays.fill(this.serverItems, null);
     }
 
-    @Override
-    public int heldItemSlot() {
-        return this.player.compensatedInventory.heldItemSlot;
-    }
-
     // Boar applies the server's item once the client acknowledges it, so until then its copy is older than the client's.
     // The packet skips Boar, which sees the server's own packet for this item.
     @Override
