@@ -31,6 +31,7 @@ class InputTickSystemsTest {
                 "Boar: SpinHitRetry",
                 "Boar: CollisionRetry",
                 "Boar: BoatTopRetry",
+                "Boar: EarlyVelocityRetry",
                 "LocalPlayer::aiStep, the stop of a flight that landed",
                 "Boar: Prediction.onPredictedInput",
                 "Boar: chunks after the move",

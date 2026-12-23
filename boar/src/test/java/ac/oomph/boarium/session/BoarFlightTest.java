@@ -1082,6 +1082,48 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.certainVelocity != null);
     }
 
+    // ---- knock-back ----
+
+    // The client moves with a knock-back this many inputs before it answers the batch it came in, as it does when its round of packets ends right behind it (NetworkSystem::runEvents 1052238c0). Boar takes it then, the last one of the batch, and none again with the answer. Not flagged.
+    @ParameterizedTest(name = "{0} inputs early, {1} in the batch, mitigations {2}")
+    @CsvSource({"1,1,on", "4,1,on", "1,2,on", "1,1,off"})
+    void takesAKnockBackBeforeItsAnswer(int early, int knocks, String mitigations) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(mitigations.equals("off"));
+            return null;
+        });
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            for (int i = 1; i <= knocks; i++) {
+                SetEntityMotionPacket motion = new SetEntityMotionPacket();
+                motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                motion.setMotion(Vector3f.from(0.3F * i, 0.4F, 0));
+                this.server.send(motion);
+            }
+            this.server.send(new Flush());
+            List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetEntityMotionPacket.class);
+            for (NetworkStackLatencyPacket earlier : latency.subList(0, latency.size() - 1)) {
+                this.answer(earlier);
+            }
+            mover.velocity = new Vec3(0.3F * knocks, 0.4F, 0);
+            for (int i = 0; i < early; i++) {
+                this.sendHolding(mover.fall());
+            }
+            this.answer(latency.getLast());
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(1, mover.feet.y);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- climbs ----
 
     // The player climbs a vine, by walking into the wall behind it or with the jump held, and the server knocks it 0.4 up. The wall sets the velocity to 0.2 after the move, so the knock-back moves the player for one tick (MobMovementClimb::tickAutoClimbingMob 105b3bc3c). The jump sets it to 0.2 before the move, so the knock-back is lost, also with water in the vine or lava beside it (MobJumpSystem::doMobJumpSystem 104af4e4c). Not flagged.
