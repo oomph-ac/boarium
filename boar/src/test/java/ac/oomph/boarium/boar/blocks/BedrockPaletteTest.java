@@ -243,10 +243,10 @@ class BedrockPaletteTest {
         int hashedPipe = fromId(pipeOnly, id);
         assertNotEquals(sortedPipe, hashedPipe);
         assertEquals(id, toId(pipeOnly, hashedPipe));
-        // A custom ID the palette does not have is never resent.
+        // A custom ID the palette does not have has no runtime ID.
         int lamp = toId(both, custom.getLast());
         assertTrue(lamp >= BedrockPalette.FIRST_CUSTOM_ID);
-        assertTrue(BedrockPalette.isUnknown(definition(BedrockPalette.of(pipeOnly), lamp)));
+        assertEquals(-1, definition(BedrockPalette.of(pipeOnly), lamp).getRuntimeId());
     }
 
     @Test
@@ -272,7 +272,7 @@ class BedrockPaletteTest {
     }
 
     @Test
-    void customBlocksPastTheCapAreFullCubesThatResendThemselves() throws IOException {
+    void customBlocksPastTheCapAreFullCubes() throws IOException {
         CustomBlock pipe = CustomBlock.of(pipe());
         PrintStream stderr = System.err;
         ByteArrayOutputStream logged = new ByteArrayOutputStream();
@@ -297,9 +297,8 @@ class BedrockPaletteTest {
                 assertEquals(pipe.stateCount(), runtimeIds.size());
                 for (int runtimeId : runtimeIds) {
                     int id = toId(info, runtimeId);
-                    assertTrue(id > BedrockPalette.UNKNOWN_ID);
+                    assertEquals(BedrockPalette.UNKNOWN_ID, id);
                     assertFullCube(id);
-                    assertEquals(runtimeId, definition(info, id).getRuntimeId());
                     assertFalse(info.isKnownRawId(runtimeId));
                 }
                 // The warning names the block, once.
@@ -314,7 +313,7 @@ class BedrockPaletteTest {
     }
 
     @Test
-    void unknownBlocksAreFullCubesThatResendThemselves() throws IOException {
+    void unknownBlocksAreFullCubes() throws IOException {
         NbtMap northLit = NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 1).build();
         int hashedPipe = referenceHash("cubecraft:pipe", northLit);
         int sortedPipe = customRuntimeIds(BedrockPalette.mappingInfo(startGame(false, pipe()))).getFirst();
@@ -328,7 +327,6 @@ class BedrockPaletteTest {
         blocks.forEach((info, runtimeId) -> {
             int id = toId(info, runtimeId);
             assertFullCube(id);
-            assertEquals(runtimeId, fromId(info, id));
             assertEquals(id, toId(info, runtimeId));
             assertEquals(FallingFlowMaterial.CUSTOM, info.fallingFlowMaterial().apply(runtimeId));
             assertEquals(HorseJumpMaterial.NONE, info.horseJumpMaterial().apply(runtimeId));
@@ -512,53 +510,6 @@ class BedrockPaletteTest {
     }
 
     @Test
-    void keepsABoundedNumberOfUnknownHashesForEachPlayer() {
-        PrintStream stderr = System.err;
-        ByteArrayOutputStream logged = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(logged, true, StandardCharsets.UTF_8));
-        try {
-            BedrockPalette palette = new BedrockPalette(true, List.of(), false, new BedrockPalette.CustomIds(BedrockPalette.FIRST_CUSTOM_ID, 1));
-            BlockMappingInfo info = palette.mappingInfo();
-            List<Integer> ids = new ArrayList<>();
-            for (int n = 0; n < BedrockPalette.MAX_KEPT_HASHES; n++) {
-                int id = toId(info, unknownHash(n));
-                assertTrue(id > BedrockPalette.UNKNOWN_ID);
-                ids.add(id);
-            }
-            assertEquals(BedrockPalette.MAX_KEPT_HASHES, ids.stream().distinct().count());
-            // Past the bound, an unknown hash is the one full cube that Boar never resends, and the IDs kept before stay.
-            int past = unknownHash(BedrockPalette.MAX_KEPT_HASHES);
-            for (int n = BedrockPalette.MAX_KEPT_HASHES; n < BedrockPalette.MAX_KEPT_HASHES + 100; n++) {
-                int id = toId(info, unknownHash(n));
-                assertEquals(BedrockPalette.UNKNOWN_ID, id);
-                assertFullCube(id);
-                assertTrue(BedrockPalette.isUnknown(definition(info, id)));
-            }
-            for (int n = 0; n < BedrockPalette.MAX_KEPT_HASHES; n++) {
-                assertEquals(unknownHash(n), definition(info, ids.get(n)).getRuntimeId());
-            }
-            // An ID past those kept is not resent either.
-            assertTrue(BedrockPalette.isUnknown(definition(info, ids.getLast() + 1)));
-
-            // Another player of the same palette has a table of its own.
-            BlockMappingInfo other = palette.mappingInfo();
-            int id = toId(other, past);
-            assertTrue(id > BedrockPalette.UNKNOWN_ID);
-            assertEquals(past, fromId(other, id));
-
-            // A sorted ID is an index in the client's palette, which Boar reads only up to a million states.
-            BlockMappingInfo sorted = BedrockPalette.mappingInfo(startGame(false));
-            assertEquals(BedrockPalette.UNKNOWN_ID, toId(sorted, -1));
-            assertEquals(BedrockPalette.UNKNOWN_ID, toId(sorted, 1 << 20));
-            assertEquals((1 << 20) - 1, fromId(sorted, toId(sorted, (1 << 20) - 1)));
-        } finally {
-            System.setErr(stderr);
-        }
-        String log = logged.toString(StandardCharsets.UTF_8);
-        assertEquals(1, log.split("Boar has kept " + BedrockPalette.MAX_KEPT_HASHES + " unknown block runtime IDs for one player", -1).length - 1, log);
-    }
-
-    @Test
     void hashedIdsAddTheCustomStates() throws IOException {
         int stone = table.firstIndex("minecraft:stone");
         assertEquals(table.networkHash(stone), referenceHash("minecraft:stone", table.states(stone)));
@@ -574,7 +525,7 @@ class BedrockPaletteTest {
         assertEquals(FallingFlowMaterial.CUSTOM, info.fallingFlowMaterial().apply(custom));
         assertEquals(HorseJumpMaterial.NONE, info.horseJumpMaterial().apply(custom));
         // Without the pipe, its hash is an unknown full cube.
-        assertTrue(toId(vanilla, custom) > BedrockPalette.UNKNOWN_ID);
+        assertEquals(BedrockPalette.UNKNOWN_ID, toId(vanilla, custom));
 
         for (int i = 0; i < table.paletteSize(); i++) {
             assertEquals(table.networkHash(i), fromId(info, i));
@@ -642,7 +593,7 @@ class BedrockPaletteTest {
         assertTrue(BedrockPalette.runtimeIdsUnknown(BedrockPalette.mappingInfo(startGame(false, door))));
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, door, lamp()));
         assertFalse(BedrockPalette.runtimeIdsUnknown(hashed));
-        assertTrue(toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build())) > BedrockPalette.UNKNOWN_ID);
+        assertEquals(BedrockPalette.UNKNOWN_ID, toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build())));
         int lamp = toId(hashed, referenceHash("cubecraft:lamp", state("level", 0)));
         assertTrue(lamp >= BedrockPalette.FIRST_CUSTOM_ID && lamp < BedrockPalette.UNKNOWN_ID, "lamp " + lamp);
         assertEquals("cubecraft:lamp", BedrockState.FACTORY.create(lamp, null, 0).block().toString());
@@ -672,7 +623,7 @@ class BedrockPaletteTest {
         BlockPropertyData deepPipe = new BlockPropertyData("cubecraft:pipe", pipe().getProperties().toBuilder().putCompound("components", NbtMap.builder().putCompound("minecraft:friction", deep).build()).build());
         assertTrue(BedrockPalette.runtimeIdsUnknown(BedrockPalette.mappingInfo(startGame(false, deepPipe, lamp()))));
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, deepPipe, lamp()));
-        assertTrue(toId(hashed, referenceHash("cubecraft:lamp", state("level", 0))) > BedrockPalette.UNKNOWN_ID);
+        assertEquals(BedrockPalette.UNKNOWN_ID, toId(hashed, referenceHash("cubecraft:lamp", state("level", 0))));
         assertTrue(hashed.isKnownRawId(fromId(hashed, SORTED_STONE)));
     }
 
@@ -717,7 +668,7 @@ class BedrockPaletteTest {
         for (BlockPropertyData merged : List.of(withProperty, withTrait)) {
             assertTrue(BedrockPalette.runtimeIdsUnknown(BedrockPalette.mappingInfo(startGame(false, merged, pipe()))), merged.getName());
             BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, merged, pipe()));
-            assertTrue(toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build())) > BedrockPalette.UNKNOWN_ID, merged.getName());
+            assertEquals(BedrockPalette.UNKNOWN_ID, toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build())), merged.getName());
         }
         // The client skips a copy without vanilla_block_data before it adds anything.
         assertSame(BedrockPalette.of(BedrockPalette.mappingInfo(startGame(false))), BedrockPalette.of(BedrockPalette.mappingInfo(startGame(false, withoutVanillaBlockData(withProperty)))));
@@ -968,7 +919,7 @@ class BedrockPaletteTest {
         for (int level = 0; level < 3; level++) {
             int runtimeId = referenceHash("cubecraft:vent", state("level", level));
             assertTrue(table.indexOfHash(runtimeId) < 0);
-            assertTrue(toId(info, runtimeId) > BedrockPalette.UNKNOWN_ID, "level " + level);
+            assertEquals(BedrockPalette.UNKNOWN_ID, toId(info, runtimeId), "level " + level);
             assertFalse(info.isKnownRawId(runtimeId));
         }
         int pipe = toId(info, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build()));
@@ -989,7 +940,7 @@ class BedrockPaletteTest {
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, pipe(), withoutVanillaBlockData(levels)));
         int pipe = toId(hashed, referenceHash("cubecraft:pipe", NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 0).build()));
         assertTrue(pipe >= BedrockPalette.FIRST_CUSTOM_ID && pipe < BedrockPalette.UNKNOWN_ID);
-        assertTrue(toId(hashed, referenceHash("cubecraft:pipe", state("level", 1))) > BedrockPalette.UNKNOWN_ID);
+        assertEquals(BedrockPalette.UNKNOWN_ID, toId(hashed, referenceHash("cubecraft:pipe", state("level", 1))));
     }
 
     @Test
@@ -1044,7 +995,7 @@ class BedrockPaletteTest {
         BlockMappingInfo hashed = BedrockPalette.mappingInfo(startGame(true, blocks));
         assertTrue(hashed.isKnownRawId(fromId(hashed, SORTED_STONE)));
         int many = CustomBlock.networkHash("cubecraft:many_0", NbtMap.builder().putInt("n", 0).build());
-        assertTrue(toId(hashed, many) > BedrockPalette.UNKNOWN_ID);
+        assertEquals(BedrockPalette.UNKNOWN_ID, toId(hashed, many));
     }
 
     // Two states of one block with the same network hash share it, and it means the later.
@@ -1263,14 +1214,14 @@ class BedrockPaletteTest {
         BlockMappingInfo info = new BedrockPalette(false, List.of(pipe, lamp), false, new BedrockPalette.CustomIds(BedrockPalette.FIRST_CUSTOM_ID, BedrockPalette.MAX_CUSTOM_IDS),
                 new BedrockPalette.Limits(pipe.stateCount(), limits.hashedBytes(), limits.clashSteps())).mappingInfo();
         int withIds = 0;
-        int kept = 0;
+        int unknown = 0;
         for (int runtimeId = 0; runtimeId < table.paletteSize() + 11; runtimeId++) {
             int id = toId(info, runtimeId);
             withIds += id >= BedrockPalette.FIRST_CUSTOM_ID && id < BedrockPalette.UNKNOWN_ID ? 1 : 0;
-            kept += id > BedrockPalette.UNKNOWN_ID && definition(info, id).getRuntimeId() == runtimeId ? 1 : 0;
+            unknown += id == BedrockPalette.UNKNOWN_ID ? 1 : 0;
         }
         assertEquals(pipe.stateCount(), withIds);
-        assertEquals(lamp.stateCount(), kept);
+        assertEquals(lamp.stateCount(), unknown);
     }
 
     // The client cannot read a property without values, so with sorted IDs, the custom block could have moved any vanilla ID.

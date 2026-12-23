@@ -15096,28 +15096,28 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // UNKNOWN_ID is a block Boar has no runtime ID for, so it cannot undo it.
     @Test
-    void doesNotResendABlockWithoutARuntimeId() throws Exception {
+    void sendsBackABlockItDoesNotKnowAsItIs() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.readItemsOnTheClient();
-        Vector3i unknown = this.startGame.getPlayerPosition().toInt().add(5, 0, 0);
-        Vector3i stone = unknown.add(1, 0, 0);
+        Vector3i unknown = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId)).add(0, 4, 0);
         this.client.received.clear();
-        onLoop(session, () -> {
-            player.ghostBlocks.syncBlock(unknown, BoarBlockState.create(BedrockPalette.UNKNOWN_ID, unknown, 0));
-            player.ghostBlocks.syncBlock(stone, BoarBlockState.create(BedrockBlockUnion.get().table().firstIndex("minecraft:stone"), stone, 0));
-            return null;
-        });
-        // Boar writes the client both blocks in order, so every packet before the stone's is kept.
-        List<BedrockPacket> received = new ArrayList<>();
-        while (received.stream().noneMatch(packet -> packet instanceof UpdateBlockPacket update && update.getBlockPosition().equals(stone) && update.getDataLayer() == 0)) {
-            BedrockPacket packet = this.client.received.poll(10, TimeUnit.SECONDS);
-            assertNotNull(packet, "no UpdateBlock at " + stone + " after " + received);
-            received.add(packet);
+        for (int runtimeId : new int[]{this.table().paletteSize() + 5, -5}) {
+            onLoop(session, () -> {
+                player.compensatedWorld.updateBlock(unknown, 0, runtimeId);
+                player.ghostBlocks.syncBlock(unknown);
+                return null;
+            });
+            for (int layer = 0; layer <= 1; layer++) {
+                UpdateBlockPacket update = this.client.await(UpdateBlockPacket.class);
+                assertEquals(unknown, update.getBlockPosition());
+                assertEquals(layer, update.getDataLayer());
+                assertEquals(layer == 0 ? runtimeId : this.airRuntimeId, update.getDefinition().getRuntimeId());
+            }
+            // Boar sends no block back while an earlier one is on its way.
+            this.answerUntil(session, () -> !player.ghostBlocks.hasPendingServerUpdate(unknown));
         }
-        assertTrue(received.stream().noneMatch(packet -> packet instanceof UpdateBlockPacket update && update.getBlockPosition().equals(unknown) && update.getDataLayer() == 0), received.toString());
         this.assertNothingFailed();
     }
 

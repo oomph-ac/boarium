@@ -98,7 +98,7 @@ class BedrockBlockTablesTest {
             BlockMappingInfo checked = BedrockPalette.mappingInfo(startGame(hashed, pipe()));
             int first = -1;
             for (int id = BedrockPalette.FIRST_CUSTOM_ID; id < BedrockPalette.UNKNOWN_ID && first < 0; id++) {
-                if (!BedrockPalette.isUnknown(BedrockPalette.definition(custom, id))) {
+                if (BedrockPalette.definition(custom, id).getRuntimeId() != -1) {
                     first = id;
                 }
             }
