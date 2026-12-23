@@ -47,6 +47,7 @@ import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
@@ -1073,13 +1074,142 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The server knocks the player with this velocity, and the client answers.
     private void knock(Vector3f velocity) throws Exception {
-        SetEntityMotionPacket motion = new SetEntityMotionPacket();
-        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        motion.setMotion(velocity);
-        this.server.send(motion);
+        this.server.send(motion(velocity));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityMotionPacket.class);
         awaitOnLoop(this.session, () -> this.player.certainVelocity != null);
+    }
+
+    private static SetEntityMotionPacket motion(Vector3f velocity) {
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(velocity);
+        return motion;
+    }
+
+    // ---- knock-back ----
+
+    // The client moves with a knock-back this many inputs before it answers the batch it came in, as it does when its round of packets ends right behind it (NetworkSystem::runEvents 1052238c0). Boar applies the batch's last knock-back on that input, and none again with the answer. A latency packet of the server itself in the batch changes nothing. Not flagged.
+    @ParameterizedTest(name = "{0} inputs early, {1} in the batch, mitigations {2}, a latency packet of the server {3}")
+    @CsvSource({"1,1,on,false", "4,1,on,false", "1,2,on,false", "1,1,off,false", "1,1,on,true"})
+    void takesAKnockBackBeforeItsAnswer(int early, int knocks, String mitigations, boolean serverLatency) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(mitigations.equals("off"));
+            return null;
+        });
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            for (int i = 1; i <= knocks; i++) {
+                this.server.send(motion(Vector3f.from(0.3F * i, 0.4F, 0)));
+            }
+            if (serverLatency) {
+                NetworkStackLatencyPacket own = new NetworkStackLatencyPacket();
+                own.setTimestamp(7_000_000);
+                own.setFromServer(true);
+                this.server.send(own);
+            }
+            this.server.send(new SetTimePacket());
+            this.server.send(new Flush());
+            List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetTimePacket.class);
+            int before = latency.size() - (serverLatency ? 2 : 1);
+            for (NetworkStackLatencyPacket earlier : latency.subList(0, before)) {
+                this.answer(earlier);
+            }
+            mover.velocity = new Vec3(0.3F * knocks, 0.4F, 0);
+            for (int i = 0; i < early; i++) {
+                this.sendHolding(mover.fall());
+            }
+            for (NetworkStackLatencyPacket held : latency.subList(before, latency.size())) {
+                this.answer(held);
+            }
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(1, mover.feet.y);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The same in a glide, with a velocity 0.0003 off Boar's, which Boar allows a glide (UncertainRunner.extraOffset). Not flagged.
+    @Test
+    void takesAKnockBackInAGlideBeforeItsAnswer() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+            this.server.send(motion(Vector3f.from(1, 0.4F, 0)));
+            this.server.send(new Flush());
+            List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetEntityMotionPacket.class);
+            for (NetworkStackLatencyPacket earlier : latency.subList(0, latency.size() - 1)) {
+                this.answer(earlier);
+            }
+            mover.velocity = new Vec3(1, 0.4F, 0);
+            PlayerAuthInputPacket input = mover.glide();
+            mover.velocity = mover.velocity.add(3.0E-4F, 0, 0);
+            input.setDelta(mover.velocity.toVector3f());
+            this.sendHolding(input);
+            this.answer(latency.getLast());
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.glide());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // Two batches with a knock-back wait for their answers, 0.3 and then 0.6. A move with neither of them, or with the second, which the client cannot have before the first, is flagged. Each answer still brings its own.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(floats = {0.45F, 0.6F})
+    void flagsAVelocityThatIsNotTheOldestKnockBack(float claimed) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        onLoop(this.session, () -> {
+            this.player.setDisableMitigations(true);
+            return null;
+        });
+        Mover mover = new Mover(this.standing());
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        List<List<NetworkStackLatencyPacket>> latency = new ArrayList<>();
+        for (float x : new float[]{0.3F, 0.6F}) {
+            this.server.send(motion(Vector3f.from(x, 0.4F, 0)));
+            this.server.send(new Flush());
+            latency.add(this.latencyAfter(SetEntityMotionPacket.class));
+        }
+        // The batches from before the knock-backs
+        while (latency.getFirst().size() > 1) {
+            this.answer(latency.getFirst().removeFirst());
+        }
+        mover.velocity = new Vec3(claimed, 0.4F, 0);
+        List<String> flags = this.flagsWhile(() -> {
+            this.sendHolding(mover.fall());
+            return null;
+        });
+        assertEquals(1, flags.size(), flags.toString());
+
+        for (int batch = 0; batch < 2; batch++) {
+            for (NetworkStackLatencyPacket packet : latency.get(batch)) {
+                this.answer(packet);
+            }
+            float x = batch == 0 ? 0.3F : 0.6F;
+            awaitOnLoop(this.session, () -> this.player.certainVelocity != null && this.player.certainVelocity.getVelocity().x == x);
+        }
+        this.assertNothingFailed();
     }
 
     // ---- climbs ----
