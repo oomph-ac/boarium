@@ -4,7 +4,6 @@ import ac.boar.anticheat.compensated.cache.entity.BoatBuoyancy;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.block.BoarBlockStateDelegate;
 import ac.boar.anticheat.data.block.VanillaBoarBlockState;
-import ac.boar.anticheat.prediction.vehicle.impl.BoatTicker;
 import ac.boar.anticheat.util.block.BlockUtil;
 import ac.boar.anticheat.validator.place.BlockPlace;
 import ac.boar.mappings.block.Block;
@@ -50,7 +49,7 @@ class QuietReadsTest {
     // A water block configured without a liquid depth, whose definition has no states.
     @Test
     void readsDepthZeroOfAWaterWithoutALevelForABoat() throws Exception {
-        Method liquidDepth = BoatTicker.class.getDeclaredMethod("liquidDepth", BoarBlockState.class, BlockDefinition.class);
+        Method liquidDepth = BoatBuoyancy.class.getDeclaredMethod("liquidDepth", BoarBlockState.class, BlockDefinition.class);
         liquidDepth.setAccessible(true);
         BlockDefinition definition = () -> 0;
         assertEquals(0, liquidDepth.invoke(null, withoutProperties(Blocks.WATER.find().orElseThrow()), definition));

@@ -2295,6 +2295,7 @@ class BoarSessionTest extends BoarSessionBase {
         sum.setAccessible(true);
         flags.setInt(depenetration, n);
         sum.setFloat(depenetration, n * 0.5F);
+        cache.setBoatTicksUnderWater(n * 9);
     }
 
     // The values of the fields that setBoatState sets.
@@ -2306,7 +2307,8 @@ class BoarSessionTest extends BoarSessionBase {
                 boat.actorRotation.yaw, boat.actorRotation.pitch, boat.actorRotation.prevYaw, boat.actorRotation.prevPitch, boat.isOnGround(), boat.yawVelocity,
                 paddles.tick, List.of(paddles.first.rowStart, paddles.first.lastRowStart, paddles.first.speed),
                 List.of(paddles.second.rowStart, paddles.second.lastRowStart, paddles.second.speed),
-                List.of(boat.slowdown.x, boat.slowdown.y, boat.slowdown.z), cache.getDepenetration().flags(), cache.getDepenetration().lastPenetrationSum());
+                List.of(boat.slowdown.x, boat.slowdown.y, boat.slowdown.z), cache.getDepenetration().flags(), cache.getDepenetration().lastPenetrationSum(),
+                cache.getBoatTicksUnderWater());
     }
 
     // A steered horse jumps. Jump held for 8 inputs and let go sets the pending jump power, and the launch uses it up and marks the horse as jumping. A release in the air
@@ -14678,6 +14680,164 @@ class BoarSessionTest extends BoarSessionBase {
         }
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertTrue(trace.matches("(?s).*boat: inside honey=0 .*lily=[1-9].*"), trace);
+    }
+
+    // The boat stays under water while the player rides it as a passenger for 3 ticks, becomes its driver, and leaves it before the dismount teleport arrives. The client counts each of these ticks, and so does Boar.
+    @Test
+    void countsABoatUnderWaterInEachStateOfARide() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i block = this.standEast(session, player, 13, stoneFloor(this.table().defaultIndex("minecraft:water"), this.stoneRuntimeId));
+        Vector3f boatAt = Vector3f.from(block.getX() + 0.5F, 13.3F, block.getZ() + 0.5F);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"base_buoyancy\":1.0,\"apply_gravity\":true,\"movement_type\":\"none\",\"liquid_blocks\":[\"minecraft:water\"]}");
+        boat.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 1);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null);
+        long tick = 6;
+        for (; tick < 9; tick++) {
+            this.toServer(passengerInput(boatAt, tick), new ArrayList<>());
+        }
+        assertEquals(3, onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getBoatTicksUnderWater()));
+        SetEntityDataPacket control = new SetEntityDataPacket();
+        control.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        control.getMetadata().put(EntityDataTypes.CONTROLLING_RIDER_SEAT_INDEX, (byte) 0);
+        this.server.send(control);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData().driver);
+        this.toServer(passengerInput(boatAt, tick++), new ArrayList<>());
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(trace.contains("boat: driver switch remote tick"), trace);
+        assertEquals(4, onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getBoatTicksUnderWater()));
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setPosition(boatAt);
+        teleport.setRotation(Vector3f.ZERO);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        this.client.await(MovePlayerPacket.class);
+        // The client does not answer the teleport.
+        this.client.session.get().sendPacket(passengerInput(boatAt, tick));
+        awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: vehicle, left it before the dismount teleport arrived, held"));
+        assertEquals(5, onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getBoatTicksUnderWater()));
+        this.assertNothingFailed();
+    }
+
+    // An input with the player's own position, as a passenger sends it
+    private static PlayerAuthInputPacket passengerInput(Vector3f position, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setRotation(Vector3f.from(0, -90, -90));
+        input.setPosition(position);
+        input.setTick(tick);
+        return input;
+    }
+
+    // The boat rests 2.7 blocks under the surface for this many ticks, and with floated it then rises to the surface and sinks back. Then the player gets in and drives it with the right key held. The boat rises, and from its 25th tick under water since it last floated the client leaves out the paddles and the turn, until it floats at the surface (BoatMoveFrictionSystem::boatMoveFriction 105af49d8, BoatMoveControlSystem::boatControl 105b2e180). Boar turns the boat as the client does, and sends no correction.
+    @ParameterizedTest(name = "{0} ticks under water before, then floated {1}, out of control {2}")
+    @CsvSource({"0,false,false", "10,false,false", "30,false,false", "30,true,false", "10,true,true"})
+    void stopsThePaddlesOfABoatAfter25TicksUnderWater(int ticksBefore, boolean floated, boolean outOfControl) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i block = this.standEast(session, player, 13, stoneFloor(this.table().defaultIndex("minecraft:water"), this.stoneRuntimeId));
+        float x = block.getX() + 0.5F, y = 13.3F, z = block.getZ() + 0.5F;
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(Vector3f.from(x, y, z));
+        boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"base_buoyancy\":1.0,\"apply_gravity\":true,\"movement_type\":\"none\",\"liquid_blocks\":[\"minecraft:water\"]}");
+        boat.getMetadata().setFlag(EntityFlag.OUT_OF_CONTROL, outOfControl);
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 6;
+        for (int i = 0; i < ticksBefore; i++) {
+            this.waitsOnFoot(session, player, tick++, toClient);
+        }
+        int underWater = ticksBefore;
+        // The client moves a boat to the server's position in 3 ticks: on the way up it floats in the third, and on the way down it is under water in each.
+        if (floated) {
+            this.moveBoat(session, player, Vector3f.from(x, 15.3F, z));
+            for (int i = 0; i < 3; i++) {
+                this.waitsOnFoot(session, player, tick++, toClient);
+            }
+            this.moveBoat(session, player, Vector3f.from(x, y, z));
+            for (int i = 0; i < 8; i++) {
+                this.waitsOnFoot(session, player, tick++, toClient);
+            }
+            underWater = outOfControl ? ticksBefore + 2 + 8 : 8;
+        }
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> player.getVehicleData() != null);
+        List<String> client = new ArrayList<>(), boar = new ArrayList<>();
+        float dx = 0, dy = 0, dz = 0, yaw = 0, turn = 0;
+        int stroke = 0, uncontrolled = 0;
+        for (int i = 0; i < 45; i++) {
+            underWater = y < 15 ? underWater + 1 : outOfControl ? underWater : 0;
+            dx *= 0.9F;
+            dz *= 0.9F;
+            turn *= 0.9F;
+            float paddle = 2.9F;
+            if (i - stroke >= 10) {
+                paddle = 3;
+                stroke = i;
+            }
+            if (underWater < 25) {
+                boolean slow = dx * dx + dz * dz < 0.010000001F;
+                float force = paddle * 0.01375F;
+                turn = (force * 3 * (slow ? 1.6F : 1) * 10 + turn) * 0.9F;
+                yaw += turn;
+                float angle = (90 - yaw) * MathUtil.DEGREE_TO_RAD;
+                float thrust = slow ? force * 0.9F : force;
+                dx = (dx + thrust * (float) Math.sin(angle)) * 0.9F;
+                dz = (dz + thrust * (float) Math.cos(angle)) * 0.9F;
+            } else {
+                uncontrolled++;
+            }
+            x += dx;
+            y += dy;
+            z += dz;
+            float lift = y < 15 ? 0.135F : (1 - (y - (float) Math.floor(y))) * 0.135F;
+            dy = Math.min(lift, (dy - 0.04F) * 0.98F * 0.7F + 0.05F);
+            PlayerAuthInputPacket ride = boatInput(Vector3f.from(x, y, z), tick++);
+            ride.setVehicleRotation(Vector2f.from(0, yaw));
+            ride.setMotion(Vector2f.from(-1, 0));
+            ride.setDelta(Vector3f.from(dx, dy, dz));
+            ride.getInputData().addAll(List.of(PlayerAuthInputData.RIGHT, PlayerAuthInputData.PADDLE_RIGHT));
+            this.toServer(ride, toClient);
+            client.add(String.format("%.2f", yaw));
+            boar.add(onLoop(session, () -> String.format("%.2f", player.getVehicleData().actorRotation.yaw)));
+        }
+        assertEquals(client, boar);
+        assertTrue(uncontrolled > 0 && uncontrolled < 45, "ticks without control: " + uncontrolled);
+        assertEquals(List.of(), toClient.stream().filter(CorrectPlayerMovePredictionPacket.class::isInstance).toList());
+        this.assertNothingFailed();
+    }
+
+    // One input of a player on foot that Boar does not predict
+    private void waitsOnFoot(Session session, BoarPlayer player, long tick, List<BedrockPacket> toClient) throws Exception {
+        Vec3 eyes = onLoop(session, () -> {
+            player.sinceLoadingScreen = 0;
+            return player.stateVector.position.up(player.getPlayerYOffset());
+        });
+        this.toServer(heldForwardAt(eyes.toVector3f(), Vector3f.ZERO, tick), toClient);
+    }
+
+    // The server moves the boat here.
+    private void moveBoat(Session session, BoarPlayer player, Vector3f position) throws Exception {
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        move.setPosition(position);
+        move.setRotation(Vector3f.ZERO);
+        move.setTeleported(true);
+        this.server.send(move);
+        this.server.send(new Flush());
+        EntityCache boat = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID));
+        this.answerUntil(session, () -> Math.abs(boat.getAcknowledgedPositionTarget().y + boat.getYOffset() - position.getY()) < 1.0E-3F);
     }
 
     // Has the server put this block at this spot and waits until Boar has it.
