@@ -169,22 +169,19 @@ final class BoarProcessor implements Processor {
         BoarPlayer player = this.players.get(session);
         if (player != null) {
             ((BoariumPlayerManager.AckTransport) player.getAckTransport()).serverBatchOpen = true;
-            // Boar asks for an entity's definition while it handles the entity's AddEntity, so the tracker sees each packet before Boar.
             if (packet.packet() != null) {
-                ((EntityTracker) player.getEntityAccessor()).observe(packet.packet(), player.uniqueEntityId);
                 ((InventoryTracker) player.getInventoryAccessor()).observe(packet.packet());
             }
             this.handle(player, packet, BoarPacketContext.Sender.SERVER);
         }
     }
 
-    // A server can be left mid-batch, with no Flush to come. Its entities, the player's ride, its items, its listed players, and Boar's timeout and fault counts for the player end with it.
+    // A server can be left mid-batch, with no Flush to come. Its items, its listed players, the player's ride, and Boar's timeout, removal and fault counts for the player end with it.
     @Override
     public void preTransfer(Session session, String origin, String target) {
         this.flush(session);
         BoarPlayer player = this.players.get(session);
         if (player != null) {
-            ((EntityTracker) player.getEntityAccessor()).clear();
             ((InventoryTracker) player.getInventoryAccessor()).clear();
             player.listedPlayers.clear();
             player.serverChanged();
