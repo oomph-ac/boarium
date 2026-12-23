@@ -4770,6 +4770,38 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server freezes the player (NO_AI) while it rides a pig, and then unlinks it 2.4 over the pig. The client also takes the flags it gets in a ride, so the player hangs where it sat.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hangsAfterARideInWhichTheServerFrozeIt(boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnTheFloor(session);
+        this.disableMitigations(session, player, mitigationsOff);
+        Vector3f pigAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), feet.getZ() + 0.5F);
+        Vector3f seat = pigAt.add(0, 2.4F, 0);
+        this.rideAPig(session, player, pigAt, 0, Vector3f.from(0, 2.4F, 0));
+        this.toServer(lookingEast(seat, 6), new ArrayList<>());
+        this.serverFlags(true, false);
+        this.unlink(session, player, PIG_UNIQUE_ID);
+        List<Vector3f> forwarded = new ArrayList<>();
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            for (long tick = 7; tick < 15; tick++) {
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(seat);
+                input.setDelta(Vector3f.ZERO);
+                input.setTick(tick);
+                forwarded.add(this.toServer(input, toClient).getPosition());
+            }
+            return null;
+        });
+        assertEquals(Collections.nCopies(8, seat), forwarded, onLoop(session, () -> player.getMovementTrace().dump("")));
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // As above after three inputs of the ride, with the seat 2.621 over the pig, where the seat's Y less the player's Y offset loses a float step.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
