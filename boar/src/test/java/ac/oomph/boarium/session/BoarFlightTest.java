@@ -3011,6 +3011,43 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A creative player sprints east in a flight, with 6 exempt inputs in the middle. Boar takes each velocity the client claims, and does not flag it after them.
+    @ParameterizedTest(name = "fly speed {0}")
+    @ValueSource(floats = {0.05F, 0.1F})
+    void keepsTheSpeedOfASprintingFlight(float flySpeed) throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(layer(AbilityLayer.Type.BASE, Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.FLY_SPEED), Set.of(Ability.MAY_FLY), flySpeed, 1));
+        Mover mover = new Mover(this.standing());
+        mover.creative = true;
+        mover.flySpeed = flySpeed;
+        this.send(mover.toggle(true, true));
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fly(true, false, PlayerAuthInputData.WANT_UP));
+        }
+        List<String> taken = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 24; i++) {
+                PlayerAuthInputPacket input = mover.fly(true, true);
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                if (i >= 8 && i < 14) {
+                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                }
+                this.send(input);
+                String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+                if (!velocity.equals(mover.velocity.toString())) {
+                    taken.add(i + ": " + velocity + " for " + mover.velocity);
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), taken);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The server knocks a gliding player 1.5 east, and through 60 exempt inputs each input claims 16 up and 16 east. The lift costs the glide horizontal speed, and the gravity of the pitch that gives it, so the climb Boar takes dies out with the speed.
     @Test
     void boundsAGlideClimbingFromAKnockThroughALongRunOfExemptInputs() throws Exception {
