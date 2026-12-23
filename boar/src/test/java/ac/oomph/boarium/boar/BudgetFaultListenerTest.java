@@ -13,7 +13,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -213,7 +212,7 @@ class BudgetFaultListenerTest {
     // A player of Boar with no connection, which records each time Boar sends it off the server.
     private static Player player(boolean mitigationsOff) {
         List<String> removals = new CopyOnWriteArrayList<>();
-        BoarPlayer boar = new BoarPlayer(new Session(UUID.randomUUID(), removals), null, null, null, Map.of(), mitigationsOff);
+        BoarPlayer boar = new BoarPlayer(new Session(UUID.randomUUID(), removals), null, null, null, mitigationsOff);
         return new Player(boar, removals);
     }
 
