@@ -15096,18 +15096,19 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // UNKNOWN_ID is a block Boar has no runtime ID for, so it cannot undo it.
+    // The client has a block with a runtime ID Boar does not keep, so Boar cannot send it back.
     @Test
     void doesNotResendABlockWithoutARuntimeId() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.readItemsOnTheClient();
-        Vector3i unknown = this.startGame.getPlayerPosition().toInt().add(5, 0, 0);
-        Vector3i stone = unknown.add(1, 0, 0);
+        Vector3i stone = this.standEast(session, player, 1, stoneFloor(this.airRuntimeId, this.stoneRuntimeId)).add(0, -1, 0);
+        Vector3i unknown = stone.add(0, 5, 0);
         this.client.received.clear();
         onLoop(session, () -> {
-            player.ghostBlocks.syncBlock(unknown, BoarBlockState.create(BedrockPalette.UNKNOWN_ID, unknown, 0));
-            player.ghostBlocks.syncBlock(stone, BoarBlockState.create(BedrockBlockUnion.get().table().firstIndex("minecraft:stone"), stone, 0));
+            player.compensatedWorld.updateBlock(unknown, 0, -1);
+            player.ghostBlocks.syncBlock(unknown);
+            player.ghostBlocks.syncBlock(stone);
             return null;
         });
         // Boar writes the client both blocks in order, so every packet before the stone's is kept.
