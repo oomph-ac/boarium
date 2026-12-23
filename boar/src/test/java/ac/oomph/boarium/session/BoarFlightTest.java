@@ -71,6 +71,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleUnaryOperator;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1841,6 +1842,9 @@ class BoarFlightTest extends BoarSessionBase {
     private void actorFlags(EntityFlag... flags) throws Exception {
         SetEntityDataPacket data = new SetEntityDataPacket();
         data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        // One flag of each word, so that the packet holds both
+        data.getMetadata().setFlag(EntityFlag.ON_FIRE, false);
+        data.getMetadata().setFlag(EntityFlag.CRAWLING, false);
         for (EntityFlag flag : flags) {
             data.getMetadata().setFlag(flag, true);
         }
@@ -3243,6 +3247,62 @@ class BoarFlightTest extends BoarSessionBase {
             return null;
         });
         assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // In a glide the server sends one flag that is off and in another flag word than GLIDING. The client then keeps its flags of the word the server did not send, so the player glides on, and Boar predicts each velocity.
+    @Test
+    void glidesOnThroughFlagsOfAnotherWord() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.glide(30, 0.08F, PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 20; i++) {
+                if (i == 5) {
+                    SetEntityDataPacket data = new SetEntityDataPacket();
+                    data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                    data.getMetadata().setFlag(EntityFlag.CRAWLING, false);
+                    this.server.send(data);
+                    this.server.send(new Flush());
+                    this.answerLatencyAfter(SetEntityDataPacket.class);
+                }
+                this.send(mover.glide(30, 0.08F));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends the player's two flag words one at a time, or only the second, and Boar corrects a wrong move. The flags Boar sends with the correction hold both words, and with only the second word known it sends none, since they would switch off the client's first word.
+    @ParameterizedTest(name = "first word sent {0}")
+    @ValueSource(booleans = {true, false})
+    void correctsWithBothFlagWordsOfTheServer(boolean first) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (EntityFlag flag : first ? List.of(EntityFlag.HAS_GRAVITY, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE) : List.of(EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE)) {
+            SetEntityDataPacket data = new SetEntityDataPacket();
+            data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            data.getMetadata().setFlag(flag, true);
+            this.server.send(data);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+        }
+        this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+        this.send(this.at(this.standing().add(0, 2, 0), Vec3.ZERO));
+        List<BedrockPacket> toClient = this.toClient();
+        assertTrue(toClient.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        List<Set<EntityFlag>> on = new ArrayList<>();
+        for (BedrockPacket packet : toClient) {
+            if (packet instanceof SetEntityDataPacket data) {
+                on.add(data.getMetadata().getFlags().keySet().stream().filter(data.getMetadata()::getFlag).collect(Collectors.toSet()));
+            }
+        }
+        assertEquals(first ? List.of(Set.of(EntityFlag.HAS_GRAVITY, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE)) : List.of(), on);
         this.assertNothingFailed();
     }
 
