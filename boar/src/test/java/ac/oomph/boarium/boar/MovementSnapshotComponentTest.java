@@ -105,7 +105,6 @@ class MovementSnapshotComponentTest {
 
         player.inBlockState = IN_BLOCK;
         player.cachedOnPos = ON_POS;
-        player.scaffoldDescend = true;
 
         player.prevUsingItemFlag = true;
         player.lastItemUseStateChangeTick = 120;
@@ -151,7 +150,6 @@ class MovementSnapshotComponentTest {
 
         player.inBlockState = null;
         player.cachedOnPos = null;
-        player.scaffoldDescend = false;
 
         player.prevUsingItemFlag = false;
         player.lastItemUseStateChangeTick = 999;
@@ -200,7 +198,6 @@ class MovementSnapshotComponentTest {
 
         assertSame(IN_BLOCK, player.inBlockState);
         assertEquals(ON_POS, player.cachedOnPos);
-        assertTrue(player.scaffoldDescend);
 
         assertTrue(player.prevUsingItemFlag);
         assertEquals(120, player.lastItemUseStateChangeTick);
