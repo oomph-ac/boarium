@@ -106,9 +106,10 @@ abstract class BoarSessionBase {
     static final SimpleItemDefinition STONE = new SimpleItemDefinition("minecraft:stone", 1, false);
     static final SimpleItemDefinition ELYTRA = new SimpleItemDefinition("minecraft:elytra", 603, false);
     static final SimpleItemDefinition LEATHER_BOOTS = new SimpleItemDefinition("minecraft:leather_boots", 370, false);
+    static final SimpleItemDefinition LEATHER_LEGGINGS = new SimpleItemDefinition("minecraft:leather_leggings", 369, false);
     static final List<ItemDefinition> ITEMS = List.of(
             STONE, new SimpleItemDefinition("minecraft:shield", 387, false), new SimpleItemDefinition("minecraft:bow", 331, false),
-            ELYTRA, LEATHER_BOOTS, new SimpleItemDefinition("minecraft:bucket", 392, false), new SimpleItemDefinition("minecraft:water_bucket", 394, false));
+            ELYTRA, LEATHER_BOOTS, LEATHER_LEGGINGS, new SimpleItemDefinition("minecraft:bucket", 392, false), new SimpleItemDefinition("minecraft:water_bucket", 394, false));
 
     static Function<ClientLogin, Processor> processors;
     // Cloudburst loads Mojang's login settings from this host once in a JVM, when the proxy first binds, and every later load fails without the first cause.
