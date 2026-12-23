@@ -3330,10 +3330,115 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- next to a chunk the client does not have ----
+
+    // The player walks east into a chunk the client does not have, or into stone 6 blocks before one. The client takes the chunk as a wall, and near it no wall takes the speed (ResetHorizontalVelocitySystem::tick 104c0693c). Then it walks back west. Not flagged.
+    @ParameterizedTest(name = "stone before it: {0}")
+    @ValueSource(booleans = {false, true})
+    void walksIntoAChunkTheClientDoesNotHave(boolean stone) throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        Mover mover = new Mover(this.standing());
+        mover.wall = this.missingChunk() - (stone ? 6 : 0);
+        if (stone) {
+            this.put(this.feet.add(mover.wall - this.feet.getX(), 0, 0));
+            this.put(this.feet.add(mover.wall - this.feet.getX(), 1, 0));
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 70; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            assertEquals(mover.wall - 0.3F, mover.feet.x, 1.0E-5F);
+            assertEquals(mover.velocity.x, onLoop(this.session, () -> this.player.stateVector.velocity.x));
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // On a server that lets the client make chunks itself, the client can have a chunk the server never sent, so the player walks on into it. Not flagged.
+    @Test
+    void walksIntoAChunkTheClientCanHaveMadeItself() throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        onLoop(this.session, () -> this.player.clientSideGeneration = true);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            while (mover.feet.x < this.missingChunk() - 0.13F) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A knock-back takes a sneaking player over the edge of the floor, one block before a chunk the client does not have. The edge guard of the sneak takes that chunk as ground (SneakMovementSystem::tickEntity 104c68b44), so the player goes over the edge and falls. Not flagged.
+    @Test
+    void sneaksOverAnEdgeBeforeAChunkTheClientDoesNotHave() throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        int wall = this.missingChunk();
+        this.put(Vector3i.from(wall - 1, this.feet.getY() - 1, this.feet.getZ()), this.airRuntimeId);
+        Vec3 start = new Vec3(wall - 0.9F, this.feet.getY(), this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.wall = wall;
+        mover.floor = x -> x - 0.3 < wall - 1 ? this.feet.getY() : -64;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                if (i == 6) {
+                    this.knock(Vector3f.from(0.7F, 0, 0));
+                    mover.velocity = new Vec3(0.7F, 0, 0);
+                }
+                PlayerAuthInputPacket input = mover.fall();
+                input.getInputData().addAll(List.of(PlayerAuthInputData.SNEAKING, PlayerAuthInputData.SNEAK_DOWN));
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                }
+                this.send(input);
+            }
+            assertTrue(mover.feet.y < this.feet.getY(), "feet " + mover.feet);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks into a wall one block high in water one block deep. The client hops out over the wall, but not with a chunk it does not have within 8 blocks (MobMovementClimbOutOfLiquid::climbOutOfLiquid 105b3cd8c). Not flagged.
+    @ParameterizedTest(name = "chunks around: {0}")
+    @ValueSource(ints = {1, 0})
+    void hopsOutOfWaterOnlyWithTheChunksAroundIt(int chunksAround) throws Exception {
+        this.stand(GameType.SURVIVAL, chunksAround);
+        this.put(this.feet, this.table().defaultIndex("minecraft:water"));
+        this.put(this.feet.add(1, 0, 0));
+        Vec3 start = this.standing().add(0.19F, 0.5F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 velocity = chunksAround > 0 ? new Vec3(0, 0.3F, 0) : new Vec3(0.02F * 0.98F * 0.8F, -0.005F, 0);
+            PlayerAuthInputPacket input = this.at(new Vec3(this.feet.getX() + 0.7F, start.y, start.z), velocity);
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.HORIZONTAL_COLLISION));
+            this.send(input);
+            assertEquals(velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The first X of the chunk east of the player's
+    private int missingChunk() {
+        return ((this.feet.getX() >> 4) + 1) << 4;
+    }
+
     // ---- the stand ----
 
-    // Spawns the player in this game mode on a stone floor, and stands it there for enough inputs that Boar checks its movement.
     private void stand(GameType gameType) throws Exception {
+        this.stand(gameType, 1);
+    }
+
+    // Spawns the player in this game mode on a stone floor with this many chunks around its own, and stands it there for enough inputs that Boar checks its movement.
+    private void stand(GameType gameType, int chunksAround) throws Exception {
         this.session = this.spawn();
         this.player = this.inSurvival(this.session);
         this.readItemsOnTheClient();
@@ -3350,8 +3455,12 @@ class BoarFlightTest extends BoarSessionBase {
             this.player.setPos(new Vec3(floor.getX() + 0.5F, 1, floor.getZ() + 0.5F));
             return null;
         });
-        this.sendChunk(floor.getX() >> 4, floor.getZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
-        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getChunk(floor.getX() >> 4, floor.getZ() >> 4) != null);
+        for (int x = (floor.getX() >> 4) - chunksAround; x <= (floor.getX() >> 4) + chunksAround; x++) {
+            for (int z = (floor.getZ() >> 4) - chunksAround; z <= (floor.getZ() >> 4) + chunksAround; z++) {
+                this.sendChunk(x, z, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+            }
+        }
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getChunk((floor.getX() >> 4) + chunksAround, (floor.getZ() >> 4) + chunksAround) != null);
         this.feet = floor.add(0, 1, 0);
         for (int i = 0; i < 12; i++) {
             this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
@@ -3559,6 +3668,8 @@ class BoarFlightTest extends BoarSessionBase {
         private boolean firework;
         // The highest the feet go under the ceiling
         private float ceiling = Float.MAX_VALUE;
+        // The X of a wall that does not take the speed, next to a chunk column the client does not have
+        private int wall = Integer.MAX_VALUE;
         // The top of the floor under the box with its centre at this X
         private DoubleUnaryOperator floor = x -> 1;
 
@@ -3726,7 +3837,7 @@ class BoarFlightTest extends BoarSessionBase {
                 x = this.feet.x;
                 this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
             }
-            this.feet = new Vec3(x, y, this.feet.z + this.velocity.z);
+            this.feet = new Vec3(Math.min(x, this.wall - 0.3F), y, this.feet.z + this.velocity.z);
         }
 
         private PlayerAuthInputPacket input(PlayerAuthInputData... data) {

@@ -4740,7 +4740,7 @@ class BoarSessionTest extends BoarSessionBase {
     void startsAHorseLinkedRightAfterAPigRideAtTheHorse() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, 0);
         Vector3f pigOffset = Vector3f.from(0, 1.2F, -1);
         Vector3f pigAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), (feet.getZ() >> 4 << 4) + 0.8F);
         Vec3 pigSeat = MathUtil.seatPosition(new Vec3(pigAt), 0, pigOffset);
@@ -4763,7 +4763,7 @@ class BoarSessionTest extends BoarSessionBase {
     void startsANewHorseRideOverAMissingChunkAtTheHorse() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, 0);
         Vector3f horseAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), (feet.getZ() >> 4 << 4) - 0.5F);
         assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ())));
         this.rideASaddledHorse(session, player, horseAt);
@@ -5482,16 +5482,13 @@ class BoarSessionTest extends BoarSessionBase {
             "waterHorse,true", "boatDriver,false", "boatDriver,true", "droppedFlagHorse,false", "droppedFlagHorse,true", "alternatingFlagHorse,false",
             "alternatingFlagHorse,true", "newDriverBoat,false", "newDriverBoat,true", "buoyantBoat,false", "buoyantBoat,true", "buoyantBoatWithoutWaves,true",
             "vehicleFormHorse,false", "vehicleFormHorse,true", "saddleTakenHorse,false", "nearMountHorse,false", "seededMountHorse,false", "icyHorse,false", "honeyHorse,false",
-            "eastChunkHorse,false", "speedlessHorse,false", "unloadedChunkHorse,false"})
+            "eastChunkHorse,false", "speedlessHorse,false", "unloadedChunkHorse,false", "missingChunksHorse,true", "missingChunksBoat,true"})
     void drivesARideIntoAWallWhileTheServerMovesAndReplacesIt(String ride, boolean mitigationsOff) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
-        if (ride.equals("eastChunkHorse")) {
-            this.sendChunk((feet.getX() >> 4) + 1, feet.getZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
-            Vector3i floor = feet.add(16, -1, 0);
-            awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(floor, 0).isAir());
-        }
+        // The client does not have the chunk 4 blocks west of missingChunksHorse and missingChunksBoat, so the stone wall does not stop their speed.
+        boolean oneChunk = ride.equals("unloadedChunkHorse") || ride.startsWith("missingChunks");
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, oneChunk ? 0 : 1);
         // unloadedChunkHorse stands in the chunk east of the spawn too, which the server never sent, so no block can be put there.
         if (ride.endsWith("ChunkHorse")) {
             feet = feet.add(16, 0, 0);
@@ -5535,7 +5532,7 @@ class BoarSessionTest extends BoarSessionBase {
         long uniqueId = horse ? HORSE_UNIQUE_ID : BOAT_UNIQUE_ID;
         switch (ride) {
             case "saddledHorse", "waterHorse", "droppedFlagHorse", "alternatingFlagHorse", "vehicleFormHorse", "saddleTakenHorse", "nearMountHorse", "icyHorse", "honeyHorse",
-                 "eastChunkHorse", "unloadedChunkHorse" -> this.rideASaddledHorse(session, player, at);
+                 "eastChunkHorse", "unloadedChunkHorse", "missingChunksHorse" -> this.rideASaddledHorse(session, player, at);
             // Boar cannot tell whether the server drives a horse with no flags. The server drives the unsaddled one.
             case "flaglessHorse" -> this.rideAHorse(session, player, at);
             case "unsaddledHorse" -> this.rideAHorse(session, player, at, EntityFlag.HAS_GRAVITY);
@@ -5544,7 +5541,7 @@ class BoarSessionTest extends BoarSessionBase {
             // velocity the client claims.
             case "seededMountHorse" -> this.rideAHorse(session, player, "minecraft:horse", at, true, 2, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED,
                     EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY, EntityFlag.NO_AI);
-            case "boatDriver" -> at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
+            case "boatDriver", "missingChunksBoat" -> at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
             case "newDriverBoat" -> {
                 at = this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
                 // The server gives the boat to the empty back seat and back, so the player becomes its driver again and Boar waits for an input that claims the boat.
@@ -6220,7 +6217,7 @@ class BoarSessionTest extends BoarSessionBase {
     void startsAHorseSaddledDuringTheRideAtTheTrackedHorseWithTheSeatOverAMissingChunk() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, 0);
         Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY(), (feet.getZ() >> 4 << 4) + 0.8F);
         assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ() - 1)));
         float forwardedY = this.saddleAHorseDuringTheRide(session, player, horseAt, Vector3f.from(0, 2.4F, -1));
@@ -15215,15 +15212,24 @@ class BoarSessionTest extends BoarSessionBase {
 
     // As above, on a floor whose top is this high above Y 0
     private Vector3i standOnAFloor(Session session, int air, int floor, int ticks, float top) throws Exception {
+        return this.standOnAFloor(session, air, floor, ticks, top, 1);
+    }
+
+    // As above, with this many chunks on each side of the player's own
+    private Vector3i standOnAFloor(Session session, int air, int floor, int ticks, float top, int chunksAround) throws Exception {
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(air, floor));
-        this.server.send(chunk);
+        for (int x = chunkX - chunksAround; x <= chunkX + chunksAround; x++) {
+            for (int z = chunkZ - chunksAround; z <= chunkZ + chunksAround; z++) {
+                LevelChunkPacket chunk = new LevelChunkPacket();
+                chunk.setChunkX(x);
+                chunk.setChunkZ(z);
+                chunk.setDimension(0);
+                chunk.setSubChunksLength(1);
+                chunk.setData(stoneFloor(air, floor));
+                this.server.send(chunk);
+            }
+        }
         this.server.send(new Flush());
         Vector3i feet = Vector3i.from((chunkX << 4) + 3, 1, (chunkZ << 4) + 5);
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
