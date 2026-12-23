@@ -85,14 +85,14 @@ class BedrockItemsTest {
 
     @Test
     void readsTheItemOfAStackByName() {
-        BoarItemStack bow = BoarItemStack.of(session(List.of()), stack(BOW, 1));
+        BoarItemStack bow = game(List.of()).stack(stack(BOW, 1));
         assertTrue(bow.is(Items.BOW));
         assertSame(Items.BOW.find().orElseThrow(), bow.item());
         assertFalse(bow.isEmpty());
         // The stack of a known item is shared.
-        assertSame(bow, BoarItemStack.of(session(List.of()), stack(BOW, 64)));
+        assertSame(bow, game(List.of()).stack(stack(BOW, 64)));
 
-        BoarItemStack stone = BoarItemStack.of(session(List.of()), stack(STONE, 1));
+        BoarItemStack stone = game(List.of()).stack(stack(STONE, 1));
         assertEquals("minecraft:stone", stone.item().toString());
         assertFalse(stone.is(Items.BOW));
     }
@@ -169,37 +169,37 @@ class BedrockItemsTest {
     }
 
     @Test
-    void readsAServersOwnItemsUpToTheSessionsLimit() {
-        BoariumPlayerManager.BoariumNetworkSession session = session(List.of());
-        BoarItemStack wand = BoarItemStack.of(session, stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1));
+    void readsAServersOwnItemsUpToTheGamesLimit() {
+        BedrockGameItems game = game(List.of());
+        BoarItemStack wand = game.stack(stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1));
         assertFalse(wand.isEmpty());
         assertEquals("cubecraft:wand", wand.item().toString());
         assertFalse(wand.item().isBlock());
-        assertSame(wand.item(), BoarItemStack.of(session, stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item());
-        // Another session has its own item of the name.
-        assertFalse(wand.item().is(BoarItemStack.of(session(List.of()), stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item()));
+        assertSame(wand.item(), game.stack(stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item());
+        // Another game has its own item of the name.
+        assertFalse(wand.item().is(game(List.of()).stack(stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item()));
 
-        for (int i = 1; i < BedrockItems.SessionItems.OWN_LIMIT; i++) {
-            BoarItemStack.of(session, stack(new SimpleItemDefinition("cubecraft:item_" + i, 3000 + i, true), 1));
+        for (int i = 1; i < BedrockGameItems.OWN_LIMIT; i++) {
+            game.stack(stack(new SimpleItemDefinition("cubecraft:item_" + i, 3000 + i, true), 1));
         }
-        BoarItemStack over = BoarItemStack.of(session, stack(new SimpleItemDefinition("cubecraft:one_too_many", 9000, true), 1));
+        BoarItemStack over = game.stack(stack(new SimpleItemDefinition("cubecraft:one_too_many", 9000, true), 1));
         assertSame(BedrockItems.UNKNOWN, over.item());
         assertFalse(over.isEmpty());
-        assertSame(wand.item(), BoarItemStack.of(session, stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item());
+        assertSame(wand.item(), game.stack(stack(new SimpleItemDefinition("cubecraft:wand", 2000, true), 1)).item());
     }
 
     // A 26.60 client's poplar sign is the item every version shares, and places the shared poplar standing sign; a 1.26.30 client has no poplar sign, so there it is the server's own item.
     @Test
-    void readsTheItemsOfTheSessionsVersion() {
+    void readsTheItemsOfTheClientsVersion() {
         ItemDefinition poplarSign = new SimpleItemDefinition("minecraft:poplar_sign", 2000, false);
-        BoariumPlayerManager.BoariumNetworkSession v26_60 = session(2225, List.of(poplarSign), new StartGamePacket());
-        Item sign = BoarItemStack.of(v26_60, stack(poplarSign, 1)).item();
+        BedrockGameItems v26_60 = game(2225, List.of(poplarSign), new StartGamePacket());
+        Item sign = v26_60.stack(stack(poplarSign, 1)).item();
         assertSame(BedrockItems.forProtocol(2225).items.get("minecraft:poplar_sign"), sign);
         assertSame(BedrockItems.forProtocol(2168).items.get("minecraft:poplar_sign"), sign);
         assertTrue(sign.isBlock());
         assertSame(BedrockBlock.named("minecraft:poplar_standing_sign"), BlockMappings.get().getItemToBlock().get(sign));
 
-        Item own = BoarItemStack.of(session(List.of(poplarSign)), stack(poplarSign, 1)).item();
+        Item own = game(List.of(poplarSign)).stack(stack(poplarSign, 1)).item();
         assertNotSame(sign, own);
         assertNull(BlockMappings.get().getItemToBlock().get(own));
     }
@@ -209,7 +209,7 @@ class BedrockItemsTest {
     void placesTheCustomBlocksOfAServersOwnItems() {
         StartGamePacket startGame = startGame(customBlock("cubecraft:item_marble"), customBlock("minecraft:item_marble"));
         NbtMap marblePlacer = NbtMap.builder().putString("block", "cubecraft:item_marble").putList("use_on", NbtType.COMPOUND).build();
-        BoariumPlayerManager.BoariumNetworkSession session = session(List.of(
+        BedrockGameItems game = game(List.of(
                 new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.NONE, false, null),
                 blockPlacer("cubecraft:chisel", 2101, marblePlacer),
                 blockPlacer("cubecraft:picky_chisel", 2102, marblePlacer.toBuilder().putList("use_on", NbtType.STRING, "minecraft:stone").build()),
@@ -218,31 +218,31 @@ class BedrockItemsTest {
                 blockPlacer("cubecraft:missing_chisel", 2105, NbtMap.builder().putString("block", "cubecraft:no_such_block").build()),
                 new SimpleItemDefinition("cubecraft:no_such_block", -601, ItemVersion.NONE, false, null),
                 new SimpleItemDefinition("minecraft:item_marble", -602, ItemVersion.NONE, false, null)), startGame);
-        Block marble = placed(session, "cubecraft:item_marble");
+        Block marble = placed(game, "cubecraft:item_marble");
         assertNotNull(marble);
         assertEquals("cubecraft:item_marble", marble.toString());
         assertTrue(marble.defaultBlockState(Vector3i.ZERO, 0).is(marble));
         assertTrue(marble.defaultBlockState(Vector3i.ZERO, 0).intermediaryId() >= BedrockBlockUnion.get().table().paletteSize());
-        assertSame(marble, placed(session, "cubecraft:chisel"));
+        assertSame(marble, placed(game, "cubecraft:chisel"));
         // The client places these blocks, so Boar counts the items down, but it does not place them: only on the blocks use_on lists, a vanilla block, a custom block in the minecraft namespace.
-        assertPlacesUnknownBlock(session, "cubecraft:picky_chisel");
-        assertPlacesUnknownBlock(session, "cubecraft:odd_chisel");
-        assertPlacesUnknownBlock(session, "cubecraft:stone_chisel");
-        assertPlacesUnknownBlock(session, "minecraft:item_marble");
+        assertPlacesUnknownBlock(game, "cubecraft:picky_chisel");
+        assertPlacesUnknownBlock(game, "cubecraft:odd_chisel");
+        assertPlacesUnknownBlock(game, "cubecraft:stone_chisel");
+        assertPlacesUnknownBlock(game, "minecraft:item_marble");
         // The client places no block that its palette lacks.
-        assertPlacesNothing(session, "cubecraft:missing_chisel");
-        assertPlacesNothing(session, "cubecraft:no_such_block");
+        assertPlacesNothing(game, "cubecraft:missing_chisel");
+        assertPlacesNothing(game, "cubecraft:no_such_block");
 
-        // Another session of the same server has its own items, which place the same block.
-        BoariumPlayerManager.BoariumNetworkSession other = session(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.NONE, false, null)), startGame);
+        // Another game on the same server has its own items, which place the same block.
+        BedrockGameItems other = game(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.NONE, false, null)), startGame);
         assertSame(marble, placed(other, "cubecraft:item_marble"));
         // The client makes a data-driven or legacy item of the block's name another item, and the block's item gets another name.
-        assertPlacesNothing(session(List.of(blockPlacer("cubecraft:item_marble", 2106, NbtMap.EMPTY)), startGame), "cubecraft:item_marble");
-        assertPlacesNothing(session(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.DATA_DRIVEN, true, NbtMap.EMPTY)), startGame), "cubecraft:item_marble");
-        assertPlacesNothing(session(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, false)), startGame), "cubecraft:item_marble");
+        assertPlacesNothing(game(List.of(blockPlacer("cubecraft:item_marble", 2106, NbtMap.EMPTY)), startGame), "cubecraft:item_marble");
+        assertPlacesNothing(game(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.DATA_DRIVEN, true, NbtMap.EMPTY)), startGame), "cubecraft:item_marble");
+        assertPlacesNothing(game(List.of(new SimpleItemDefinition("cubecraft:item_marble", -600, false)), startGame), "cubecraft:item_marble");
         // Unless its minecraft:block_placer replaces the block's item
         NbtMap replacing = NbtMap.builder().putString("block", "cubecraft:item_marble").putBoolean("replace_block_item", true).build();
-        assertSame(marble, placed(session(List.of(blockPlacer("cubecraft:item_marble", 2107, replacing)), startGame), "cubecraft:item_marble"));
+        assertSame(marble, placed(game(List.of(blockPlacer("cubecraft:item_marble", 2107, replacing)), startGame), "cubecraft:item_marble"));
     }
 
     // The client sets the states of a custom block's traits as it places it, which Boar does not, so Boar places the block only when those states do not change its collision.
@@ -254,54 +254,52 @@ class BedrockItemsTest {
                 .putCompound("components", NbtMap.builder().putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", false).putList("boxes", NbtType.COMPOUND).build()).build()).build();
         BlockPropertyData gate = new BlockPropertyData("cubecraft:item_gate", withTraits(customBlock("cubecraft:item_gate"), cardinal).getProperties().toBuilder()
                 .putList("permutations", NbtType.COMPOUND, open).putInt("molangVersion", 12).build());
-        BoariumPlayerManager.BoariumNetworkSession session = session(List.of(
+        BedrockGameItems game = game(List.of(
                 new SimpleItemDefinition("cubecraft:item_log", -600, ItemVersion.NONE, false, null),
                 new SimpleItemDefinition("cubecraft:item_gate", -601, ItemVersion.NONE, false, null),
                 blockPlacer("cubecraft:gate_placer", 2108, NbtMap.builder().putString("block", "cubecraft:item_gate").build())), startGame(log, gate));
-        assertNotNull(placed(session, "cubecraft:item_log"));
-        assertPlacesUnknownBlock(session, "cubecraft:item_gate");
-        assertPlacesUnknownBlock(session, "cubecraft:gate_placer");
+        assertNotNull(placed(game, "cubecraft:item_log"));
+        assertPlacesUnknownBlock(game, "cubecraft:item_gate");
+        assertPlacesUnknownBlock(game, "cubecraft:gate_placer");
     }
 
     @Test
-    void placesNoCustomBlockWithAnItemPastTheSessionsLimit() {
+    void placesNoCustomBlockWithAnItemPastTheGamesLimit() {
         List<ItemDefinition> items = new ArrayList<>();
-        for (int i = 0; i < BedrockItems.SessionItems.OWN_LIMIT; i++) {
+        for (int i = 0; i < BedrockGameItems.OWN_LIMIT; i++) {
             items.add(new SimpleItemDefinition("cubecraft:filler_" + i, 3000 + i, true));
         }
         items.add(new SimpleItemDefinition("cubecraft:item_marble", -600, ItemVersion.NONE, false, null));
-        BoariumPlayerManager.BoariumNetworkSession session = session(items, startGame(customBlock("cubecraft:item_marble")));
-        for (int i = 0; i < BedrockItems.SessionItems.OWN_LIMIT; i++) {
-            placed(session, "cubecraft:filler_" + i);
+        BedrockGameItems game = game(items, startGame(customBlock("cubecraft:item_marble")));
+        for (int i = 0; i < BedrockGameItems.OWN_LIMIT; i++) {
+            placed(game, "cubecraft:filler_" + i);
         }
-        assertPlacesNothing(session, "cubecraft:item_marble");
-        assertSame(BedrockItems.UNKNOWN, BoarItemStack.of(session, stack(items.getLast(), 1)).item());
+        assertPlacesNothing(game, "cubecraft:item_marble");
+        assertSame(BedrockItems.UNKNOWN, game.stack(stack(items.getLast(), 1)).item());
     }
 
     @Test
     void readsAirAndNoItemsAsEmpty() {
-        assertTrue(BoarItemStack.of(session(List.of()), ItemData.AIR).isEmpty());
+        assertTrue(game(List.of()).stack(ItemData.AIR).isEmpty());
         // A server's own air, as in its item list
-        assertTrue(BoarItemStack.of(session(List.of()), stack(new SimpleItemDefinition("minecraft:air", -158, false), 1)).isEmpty());
-        assertTrue(BoarItemStack.of(session(List.of()), stack(BOW, 0)).isEmpty());
-        assertFalse(BoarItemStack.of(session(List.of()), ItemData.AIR).is(Items.BOW));
+        assertTrue(game(List.of()).stack(stack(new SimpleItemDefinition("minecraft:air", -158, false), 1)).isEmpty());
+        assertTrue(game(List.of()).stack(stack(BOW, 0)).isEmpty());
+        assertFalse(game(List.of()).stack(ItemData.AIR).is(Items.BOW));
     }
 
     @Test
     void givesABucketTheServersRuntimeId() {
-        BoariumPlayerManager.BoariumNetworkSession session = session(List.of(STONE, BUCKET, WATER_BUCKET));
-        BoarItemStack water = BoarItemStack.of(session, Items.WATER_BUCKET, 1);
-        assertTrue(water.is(Items.WATER_BUCKET));
-        ItemData data = water.toItemData(session);
+        BedrockGameItems game = game(List.of(STONE, BUCKET, WATER_BUCKET));
+        ItemData data = game.data(Items.WATER_BUCKET, 1);
         assertSame(WATER_BUCKET, data.getDefinition());
         assertEquals(1, data.getCount());
         assertEquals(0, data.getDamage());
         assertEquals(0, data.getBlockDefinition().getRuntimeId());
         // Boar reads its own bucket again as a slot of the player's inventory.
-        assertTrue(BoarItemStack.of(session, data).is(Items.WATER_BUCKET));
+        assertTrue(game.stack(data).is(Items.WATER_BUCKET));
 
         // A server without lava buckets
-        assertSame(ItemData.AIR, BoarItemStack.of(session, Items.LAVA_BUCKET, 1).toItemData(session));
+        assertSame(ItemData.AIR, game.data(Items.LAVA_BUCKET, 1));
     }
 
     @Test
@@ -313,19 +311,18 @@ class BedrockItemsTest {
         assertEquals(BedrockItems.REFERENCES.size() - 3, missing.size());
     }
 
-    private static BoariumPlayerManager.BoariumNetworkSession session(List<ItemDefinition> items) {
-        return session(items, new StartGamePacket());
+    private static BedrockGameItems game(List<ItemDefinition> items) {
+        return game(items, new StartGamePacket());
     }
 
-    // A session whose client was sent this StartGame
-    private static BoariumPlayerManager.BoariumNetworkSession session(List<ItemDefinition> items, StartGamePacket startGame) {
-        return session(1001, items, startGame);
+    // The items of a client that was sent this StartGame
+    private static BedrockGameItems game(List<ItemDefinition> items, StartGamePacket startGame) {
+        return game(1001, items, startGame);
     }
 
-    // A session of a client on this protocol
-    private static BoariumPlayerManager.BoariumNetworkSession session(int protocol, List<ItemDefinition> items, StartGamePacket startGame) {
-        BedrockItems.SessionItems sessionItems = new BedrockItems.SessionItems(BedrockItems.forProtocol(protocol), Definitions.items(items), Definitions.ANY_BLOCK, BedrockPalette.mappingInfo(BedrockBlockTable.forProtocol(protocol), startGame));
-        return new BoariumPlayerManager.BoariumNetworkSession(null, 0, sessionItems);
+    // The items of a client on this protocol
+    private static BedrockGameItems game(int protocol, List<ItemDefinition> items, StartGamePacket startGame) {
+        return new BedrockGameItems(BedrockItems.forProtocol(protocol), Definitions.items(items), BedrockPalette.mappingInfo(BedrockBlockTable.forProtocol(protocol), startGame));
     }
 
     private static StartGamePacket startGame(BlockPropertyData... blocks) {
@@ -349,13 +346,13 @@ class BedrockItemsTest {
         return new BlockPropertyData(block.getName(), block.getProperties().toBuilder().putList("traits", NbtType.COMPOUND, traits).build());
     }
 
-    private static Item ownItem(BoariumPlayerManager.BoariumNetworkSession session, String name) {
-        return BoarItemStack.of(session, stack(session.items().definitions.getDefinition(name), 1)).item();
+    private static Item ownItem(BedrockGameItems game, String name) {
+        return game.stack(stack(game.definitions.getDefinition(name), 1)).item();
     }
 
-    // The block Boar places with a session's own item of this name, or null
-    private static Block placed(BoariumPlayerManager.BoariumNetworkSession session, String name) {
-        Item item = ownItem(session, name);
+    // The block Boar places with the server's own item of this name, or null
+    private static Block placed(BedrockGameItems game, String name) {
+        Item item = ownItem(game, name);
         Block block = BlockMappings.get().getItemToBlock().get(item);
         if (block != null) {
             assertTrue(item.isBlock(), name);
@@ -364,18 +361,18 @@ class BedrockItemsTest {
     }
 
     // A block item without a block, whose placement Boar counts but does not make
-    private static void assertPlacesUnknownBlock(BoariumPlayerManager.BoariumNetworkSession session, String name) {
-        assertTrue(ownItem(session, name).isBlock(), name);
-        assertNull(placed(session, name), name);
+    private static void assertPlacesUnknownBlock(BedrockGameItems game, String name) {
+        assertTrue(ownItem(game, name).isBlock(), name);
+        assertNull(placed(game, name), name);
     }
 
-    private static void assertPlacesNothing(BoariumPlayerManager.BoariumNetworkSession session, String name) {
-        assertFalse(ownItem(session, name).isBlock(), name);
-        assertNull(placed(session, name), name);
+    private static void assertPlacesNothing(BedrockGameItems game, String name) {
+        assertFalse(ownItem(game, name).isBlock(), name);
+        assertNull(placed(game, name), name);
     }
 
     private static Item item(String name) {
-        return BoarItemStack.of(session(List.of()), stack(new SimpleItemDefinition(name, 0, false), 1)).item();
+        return game(List.of()).stack(stack(new SimpleItemDefinition(name, 0, false), 1)).item();
     }
 
     private static void assertPlaces(String name, String block) {

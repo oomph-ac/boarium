@@ -3,8 +3,11 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.content.GameContent;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
 import ac.oomph.boarium.boar.blocks.BedrockPalette;
+import ac.oomph.boarium.protocol.Definitions;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,7 +17,7 @@ class BedrockContentProviderTest {
     private static final int PROTOCOL = BedrockBlockTable.get().protocol();
 
     private static GameContent.BreakMode breakMode(StartGamePacket startGame) {
-        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(PROTOCOL, startGame));
+        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(PROTOCOL, startGame, Definitions.items(List.of())));
         BedrockPalette.release(content.blocks());
         return content.breakMode();
     }
@@ -30,13 +33,5 @@ class BedrockContentProviderTest {
         StartGamePacket legacy = new StartGamePacket();
         assertEquals(GameContent.BreakMode.LEGACY, breakMode(legacy));
         assertFalse(legacy.isServerAuthoritativeBlockBreaking());
-    }
-
-    // Content made without a StartGame, as Boar's own player manager makes it, has no break mode.
-    @Test
-    void contentWithoutAStartGameHasAnUnknownBreakMode() {
-        GameContent content = new GameContent(BedrockPalette.mappingInfo(new StartGamePacket()));
-        BedrockPalette.release(content.blocks());
-        assertEquals(GameContent.BreakMode.UNKNOWN, content.breakMode());
     }
 }
