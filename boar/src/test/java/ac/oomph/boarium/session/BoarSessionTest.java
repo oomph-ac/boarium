@@ -8684,8 +8684,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // As above, on a floor whose top is at Y 256. There the eyes the client sends round to a float step, and Boar puts the feet 0.000015 inside the stone. The first move
-    // after the freeze asks for no Y and only lifts the box out of that step, which is no vertical collision: the player keeps the ground. Boar flags nothing and corrects nothing.
+    // As above, on a floor whose top is at Y 256. There the eyes the client sends round to a float step, so a landing Boar does not predict leaves Boar's feet 0.000015 inside the stone. The first move after the freeze asks for no Y and only lifts the box out of that step, which is no vertical collision: the player keeps the ground. Boar flags nothing and corrects nothing.
     @Test
     void keepsTheGroundAfterAFreezeOnAHighFloor() throws Exception {
         Session session = this.spawn();
@@ -8702,17 +8701,17 @@ class BoarSessionTest extends BoarSessionBase {
                 velocity = velocity.multiply(0.546F, 1, 0.546F);
                 this.toServer(heldForwardAt(Vector3f.from(x, eyes, feet.getZ() + 0.5F), Vector3f.from(velocity.x, -0.0784F, 0), tick), toClient);
             }
+            float stop = this.hopsUnpredicted(session, player, Vector3f.from(x, eyes, feet.getZ() + 0.5F), 12, toClient);
             this.serverFlags(true, false);
             awaitOnLoop(session, player::isImmobile);
-            float stop = x;
-            assertTrue(onLoop(session, () -> player.stateVector.position.y) < feet.getY(), "Boar's feet are not inside the floor");
-            for (int tick = 12; tick < 16; tick++) {
+            for (int tick = 14; tick < 18; tick++) {
                 this.toServer(heldForwardAt(Vector3f.from(stop, eyes, feet.getZ() + 0.5F), Vector3f.ZERO, tick), toClient);
             }
             this.serverFlags(false, false);
             awaitOnLoop(session, () -> !player.isImmobile());
+            x = stop;
             velocity = Vec3.ZERO.clone();
-            for (int tick = 16; tick < 26; tick++) {
+            for (int tick = 18; tick < 28; tick++) {
                 velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
                 x += velocity.x;
                 velocity = velocity.multiply(0.546F, 1, 0.546F);
@@ -9053,9 +9052,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // After the teleport above, the player walks off the stone step and on along the floor. Its box now comes from its own moves and stands on the floor, while Boar's
-    // feet are one float step inside it. The server then freezes it and frees it, and it walks on along the ground as in keepsTheGroundAfterAFreezeOnAHighFloor. Boar
-    // flags nothing and corrects nothing.
+    // After the teleport above, the player walks off the stone step and on along the floor, so its box comes from its own moves. A landing Boar does not predict then leaves Boar's feet one float step inside the floor. The server then freezes it and frees it, and it walks on as in keepsTheGroundAfterAFreezeOnAHighFloor. Boar flags nothing and corrects nothing.
     @Test
     void keepsTheGroundAfterAFreezeThatFollowsAWalkAfterATeleport() throws Exception {
         Session session = this.spawn();
@@ -9066,16 +9063,17 @@ class BoarSessionTest extends BoarSessionBase {
         List<String> violations = this.violationsWhile(player, () -> {
             this.teleportsOnto(session, player, target, 6, toClient);
             float x = this.walksOffTheStoneStep(target, 7, toClient);
+            assertFalse(onLoop(session, () -> player.boxFromPosition), "the box still comes from the teleport");
+            x = this.hopsUnpredicted(session, player, Vector3f.from(x, target.getY(), target.getZ()), 17, toClient);
             this.serverFlags(true, false);
             awaitOnLoop(session, player::isImmobile);
-            for (int tick = 17; tick < 21; tick++) {
+            for (int tick = 19; tick < 23; tick++) {
                 this.toServer(heldForwardAt(Vector3f.from(x, target.getY(), target.getZ()), Vector3f.ZERO, tick), toClient);
             }
-            assertTrue(onLoop(session, () -> player.stateVector.position.y) < 256, "Boar's feet are not inside the stone");
             this.serverFlags(false, false);
             awaitOnLoop(session, () -> !player.isImmobile());
             Vec3 velocity = Vec3.ZERO.clone();
-            for (int tick = 21; tick < 31; tick++) {
+            for (int tick = 23; tick < 33; tick++) {
                 velocity = velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F, -90));
                 x += velocity.x;
                 velocity = velocity.multiply(0.546F, 1, 0.546F);
@@ -9237,6 +9235,22 @@ class BoarSessionTest extends BoarSessionBase {
             velocity = velocity.multiply(0.546F, 1, 0.546F);
             this.toServer(heldForwardAt(Vector3f.from(x, eyes.getY(), eyes.getZ()), Vector3f.from(velocity.x, -0.0784F, 0), tick++), toClient);
         }
+        return x;
+    }
+
+    // Goes on with a walk east along the floor at Y 256, from these eyes, with a hop of 0.1 in two inputs that Boar does not predict, as after a dimension change. Boar takes the feet of the landing from the eyes, one float step inside the floor. Returns the X the hop ends at.
+    private float hopsUnpredicted(Session session, BoarPlayer player, Vector3f eyes, long tick, List<BedrockPacket> toClient) throws Exception {
+        assertEquals(256, onLoop(session, () -> player.stateVector.position.y));
+        float x = eyes.getX();
+        for (float y : new float[]{0.1F, 0}) {
+            onLoop(session, () -> {
+                player.sinceLoadingScreen = 0;
+                return null;
+            });
+            x += 0.2158F;
+            this.toServer(heldForwardAt(Vector3f.from(x, eyes.getY() + y, eyes.getZ()), Vector3f.from(0.1178F, -0.0784F, 0), tick++), toClient);
+        }
+        assertTrue(onLoop(session, () -> player.stateVector.position.y) < 256, "Boar's feet are not inside the floor");
         return x;
     }
 
