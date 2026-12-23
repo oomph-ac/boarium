@@ -284,8 +284,9 @@ class CheckedVersionsTest {
         this.server.send(new Flush());
         awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(origin, 0).isAir());
         assertBlock(session, player, origin, "minecraft:stone", stone);
-        assertBlock(session, player, origin.add(FENCE), "unknown block", spike);
         Vector3i at = origin.add(FENCE);
+        assertEquals("unknown block", onLoop(session, () -> player.compensatedWorld.getBlockState(at, 0).block().toString()));
+        assertEquals(spike, onLoop(session, () -> player.compensatedWorld.getRawBlockAt(at.getX(), at.getY(), at.getZ(), 0)));
         List<Box> boxes = onLoop(session, () -> player.compensatedWorld.getBlockState(at, 0).findCollision(player, at, null, false));
         assertEquals(List.of(new Box(at.getX(), at.getY(), at.getZ(), at.getX() + 1, at.getY() + 1, at.getZ() + 1)).toString(), boxes.toString());
         Fault fault = TestBoar.expectFault("unknown block runtime ID");

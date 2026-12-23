@@ -4,14 +4,12 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
 import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
 import ac.boar.anticheat.content.GameContent;
-import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.BoarPlayerManager;
 import ac.boar.anticheat.player.accessor.EntityAccessor;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
-import ac.boar.anticheat.player.accessor.WorldAccessor;
 import ac.boar.api.anticheat.model.NetworkSession;
 import ac.boar.mappings.entity.Entity;
 import ac.boar.protocol.BoarBatchAcknowledger;
@@ -23,13 +21,11 @@ import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.session.Session;
 import io.netty.channel.Channel;
 import io.netty.util.ReferenceCountUtil;
-import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
-import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.jose4j.json.JsonUtil;
 import org.jose4j.lang.JoseException;
 import org.slf4j.Logger;
@@ -42,7 +38,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Boar's players, one for each boarium session that reached its StartGame.
@@ -90,8 +85,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     @Override
     public BoarPlayer add(Session session) {
         BoarPlayer player = super.add(session);
-        // The compensated world is made with the player, after its world accessor.
-        ((CompensatedWorldAccessor) player.getWorldAccessor()).player = player;
         ((InventoryTracker) player.getInventoryAccessor()).player = player;
         ((PlayerEntity) player.getEntity()).player = player;
         BedrockPalette.reportTo(player.gameContent.blocks(), player);
@@ -120,11 +113,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
             throw new IllegalStateException("A player is added only with its StartGame");
         }
         return content;
-    }
-
-    @Override
-    protected WorldAccessor createWorldAccessor(Session session) {
-        return new CompensatedWorldAccessor();
     }
 
     @Override
@@ -257,13 +245,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
                 return;
             }
             BoarPlayer player = this.players.get(this.session);
-            // Boar resends layer 1 as water only under a state it thinks is waterlogged, but a Bedrock block keeps its water in layer 1 and not in its state, so the resend takes what Boar's world holds in layer 1 instead.
-            if (player != null && packet instanceof UpdateBlockPacket update && update.getDataLayer() == 1) {
-                update.setDefinition(player.compensatedWorld.getBlockState(update.getBlockPosition(), 1).definition(player));
-            }
-            // Boar has no runtime ID for a block of UNKNOWN_ID, so the client keeps the block it has there.
-            boolean unknownBlock = packet instanceof UpdateBlockPacket update && BedrockPalette.isUnknown(update.getDefinition());
-            if (player != null && !unknownBlock && BoarProcessor.passes(player, packet, BoarPacketContext.Sender.BOAR)) {
+            if (player != null && BoarProcessor.passes(player, packet, BoarPacketContext.Sender.BOAR)) {
                 this.session.sendToClient(packet, immediately);
                 if (!immediately) {
                     ((AckTransport) player.getAckTransport()).flushLater();
@@ -276,16 +258,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         @Override
         public Channel getChannel() {
             return this.session.client().session().getPeer().getChannel();
-        }
-    }
-
-    // Boar's own compensated world, which exists once the player does.
-    private static final class CompensatedWorldAccessor implements WorldAccessor {
-        private BoarPlayer player;
-
-        @Override
-        public BoarBlockState blockStateAt(Vector3i position, int layer) {
-            return this.player.compensatedWorld.getBlockState(position, layer);
         }
     }
 
