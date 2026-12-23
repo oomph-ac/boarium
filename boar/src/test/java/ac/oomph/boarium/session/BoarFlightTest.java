@@ -1082,6 +1082,215 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.certainVelocity != null);
     }
 
+    // ---- climbs ----
+
+    // The player climbs a vine, by walking into the wall behind it or with the jump held, and the server knocks it 0.4 up. The wall sets the velocity to 0.2 after the move, so the knock-back moves the player for one tick (MobMovementClimb::tickAutoClimbingMob 105b3bc3c). The jump sets it to 0.2 before the move, so the knock-back is lost, also with water in the vine or lava beside it (MobJumpSystem::doMobJumpSystem 104af4e4c). Not flagged.
+    @ParameterizedTest(name = "jump {0}, {1}")
+    @CsvSource({"false,air,0.4", "true,air,0.2", "true,water,0.2", "true,lava,0.2"})
+    void takesAKnockBackOnAVine(boolean jump, String medium, float knocked) throws Exception {
+        assertEquals(List.of(), this.climbsAVine(jump, medium, 0.4F, knocked));
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a vine by walking into the wall behind it, and goes on up when the server knocks it 0.4 down. Flagged.
+    @Test
+    void flagsAClimbThatIgnoresAKnockBack() throws Exception {
+        assertFalse(this.climbsAVine(false, "air", -0.4F, 0.2F).isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a vine, plain, flooded or beside lava, 0.2 in each input, but 0 in the first when it walks into the wall. Before the 6th input the server knocks it by knock, and that input moves it by knocked. Returns the flags.
+    private List<String> climbsAVine(boolean jump, String medium, float knock, float knocked) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 2, 0));
+        for (int y = 3; y < 8; y++) {
+            this.put(this.feet.add(1, y, 0));
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+            if (medium.equals("water")) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+            }
+        }
+        for (int y = 3; medium.equals("lava") && y < 11; y++) {
+            this.put(this.feet.add(0, y, 1), this.table().defaultIndex("minecraft:lava"));
+        }
+        Vec3 start = this.standing().add(0.2F, 3, medium.equals("lava") ? 0.3F : 0);
+        this.teleport(start);
+        return this.flagsWhile(() -> {
+            Vec3 feet = start;
+            for (int i = 0; i < 8; i++) {
+                if (i == 5) {
+                    this.knock(Vector3f.from(0, knock, 0));
+                }
+                feet = feet.add(0, i == 5 ? knocked : jump || i > 0 ? 0.2F : 0, 0);
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, jump ? (0.2F - 0.08F) * 0.98F : 0.2F, 0));
+                if (jump) {
+                    input.getInputData().add(PlayerAuthInputData.JUMPING);
+                } else {
+                    input.setMotion(Vector2f.from(0, 1));
+                    input.setRawMoveVector(Vector2f.from(0, 1));
+                    input.setAnalogMoveVector(Vector2f.from(0, 1));
+                    input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.HORIZONTAL_COLLISION));
+                }
+                this.send(input);
+            }
+            return null;
+        });
+    }
+
+    // The player holds the jump in the input that takes a teleport into a vine, and then lets go. The client runs the jump in that input but not the move, so the climb's 0.2 moves the player in the next one. Not flagged.
+    @Test
+    void climbsAfterATeleportIntoAVineWithTheJumpHeld() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 3; y < 6; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+        }
+        Vec3 start = this.standing().add(0, 3, 0);
+        this.teleport(start, PlayerAuthInputData.JUMPING);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float rise = 0.2F;
+            for (int i = 0; i < 4; i++) {
+                feet = feet.add(0, rise, 0);
+                rise = (rise - 0.08F) * 0.98F;
+                this.send(this.at(feet, new Vec3(0, rise, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player flies up with the jump held, also in the input that takes a teleport into a vine. A flying player does not climb, so it flies on from rest. Not flagged.
+    @Test
+    void fliesOnAfterATeleportIntoAVineWithTheJumpHeld() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 3; y < 6; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        Mover mover = this.takeOff();
+        mover.feet = this.standing().add(0, 3, 0);
+        mover.velocity = Vec3.ZERO;
+        this.teleport(mover.feet, PlayerAuthInputData.JUMPING, PlayerAuthInputData.WANT_UP);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player sinks in powder snow in leather boots, and the server knocks it 0.4 down. It can climb there, so the fall is limited to 0.2 a tick (DefaultMoveSystems::doDefaultMoveSystems 105144964), which the snow makes 1.5 times as much. Not flagged.
+    @Test
+    void limitsTheFallInPowderSnowInLeatherBoots() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearLeatherBoots();
+        for (int y = 0; y < 6; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:powder_snow"));
+        }
+        Vec3 start = this.standing().add(0, 4.9F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            float fall = -0.08F * 0.98F;
+            Vec3 feet = start;
+            for (int i = 0; i < 5; i++) {
+                if (i == 1) {
+                    this.knock(Vector3f.from(0, -0.4F, 0));
+                }
+                feet = feet.add(0, i == 0 ? 0 : (i == 1 ? -0.2F : fall) * 1.5F, 0);
+                this.send(this.at(feet, new Vec3(0, fall, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a vine over powder snow with the jump and the sneak held. The sneak through powder snow sets the velocity to -0.15 before the jump sets it to 0.2, so the player rises.
+    @Test
+    void climbsAVineOverPowderSnowWhileSneaking() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 2, 0), this.table().defaultIndex("minecraft:powder_snow"));
+        for (int y = 3; y < 6; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+        }
+        Vec3 start = this.standing().add(0, 3, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 1; i <= 4; i++) {
+                PlayerAuthInputPacket input = this.at(start.add(0, i * 0.2F, 0), new Vec3(0, (0.2F - 0.08F) * 0.98F, 0));
+                input.getInputData().addAll(List.of(PlayerAuthInputData.JUMPING, PlayerAuthInputData.SNEAKING));
+                if (i == 1) {
+                    input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player holds the jump in the middle of a scaffolding column. It rises 0.15 in each input, and with the sneak held too it sinks 0.15 (ScaffoldingActionSystemImpl::doScaffoldingActionSystem 104bf508c). Boar flags only a rise with the sneak held.
+    @ParameterizedTest(name = "sneak {0}, moves {1}")
+    @CsvSource({"false,0.15,false", "true,-0.15,false", "true,0.15,true"})
+    void movesInScaffoldingWithTheJumpHeld(boolean sneak, float move, boolean flagged) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:scaffolding"));
+        }
+        Vec3 start = this.standing().add(0, 3.3F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            for (int i = 0; i < 5; i++) {
+                // The input that takes the teleport sets no scaffolding flags, so the first input after it has none.
+                float moved = i == 0 ? 0 : move;
+                feet = feet.add(0, moved, 0);
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, moved < 0 ? moved * 0.98F : (moved - 0.08F) * 0.98F, 0));
+                input.getInputData().add(PlayerAuthInputData.JUMPING);
+                if (sneak) {
+                    input.getInputData().add(PlayerAuthInputData.SNEAKING);
+                    input.getInputData().add(PlayerAuthInputData.WANT_DOWN);
+                    if (i == 0) {
+                        input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                    }
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(flagged, !flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // The player jumps with a sprint while it stands in a vine. The jump is a climb, so it rises 0.2 and gets no 0.2 push of a sprint jump.
+    @Test
+    void sprintJumpsInAVineAtItsFoot() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 2, 0));
+        this.put(this.feet.add(0, 3, 0), this.table().defaultIndex("minecraft:vine"));
+        Vec3 start = this.standing().add(0, 3, 0);
+        this.teleport(start);
+        for (int i = 0; i < 3; i++) {
+            this.send(this.at(start, new Vec3(0, -0.0784F, 0)));
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            float walk = MathUtil.getInputVector(new Vec3(0, 0, 0.98F), 0.1F * 1.3F, -90).x;
+            PlayerAuthInputPacket input = this.at(start.add(walk, 0.2F, 0), new Vec3(walk * 0.6F * 0.91F, (0.2F - 0.08F) * 0.98F, 0));
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.START_JUMPING, PlayerAuthInputData.START_SPRINTING, PlayerAuthInputData.SPRINTING, PlayerAuthInputData.SPRINT_DOWN));
+            this.send(input);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- inputs Boar does not predict ----
 
     // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
@@ -1991,13 +2200,7 @@ class BoarFlightTest extends BoarSessionBase {
     void climbsThroughALongRunOfExemptInputs(String climb) throws Exception {
         this.stand(GameType.SURVIVAL);
         if (climb.equals("minecraft:powder_snow")) {
-            InventoryContentPacket armor = new InventoryContentPacket();
-            armor.setContainerId(ContainerId.ARMOR);
-            armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).build()));
-            this.server.send(armor);
-            this.server.send(new Flush());
-            this.answerLatencyAfter(InventoryContentPacket.class);
-            awaitOnLoop(this.session, () -> !this.player.compensatedInventory.armorContainer.get(3).isEmpty());
+            this.wearLeatherBoots();
             for (int y = 0; y < 6; y++) {
                 this.put(this.feet.add(0, y, 0), this.table().defaultIndex(climb));
             }
@@ -2594,13 +2797,7 @@ class BoarFlightTest extends BoarSessionBase {
     void standsOnABlockHighInTheWorld(String block, int y) throws Exception {
         this.stand(GameType.SURVIVAL);
         if (block.equals("minecraft:powder_snow")) {
-            InventoryContentPacket armor = new InventoryContentPacket();
-            armor.setContainerId(ContainerId.ARMOR);
-            armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).build()));
-            this.server.send(armor);
-            this.server.send(new Flush());
-            this.answerLatencyAfter(InventoryContentPacket.class);
-            awaitOnLoop(this.session, () -> !this.player.compensatedInventory.armorContainer.get(3).isEmpty());
+            this.wearLeatherBoots();
         }
         this.put(Vector3i.from(this.feet.getX(), y, this.feet.getZ()), this.table().defaultIndex(block));
         Vec3 top = new Vec3(this.standing().x, y + 1, this.standing().z);
@@ -2678,8 +2875,8 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.staticSeat != null);
     }
 
-    // The server teleports the player here, and the client takes the teleport in its next input.
-    private void teleport(Vec3 feet) throws Exception {
+    // The server teleports the player here, and the client takes the teleport in its next input, with these inputs held.
+    private void teleport(Vec3 feet, PlayerAuthInputData... held) throws Exception {
         MovePlayerPacket teleport = new MovePlayerPacket();
         teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         teleport.setPosition(Vector3f.from(feet.x, feet.y + EYES, feet.z));
@@ -2692,6 +2889,7 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
         PlayerAuthInputPacket handle = this.at(feet, Vec3.ZERO);
         handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+        handle.getInputData().addAll(List.of(held));
         this.send(handle);
     }
 
@@ -3018,6 +3216,16 @@ class BoarFlightTest extends BoarSessionBase {
             input.getInputData().addAll(List.of(data));
             return input;
         }
+    }
+
+    private void wearLeatherBoots() throws Exception {
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).build()));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
+        awaitOnLoop(this.session, () -> !this.player.compensatedInventory.armorContainer.get(3).isEmpty());
     }
 
     // The next input of a player facing east with its feet here and this delta, and no key held.
