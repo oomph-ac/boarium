@@ -28,6 +28,7 @@ import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.data.HeightMapDataType;
 import org.cloudburstmc.protocol.bedrock.data.InputMode;
+import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerAuthInputData;
 import org.cloudburstmc.protocol.bedrock.data.PlayerPermission;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
@@ -47,7 +48,9 @@ import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacke
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MoveEntityAbsolutePacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
@@ -86,6 +89,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BoarFlightTest extends BoarSessionBase {
     private static final float EYES = 1.62001F;
     private static final long PIG_RUNTIME_ID = 30;
+    private static final long DOLPHIN_RUNTIME_ID = 40;
     private static final SimpleItemDefinition TRIDENT = new SimpleItemDefinition("minecraft:trident", 1556, false);
 
     private Session session;
@@ -1865,6 +1869,145 @@ class BoarFlightTest extends BoarSessionBase {
         PlayerAuthInputPacket input = this.at(feet, new Vec3(0, velocity, 0));
         input.setRotation(Vector3f.from(pitch, -90, -90));
         return input;
+    }
+
+    // ---- next to a dolphin ----
+
+    // The player swims east with a dolphin beside it, in boots with this level of Depth Strider or without. The client finds the dolphin in this tick of the swim, and again 60 ticks later. The dolphin is gone in the tick after that, and the boost 60 ticks after the client last found it. Not flagged and not corrected.
+    @ParameterizedTest(name = "Depth Strider {0}, found in tick {1}")
+    @CsvSource({"0, 0", "0, 37", "1, 20", "3, 37"})
+    void swimsFasterNextToADolphin(int depthStrider, int found) throws Exception {
+        Swimmer swimmer = this.swimInALane(depthStrider);
+        this.entity(DOLPHIN_RUNTIME_ID, "minecraft:dolphin", swimmer.feet.add(0, 0, 3));
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i <= found + 60; i++) {
+                this.moveDolphin(swimmer.feet.add(0, 0, 3));
+                this.send(swimmer.swim(i >= found));
+            }
+            this.removeDolphin();
+            for (int i = 0; i < 70; i++) {
+                this.send(swimmer.swim(i < 59));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server gives the swimming player a dolphin boost of 20 ticks, with no dolphin near it. Not flagged and not corrected.
+    @Test
+    void swimsFasterWithADolphinBoostOfTheServer() throws Exception {
+        Swimmer swimmer = this.swimInALane(0);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(swimmer.swim(false));
+            MovementEffectPacket boost = new MovementEffectPacket();
+            boost.setEntityRuntimeId(FakeSpectrumServer.RUNTIME_ID);
+            boost.setEffectType(MovementEffectType.DOLPHIN_BOOST);
+            boost.setDuration(20);
+            this.server.send(boost);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovementEffectPacket.class);
+            for (int i = 0; i < 30; i++) {
+                this.send(swimmer.swim(i < 20));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player claims the boost with no dolphin near it, 61 ticks after the dolphin left, or beside the dolphin without a swim. Corrected.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"no dolphin", "a dolphin 8 blocks away", "61 ticks later", "no swim"})
+    void correctsADolphinBoostTheClientCannotHave(String why) throws Exception {
+        Swimmer swimmer = this.swimInALane(0);
+        if (!why.equals("no dolphin")) {
+            this.entity(DOLPHIN_RUNTIME_ID, "minecraft:dolphin", swimmer.feet.add(0, 0, why.startsWith("a dolphin") ? 8 : 3));
+        }
+        this.send(swimmer.swim(false));
+        if (why.equals("61 ticks later")) {
+            this.removeDolphin();
+            for (int i = 0; i < 59; i++) {
+                this.send(swimmer.swim(true));
+            }
+        } else if (why.equals("no swim")) {
+            this.send(swimmer.swim(false, PlayerAuthInputData.STOP_SWIMMING));
+        }
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        for (int i = 0; i < 3; i++) {
+            this.send(swimmer.swim(true));
+        }
+        assertTrue(this.toClient().stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player in a lane of still water to the east, in boots with this level of Depth Strider or without for 0, where it sprints and starts to swim
+    private Swimmer swimInALane(int depthStrider) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int chunkX = this.feet.getX() >> 4;
+        for (int x = chunkX; x < chunkX + 5; x++) {
+            this.sendChunk(x, this.feet.getZ() >> 4, stoneFloor(this.table().defaultIndex("minecraft:water"), this.stoneRuntimeId));
+        }
+        NbtMap enchantment = NbtMap.builder().putShort("id", (short) 7).putShort("lvl", (short) depthStrider).build();
+        this.wear(ItemData.AIR, ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_BOOTS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, depthStrider > 0 ? List.of(enchantment) : List.of()).build()).build());
+        Vec3 start = this.standing().add(0, 6, 0);
+        this.teleport(start);
+        this.swimLevel(start);
+        this.toClient.clear();
+        return new Swimmer(start, depthStrider);
+    }
+
+    private void moveDolphin(Vec3 feet) throws Exception {
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(DOLPHIN_RUNTIME_ID);
+        move.setPosition(feet.toVector3f());
+        move.setRotation(Vector3f.ZERO);
+        this.server.send(move);
+        this.server.send(new Flush());
+    }
+
+    private void removeDolphin() throws Exception {
+        RemoveEntityPacket remove = new RemoveEntityPacket();
+        remove.setUniqueEntityId(-DOLPHIN_RUNTIME_ID);
+        this.server.send(remove);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(RemoveEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(DOLPHIN_RUNTIME_ID) == null);
+    }
+
+    // A client that swims east with the sprint, over the ground
+    private final class Swimmer {
+        private Vec3 feet;
+        private final int depthStrider;
+        private float velocity;
+        private boolean sprints;
+
+        private Swimmer(Vec3 feet, int depthStrider) {
+            this.feet = feet;
+            this.depthStrider = depthStrider;
+        }
+
+        // A tick with forward held, with the boost of a dolphin or without (WaterTravelSystem::doTickWaterTravelSystem 105abc918, MobMovementDrag::tickApplyWaterDrag 105b65d64)
+        private PlayerAuthInputPacket swim(boolean boost, PlayerAuthInputData... keys) {
+            float level = this.depthStrider * 0.5F;
+            float push = boost ? 0.02F * 2 * (this.depthStrider / 3F * 0.3F + 0.7F) : 0.02F + (0.13F - 0.02F) * level / 3;
+            this.velocity += 0.98F * push;
+            this.feet = this.feet.add(this.velocity, 0, 0);
+            this.velocity *= boost ? 0.9F : 0.9F + (0.54600006F - 0.9F) * (level / 3);
+            PlayerAuthInputPacket input = BoarFlightTest.this.at(this.feet, new Vec3(this.velocity, 0, 0));
+            input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.SPRINTING, PlayerAuthInputData.SPRINT_DOWN));
+            input.getInputData().addAll(List.of(keys));
+            if (!this.sprints) {
+                this.sprints = true;
+                input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+            return input;
+        }
     }
 
     // ---- in a block ----
@@ -6210,9 +6353,14 @@ class BoarFlightTest extends BoarSessionBase {
     // The server gives the player leggings of this level of Swift Sneak, or without it for 0, and the client answers.
     private void wearSwiftSneak(int level) throws Exception {
         NbtMap enchantment = NbtMap.builder().putShort("id", (short) 37).putShort("lvl", (short) level).build();
+        this.wear(ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_LEGGINGS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, level > 0 ? List.of(enchantment) : List.of()).build()).build(), ItemData.AIR);
+    }
+
+    // The server gives the player this armor, and the client answers.
+    private void wear(ItemData... contents) throws Exception {
         InventoryContentPacket armor = new InventoryContentPacket();
         armor.setContainerId(ContainerId.ARMOR);
-        armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_LEGGINGS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, level > 0 ? List.of(enchantment) : List.of()).build()).build(), ItemData.AIR));
+        armor.setContents(List.of(contents));
         this.server.send(armor);
         this.server.send(new Flush());
         this.answerLatencyAfter(InventoryContentPacket.class);
