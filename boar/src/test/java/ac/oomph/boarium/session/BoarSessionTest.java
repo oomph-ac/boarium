@@ -12651,7 +12651,7 @@ class BoarSessionTest extends BoarSessionBase {
             }
         }
         // Both blocks and the held slot, then Boar's acknowledgment
-        assertEquals(List.of(UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, NetworkStackLatencyPacket.class), toClient);
+        assertEquals(List.of(UpdateBlockPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, NetworkStackLatencyPacket.class), toClient);
         this.assertNothingFailed();
     }
 
@@ -15170,7 +15170,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertOnlyLatencyPacketsFor(300);
 
         this.server.send(new Flush());
-        assertEquals(List.of(SetPlayerGameTypePacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, SetTimePacket.class,
+        assertEquals(List.of(SetPlayerGameTypePacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, SetTimePacket.class,
                 NetworkStackLatencyPacket.class), this.receivedUntilAcknowledgment());
         this.assertNothingFailed();
     }
