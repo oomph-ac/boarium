@@ -2610,7 +2610,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.answerLatencyAfter(SubChunkPacket.class);
         awaitOnLoop(session, () -> player.staticSeat != null);
         Vector3f position = this.startGame.getPlayerPosition();
-        assertTrue(onLoop(session, () -> player.compensatedWorld.isLoadedForPlayerAt(position.getX(), position.getY() - player.getPlayerYOffset(), position.getZ())));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.isLoadedAt(new Vec3(position))));
 
         this.server.send(this.nether());
         this.server.send(new Flush());
