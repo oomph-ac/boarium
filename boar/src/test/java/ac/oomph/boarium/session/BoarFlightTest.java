@@ -6,6 +6,7 @@ import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
+import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.oomph.boarium.boar.TestBoar;
@@ -65,6 +66,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -73,6 +75,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleUnaryOperator;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -4657,6 +4660,113 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player walks east against a chunk the client does not have, or against a section it asked for, when the server sends that. The client has it at its answer: until then the player stays at the wall, and then it walks on. Not flagged.
+    @ParameterizedTest(name = "a section: {0}")
+    @ValueSource(booleans = {false, true})
+    void walksIntoALateChunkOnceTheClientAnswers(boolean section) throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        int wall = this.missingChunk();
+        if (section) {
+            this.sendRequestedChunks(wall >> 4, -1);
+        }
+        Vec3 start = new Vec3(wall - 1, this.feet.getY(), this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.wall = wall;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            if (section) {
+                this.server.send(this.requestedSections(wall >> 4, 4));
+            } else {
+                this.server.send(chunk(wall >> 4, this.feet.getZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId)));
+            }
+            this.server.send(new Flush());
+            for (int i = 0; i < 5; i++) {
+                this.sendHolding(mover.step(false, false, true, false, false));
+            }
+            assertEquals(wall - 0.3F, mover.feet.x, 1.0E-5F);
+            mover.wall = Integer.MAX_VALUE;
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            assertEquals(mover.feet.x, onLoop(this.session, () -> this.player.stateVector.position.x), 1.0E-3F);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks east on a stone floor when the server sends its chunk again, as air or without its sections. It walks on until the client answers. Then it falls, or hangs where it is, as the client moves the player only while it has the section with its eyes. Not flagged.
+    @ParameterizedTest(name = "without its sections: {0}")
+    @ValueSource(booleans = {false, true})
+    void walksOnAChunkSentAgainUntilTheClientAnswers(boolean requested) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.server.send(requested ? requestedChunk(this.feet.getX() >> 4, this.feet.getZ() >> 4, -1) : chunk(this.feet.getX() >> 4, this.feet.getZ() >> 4, stoneFloor(this.airRuntimeId, this.airRuntimeId)));
+            this.server.send(new Flush());
+            for (int i = 0; i < 5; i++) {
+                this.sendHolding(mover.step(false, false, true, false, false));
+            }
+            mover.floor = x -> -64;
+            for (int i = 0; i < 5; i++) {
+                this.send(requested ? this.at(mover.feet, Vec3.ZERO) : mover.step(false, false, true, false, false));
+            }
+            assertEquals(mover.feet.toString(), onLoop(this.session, () -> this.player.stateVector.position.toString()));
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player stands where two chunk columns meet, the server sends the eastern one again, and the player claims a step it did not make before it answers. With the correction Boar sends the blocks around the player in the western column, and those in the eastern one only after the answer.
+    @Test
+    void sendsTheBlocksOfALoadedColumnWhileTheNextOneIsOnItsWay() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        int chunkX = this.feet.getX() >> 4, chunkZ = this.feet.getZ() >> 4, border = chunkX << 4;
+        Vec3 edge = new Vec3(border + 0.01F, this.feet.getY(), this.feet.getZ() + 0.5F), rest = new Vec3(0, -0.0784F, 0);
+        this.teleport(edge);
+        for (int i = 0; i < 3; i++) {
+            this.send(this.at(edge, rest));
+        }
+        // A correction sends no blocks while a chunk around the player is younger than 200 ticks.
+        Field loadedTick = BoarChunk.class.getDeclaredField("loadedTick");
+        loadedTick.setAccessible(true);
+        onLoop(this.session, () -> {
+            for (int x = chunkX - 1; x <= chunkX; x++) {
+                loadedTick.setLong(this.player.compensatedWorld.getChunk(x, chunkZ), this.player.tick - 200);
+            }
+            return null;
+        });
+        this.server.send(chunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId)));
+        this.server.send(new Flush());
+        List<BedrockPacket> unanswered = new ArrayList<>(this.latencyAfter(LevelChunkPacket.class));
+
+        this.sendHolding(this.at(edge.add(0, 0, 1), rest));
+        List<BedrockPacket> corrected = this.toClientUntilAFence();
+        assertTrue(corrected.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), corrected.toString());
+        assertEquals(Set.of(border - 1), blockColumns(corrected));
+
+        unanswered.addAll(corrected);
+        for (BedrockPacket packet : unanswered) {
+            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                this.answer(latency);
+            }
+        }
+        this.sendHolding(this.at(edge, rest));
+        assertEquals(Set.of(border, border + 1), blockColumns(this.toClientUntilAFence()));
+        this.assertNothingFailed();
+    }
+
+    // The X of each block the client got
+    private static Set<Integer> blockColumns(List<BedrockPacket> packets) {
+        return packets.stream().filter(UpdateBlockPacket.class::isInstance).map(packet -> ((UpdateBlockPacket) packet).getBlockPosition().getX()).collect(Collectors.toSet());
+    }
+
     // The server sends the chunk column at this X, and the ones next to it, without their sections, and the client answers.
     private void sendRequestedChunks(int chunkX, int limit) throws Exception {
         for (int dz = -1; dz <= 1; dz++) {
@@ -4666,8 +4776,15 @@ class BoarFlightTest extends BoarSessionBase {
         this.answerLatencyAfter(LevelChunkPacket.class);
     }
 
-    // The server sends this section of the columns of sendRequestedChunks, the fifth with a stone floor at Y 0 and the others as air, and the client answers.
+    // The server sends this section of the columns of sendRequestedChunks, and the client answers.
     private void sendRequestedSections(int chunkX, int section) throws Exception {
+        this.server.send(this.requestedSections(chunkX, section));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SubChunkPacket.class);
+    }
+
+    // This section of the columns of sendRequestedChunks, the fifth with a stone floor at Y 0 and the others as air.
+    private SubChunkPacket requestedSections(int chunkX, int section) {
         SubChunkPacket sections = new SubChunkPacket();
         sections.setDimension(0);
         sections.setCenterPosition(Vector3i.from(chunkX, section - 4, this.feet.getZ() >> 4));
@@ -4680,9 +4797,7 @@ class BoarFlightTest extends BoarSessionBase {
             data.setRenderHeightMapType(HeightMapDataType.NO_DATA);
             sections.getSubChunks().add(data);
         }
-        this.server.send(sections);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SubChunkPacket.class);
+        return sections;
     }
 
     // The player walks into a wall one block high in water one block deep. The client hops out over the wall, but not with a chunk it does not have within 8 blocks (MobMovementClimbOutOfLiquid::climbOutOfLiquid 105b3cd8c). Not flagged.

@@ -56,6 +56,7 @@ import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.util.EncryptionUtils;
 import org.cloudburstmc.protocol.common.util.VarInts;
@@ -354,15 +355,22 @@ abstract class BoarSessionBase {
         return chunk;
     }
 
-    void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
+    // A chunk column of the overworld with this sub-chunk.
+    static LevelChunkPacket chunk(int chunkX, int chunkZ, ByteBuf data) {
         LevelChunkPacket chunk = new LevelChunkPacket();
         chunk.setChunkX(chunkX);
         chunk.setChunkZ(chunkZ);
         chunk.setDimension(0);
         chunk.setSubChunksLength(1);
         chunk.setData(data);
-        this.server.send(chunk);
+        return chunk;
+    }
+
+    // The server sends this chunk, and the client answers.
+    void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
+        this.server.send(chunk(chunkX, chunkZ, data));
         this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
     }
 
     // The test client has no item or block definitions of its own, and needs them to read the items the server sends.
@@ -417,6 +425,18 @@ abstract class BoarSessionBase {
             this.answer(latency);
         }
         return seen.getLast();
+    }
+
+    // The packets the client gets before a packet the server sends now, which comes after anything Boar already sent the client.
+    List<BedrockPacket> toClientUntilAFence() throws Exception {
+        this.server.send(new SetTimePacket());
+        this.server.send(new Flush());
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (BedrockPacket packet; !((packet = this.client.received.poll(10, TimeUnit.SECONDS)) instanceof SetTimePacket); ) {
+            assertNotNull(packet, toClient.toString());
+            toClient.add(packet);
+        }
+        return toClient;
     }
 
     // The NetworkStackLatency packets from the server that the client gets, up to the first after a packet of this type, without answering them.

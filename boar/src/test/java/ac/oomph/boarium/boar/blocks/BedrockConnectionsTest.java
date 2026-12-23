@@ -69,7 +69,7 @@ class BedrockConnectionsTest {
         SimpleBlockDefinition air = new SimpleBlockDefinition("minecraft:air", SharedIds.shared(airIndex), table.states(airIndex));
         this.player = new BoarPlayer(new Offline(), null, new GameContent(new BlockMappingInfo(air, air, air, air, IntList.of(air.getRuntimeId()), definition -> false, id -> id, id -> id), null, GameContent.BreakMode.UNKNOWN), null, false);
         this.player.compensatedWorld.setDimension(Dimension.OVERWORLD);
-        // Boar holds a block update back until its sub-chunk is there, so the chunk starts with every sub-chunk.
+        // Boar drops a block update for a sub-chunk that is not there, so the chunk starts with every sub-chunk.
         BoarChunkSection[] sections = new BoarChunkSection[24];
         Arrays.fill(sections, Boar.getInstance().getChunkCache().allAirSection(air.getRuntimeId()));
         this.player.compensatedWorld.put(0, 0, sections, new boolean[24]);

@@ -726,7 +726,8 @@ class BoarSessionTest extends BoarSessionBase {
         long tick = onLoop(session, () -> player.tick);
         assertNotEquals(-1, tick);
         // No sub-chunk has version 7.
-        this.sendChunk(30, -20, Unpooled.wrappedBuffer(new byte[]{7}));
+        this.server.send(chunk(30, -20, Unpooled.wrappedBuffer(new byte[]{7})));
+        this.server.send(new Flush());
         // The client still gets the chunk.
         while (this.client.await(LevelChunkPacket.class).getChunkX() != 30) {
             // The chunks from before
@@ -1702,14 +1703,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
-        this.server.send(chunk);
-        this.server.send(new Flush());
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
 
         int x = (chunkX << 4) + 3;
         int z = (chunkZ << 4) + 5;
@@ -1729,14 +1723,7 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(fenceLine());
-        this.server.send(chunk);
-        this.server.send(new Flush());
+        this.sendChunk(chunkX, chunkZ, fenceLine());
 
         Vector3i fence = Vector3i.from((chunkX << 4) + 5, 1, (chunkZ << 4) + FENCE_Z);
         awaitOnLoop(session, () -> player.compensatedWorld.getBlockState(fence, 0).block().toString().equals("minecraft:oak_fence"));
@@ -1774,14 +1761,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(air, stone));
-        this.server.send(chunk);
-        this.server.send(new Flush());
+        this.sendChunk(chunkX, chunkZ, stoneFloor(air, stone));
 
         int x = (chunkX << 4) + 3;
         int z = (chunkZ << 4) + 5;
@@ -2106,15 +2086,7 @@ class BoarSessionTest extends BoarSessionBase {
 
         int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(chunkX);
-        chunk.setChunkZ(chunkZ);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
-        this.server.send(chunk);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
         awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(0).isEmpty());
 
         // Standing on the floor, so the block the player clicks is within its reach.
@@ -4738,18 +4710,11 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, 0);
         Vector3f horseAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), (feet.getZ() >> 4 << 4) - 0.5F);
         if (requested) {
-            LevelChunkPacket chunk = new LevelChunkPacket();
-            chunk.setChunkX(horseAt.getFloorX() >> 4);
-            chunk.setChunkZ(horseAt.getFloorZ() >> 4);
-            chunk.setDimension(0);
-            chunk.setRequestSubChunks(true);
-            chunk.setSubChunkLimit(-1);
-            chunk.setData(Unpooled.EMPTY_BUFFER);
-            this.server.send(chunk);
+            this.server.send(requestedChunk(horseAt.getFloorX() >> 4, horseAt.getFloorZ() >> 4, -1));
             this.server.send(new Flush());
             this.answerLatencyAfter(LevelChunkPacket.class);
         }
-        assertEquals(requested, onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ())));
+        awaitOnLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ()) == requested);
         this.rideASaddledHorse(session, player, horseAt);
         this.steersTheHorseWhereItStands(session, player, horseAt, 6, new ArrayList<>());
         this.assertNothingFailed();
@@ -13774,6 +13739,45 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // As above, but the server has sent the column and the client does not answer it. A move from right after it can come from a client whose answer is on its way, and one from a second later cannot.
+    @Test
+    void flagsEachMoveInAChunkTheClientLeavesUnansweredWithMitigationsOff() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        Vector3f edge = this.standAtTheWestEdgeOfTheChunk(session, player);
+        this.answerLatency();
+        this.server.send(chunk((edge.getFloorX() >> 4) - 1, edge.getFloorZ() >> 4, stoneFloor(this.airRuntimeId, this.stoneRuntimeId)));
+        this.server.send(new Flush());
+        this.client.await(LevelChunkPacket.class);
+
+        assertEquals(List.of(), this.violationsWhile(player, () -> {
+            this.walkWest(session, edge.sub(0.6F, 0, 0), 13, 5);
+            return null;
+        }));
+        Thread.sleep(1000);
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.walkWest(session, edge.sub(5.6F, 0, 0), 18, 5);
+            return null;
+        });
+        assertEquals(1, violations.size(), violations.toString());
+        assertEquals(4, this.suppressedFails(session, player));
+        this.assertNothingFailed();
+    }
+
+    // Inputs a block further west each, from this position of the eyes and this tick on, from a client that answers no latency packet.
+    private void walkWest(Session session, Vector3f eyes, int firstTick, int count) throws Exception {
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        for (int move = 0; move < count; move++) {
+            PlayerAuthInputPacket input = authInput();
+            input.setPosition(eyes.sub(move, 0, 0));
+            input.setDelta(Vector3f.from(0, -0.0784F, 0));
+            input.setTick(firstTick + move);
+            this.client.session.get().sendPacket(input);
+            Thread.sleep(50);
+        }
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + count);
+    }
+
     // With mitigations off, the player on a stone floor claims a move of a block east at each of 10 inputs, with a velocity of a block a tick at the end of each. Boar flags the
     // first, and starts the next tick from its own velocity, not the claimed one, so it flags every move: one flag, and 9 more in the flag's cooldown.
     @Test
@@ -14314,8 +14318,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(List.of("minecraft:stone", "minecraft:powder_snow", "minecraft:bucket", 0), this.powderSnowBucketOn(Vector3i.from(-1, 0, 0), 1));
     }
 
-    // On the east side of the floor's last stone, next to a chunk the server did not send, Boar's write of the powder snow waits for the chunk. The hand still holds
-    // the empty bucket.
+    // On the east side of the floor's last stone, next to a chunk the server did not send, Boar writes no powder snow. The hand still holds the empty bucket.
     @Test
     void putsPowderSnowOnceInAChunkThatIsNotLoaded() throws Exception {
         assertEquals(List.of("minecraft:stone", "minecraft:air", "minecraft:bucket", 0), this.powderSnowBucketOn(Vector3i.from(10, 0, 0), 5));
@@ -15274,19 +15277,12 @@ class BoarSessionTest extends BoarSessionBase {
         int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
         for (int x = chunkX - chunksAround; x <= chunkX + chunksAround; x++) {
             for (int z = chunkZ - chunksAround; z <= chunkZ + chunksAround; z++) {
-                LevelChunkPacket chunk = new LevelChunkPacket();
-                chunk.setChunkX(x);
-                chunk.setChunkZ(z);
-                chunk.setDimension(0);
-                chunk.setSubChunksLength(1);
-                chunk.setData(stoneFloor(air, floor));
-                this.server.send(chunk);
+                this.server.send(chunk(x, z, stoneFloor(air, floor)));
             }
         }
         this.server.send(new Flush());
         Vector3i feet = Vector3i.from((chunkX << 4) + 3, 1, (chunkZ << 4) + 5);
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        // While a dimension change is pending, as after a transfer, Boar applies the chunk only once the client answers the change.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!onLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir())) {
             assertTrue(System.nanoTime() < deadline, "no floor within 10 seconds");
