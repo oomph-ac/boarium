@@ -25,7 +25,7 @@ class LatencyUtilTest {
     // How long the oldest latency packet without an answer had waited when the input came: none, then one sent 1.2 s before, then none again once answered.
     @Test
     void measuresHowLongTheOldestUnansweredLatencyPacketWaitedAtTheInput() {
-        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, null, null, null, Map.of(), false);
+        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, null, Map.of(), false);
         LatencyUtil latency = player.getLatencyUtil();
         player.inputArrivalNs = System.nanoTime();
         latency.observeInputArrival(player.inputArrivalNs);

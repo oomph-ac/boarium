@@ -1455,7 +1455,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server takes the link of the boat the player drives away. boarium's tracker drops the ride at once and Boar keeps it until the client answers, so an input in between runs the whole tick of the ride before the last step cancels it.
+    // The server takes the link of the boat the player drives away. the server's side of the ride ends at once and Boar keeps the client's until the client answers, so an input in between runs the whole tick of the ride before the last step cancels it.
     @Test
     void cancelsAnInputOfARideTheServerEndedBeforeTheClientAnsweredOnlyWithMitigationsOn() throws Exception {
         Session session = this.spawn();
@@ -1464,7 +1464,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
         this.client.await(SetEntityLinkPacket.class);
-        assertNull(onLoop(session, () -> player.getEntity().vehicle()));
+        assertNull(onLoop(session, () -> player.serverVehicle()));
 
         assertEquals(new InputRun(false, true, true, true, true, true, true), this.run(session, player, authInput()));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: vehicle"));

@@ -8,10 +8,8 @@ import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.BoarPlayerManager;
-import ac.boar.anticheat.player.accessor.EntityAccessor;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.boar.api.anticheat.model.NetworkSession;
-import ac.boar.mappings.entity.Entity;
 import ac.boar.protocol.BoarBatchAcknowledger;
 import ac.boar.protocol.BoarConnection;
 import ac.boar.protocol.BoarPacketContext;
@@ -87,7 +85,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     public BoarPlayer add(Session session) {
         BoarPlayer player = super.add(session);
         ((InventoryTracker) player.getInventoryAccessor()).player = player;
-        ((PlayerEntity) player.getEntity()).player = player;
         BedrockPalette.reportTo(player.gameContent.blocks(), player);
         return player;
     }
@@ -103,22 +100,12 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     }
 
     @Override
-    protected Entity getPlayerEntity(Session session) {
-        return new PlayerEntity();
-    }
-
-    @Override
     protected GameContent getGameContent(Session session) {
         GameContent content = this.adding.get(session);
         if (content == null) {
             throw new IllegalStateException("A player is added only with its StartGame");
         }
         return content;
-    }
-
-    @Override
-    protected EntityAccessor createEntityAccessor(Session session) {
-        return new EntityTracker(session.client().identity().displayName());
     }
 
     @Override
