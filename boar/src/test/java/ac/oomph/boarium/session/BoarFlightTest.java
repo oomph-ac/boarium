@@ -62,11 +62,13 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -3464,6 +3466,175 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- the sneak slowdown ----
+
+    // The player walks east in leggings of Swift Sneak III, sneaks from input 1 to 4, stands up for no more than the input that lets go of the key, and sneaks again. The client takes the multiplier of the tick before, which has the enchantment only once the flag is on (SneakingSystem 104c6e5a4). Not flagged.
+    @Test
+    void sneaksInSwiftSneakLeggings() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearSwiftSneak(3);
+        float[] slowdowns = {1, 0.3F, 0.3F, 0.75F, 0.75F, 0.75F, 0.75F, 0.3F, 0.75F, 0.75F, 1, 1};
+        this.assertWalks(slowdowns, Map.of(1, PlayerAuthInputData.START_SNEAKING, 5, PlayerAuthInputData.STOP_SNEAKING, 6, PlayerAuthInputData.START_SNEAKING, 9, PlayerAuthInputData.STOP_SNEAKING), Set.of(1, 2, 3, 4, 6, 7, 8));
+    }
+
+    // The player walks east in leggings of Swift Sneak III and crawls from input 1 to 5, without a sneak. The flag slows it from the next input on, and the enchantment counts one input later. Not flagged.
+    @Test
+    void crawlsInSwiftSneakLeggings() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearSwiftSneak(3);
+        this.assertWalks(new float[] {1, 1, 0.3F, 0.75F, 0.75F, 0.75F, 1, 1}, Map.of(1, PlayerAuthInputData.START_CRAWLING, 5, PlayerAuthInputData.STOP_CRAWLING), Set.of());
+    }
+
+    // The player changes leggings of Swift Sneak I for a pair of level III, at once or with a pair without the enchantment between them. The client keeps the first level until the player wears a pair without it. Not flagged.
+    @ParameterizedTest(name = "a pair without it between them: {0}")
+    @ValueSource(booleans = {false, true})
+    void keepsTheFirstSwiftSneakLevel(boolean between) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearSwiftSneak(1);
+        if (between) {
+            this.wearSwiftSneak(0);
+        }
+        this.wearSwiftSneak(3);
+        float level = between ? 0.75F : 0.45F;
+        this.assertWalks(new float[] {0.3F, 0.3F, level, level}, Map.of(0, PlayerAuthInputData.START_SNEAKING), Set.of(0, 1, 2, 3));
+    }
+
+    // The player wears leggings of Swift Sneak III. The server's metadata takes the sneak flag from it while it holds the key, or gives it the flag without the key. The client puts the flag right in the next input, and one input has the slowdown without the enchantment, as measured on a real client. Not flagged.
+    @ParameterizedTest(name = "holds the key: {0}")
+    @ValueSource(booleans = {false, true})
+    void putsRightTheSneakFlagOfTheServer(boolean sneaks) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearSwiftSneak(3);
+        if (!sneaks) {
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.SNEAKING);
+            this.assertWalks(new float[] {0.3F, 1, 1}, Map.of(0, PlayerAuthInputData.STOP_SNEAKING), Set.of());
+            return;
+        }
+        Mover mover = new Mover(this.standing());
+        this.send(mover.step(false, false, false, false, false, PlayerAuthInputData.SNEAK_DOWN, PlayerAuthInputData.START_SNEAKING));
+        this.send(mover.step(false, false, false, false, false, PlayerAuthInputData.SNEAK_DOWN));
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+        this.assertWalks(new float[] {0.75F, 0.3F, 0.75F, 0.75F}, Map.of(0, PlayerAuthInputData.START_SNEAKING), Set.of(0, 1, 2, 3));
+    }
+
+    // The player holds one of these keys and does not start to sneak, as in a riptide spin. The key alone slows it. Not flagged.
+    @ParameterizedTest
+    @EnumSource(value = PlayerAuthInputData.class, names = {"SNEAK_DOWN", "DESCEND"})
+    void isSlowedByTheKeyAlone(PlayerAuthInputData key) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        mover.slowdown = 0.3F;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.step(false, false, true, false, false, key));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player flies down and east with the sneak key, which does not slow a flight. Not flagged.
+    @Test
+    void isNotSlowedInAFlight() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        List<String> flags = this.flagsWhile(() -> {
+            Mover mover = this.takeOff();
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fly(true, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player sneaks east on the floor of a lava pool, or a water pool. Lava does not lift the slowdown, and water does. Not flagged.
+    @ParameterizedTest(name = "in {0}")
+    @CsvSource({"minecraft:lava, 0.3, 0.5", "minecraft:water, 1, 0.8"})
+    void sneaksInALiquid(String liquid, float slowdown, float kept) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = -1; x < 4; x++) {
+            for (int z = -1; z < 2; z++) {
+                this.put(this.feet.add(x, 0, z), this.table().defaultIndex(liquid));
+            }
+        }
+        Vec3 start = this.standing();
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 10; i++) {
+                velocity += 0.98F * slowdown * 0.02F;
+                feet = feet.add(velocity, 0, 0);
+                velocity *= kept;
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(velocity, -0.02F, 0));
+                input.getInputData().addAll(List.of(PlayerAuthInputData.SNEAKING, PlayerAuthInputData.SNEAK_DOWN, PlayerAuthInputData.UP));
+                input.setMotion(Vector2f.from(0, slowdown));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The water around a swimming player goes away while it holds the sneak key. It still swims at the start of the next input, so the key slows it from the one after that. Not flagged.
+    @Test
+    void isNotSlowedWhileItStillSwims() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 3; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        Vec3 start = this.standing().add(0, 1, 0);
+        this.teleport(start);
+        this.swimLevel(start);
+        for (int y = 0; y < 3; y++) {
+            this.put(this.feet.add(0, y, 0), this.airRuntimeId);
+        }
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            PlayerAuthInputPacket stop = mover.step(false, false, true, false, false, PlayerAuthInputData.SNEAK_DOWN, PlayerAuthInputData.STOP_SWIMMING);
+            this.send(stop);
+            mover.slowdown = 0.3F;
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.step(false, false, true, false, false, PlayerAuthInputData.SNEAK_DOWN));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks east with these slowdowns, one for each input, these changes of a flag, and the sneak key held in these inputs. Not flagged.
+    private void assertWalks(float[] slowdowns, Map<Integer, PlayerAuthInputData> changes, Set<Integer> held) throws Exception {
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < slowdowns.length; i++) {
+                mover.slowdown = slowdowns[i];
+                PlayerAuthInputPacket input = mover.step(false, false, true, false, false);
+                if (changes.containsKey(i)) {
+                    input.getInputData().add(changes.get(i));
+                }
+                if (held.contains(i)) {
+                    input.getInputData().add(PlayerAuthInputData.SNEAK_DOWN);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- friction and air drag ----
 
     // The server changes the player's friction and air drag modifiers, and gives it the USES_LEGACY_FRICTION flag or not. The player walks, stops, jumps, flies and comes down. Not flagged.
@@ -4610,6 +4781,8 @@ class BoarFlightTest extends BoarSessionBase {
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F, jumpPower = 0.42F;
         // The friction of the floor, and the speed attribute without the sprint
         private float slip = 0.6F, speed = 0.1F;
+        // What a sneak or a crawl multiplies the move input by
+        private float slowdown = 1;
         // The friction and air drag modifiers the server gave the player, and its USES_LEGACY_FRICTION flag
         private float frictionModifier = 1, airDragModifier = 1;
         private boolean legacyFriction;
@@ -4698,7 +4871,7 @@ class BoarFlightTest extends BoarSessionBase {
             }
             this.velocity = new Vec3(this.velocity.x, y, this.velocity.z);
             if (forward) {
-                this.velocity = this.velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F), speed, -90));
+                this.velocity = this.velocity.add(MathUtil.getInputVector(new Vec3(0, 0, 0.98F * this.slowdown), speed, -90));
             }
             this.move();
             // The friction of the ground, the air or the flight, with the override of the vertical control (105b713bc, 105b738f4, 105b756a4)
@@ -4726,7 +4899,7 @@ class BoarFlightTest extends BoarSessionBase {
             }
             PlayerAuthInputPacket input = this.input(data.toArray(PlayerAuthInputData[]::new));
             if (forward) {
-                input.setMotion(Vector2f.from(0, 1));
+                input.setMotion(Vector2f.from(0, this.slowdown));
                 input.setRawMoveVector(Vector2f.from(0, 1));
                 input.setAnalogMoveVector(Vector2f.from(0, 1));
             }
@@ -4833,6 +5006,17 @@ class BoarFlightTest extends BoarSessionBase {
             input.getInputData().addAll(List.of(data));
             return input;
         }
+    }
+
+    // The server gives the player leggings of this level of Swift Sneak, or without it for 0, and the client answers.
+    private void wearSwiftSneak(int level) throws Exception {
+        NbtMap enchantment = NbtMap.builder().putShort("id", (short) 37).putShort("lvl", (short) level).build();
+        InventoryContentPacket armor = new InventoryContentPacket();
+        armor.setContainerId(ContainerId.ARMOR);
+        armor.setContents(List.of(ItemData.AIR, ItemData.AIR, ItemData.builder().definition(LEATHER_LEGGINGS).count(1).tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, level > 0 ? List.of(enchantment) : List.of()).build()).build(), ItemData.AIR));
+        this.server.send(armor);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(InventoryContentPacket.class);
     }
 
     private void wearLeatherBoots() throws Exception {
