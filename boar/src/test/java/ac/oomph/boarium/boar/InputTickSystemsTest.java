@@ -32,6 +32,7 @@ class InputTickSystemsTest {
                 "BlockClimberSystem",
                 "Boar: prediction result",
                 "Boar: SpinHitRetry",
+                "Boar: DolphinBoost.retry",
                 "Boar: CollisionRetry",
                 "Boar: BoatTopRetry",
                 "Boar: EarlyVelocityRetry",
