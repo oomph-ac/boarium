@@ -4528,7 +4528,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 "touchingWater=" + player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE) + " headInWater=" + player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)
                         + " fluid=" + player.selectedFluid + " " + player.fluidHeight,
                 "inBlockState=" + (player.inBlockState == null ? null : player.inBlockState.block()) + " onPos=" + player.cachedOnPos + " scaffoldDescend=" + player.scaffoldDescend,
-                "ticksSinceCanSlowdown=" + player.ticksSinceCanSlowdown + " prevUsingItem=" + player.prevUsingItemFlag + " lastItemUseStateChange=" + player.lastItemUseStateChangeTick,
+                "prevUsingItem=" + player.prevUsingItemFlag + " lastItemUseStateChange=" + player.lastItemUseStateChangeTick,
                 "riptide=" + player.dirtyRiptide + "," + player.thisTickSpinAttack + "," + player.spinAttackTicks + "," + player.riptideItem,
                 "flags=" + player.actorDataFlag.cloneFlags());
     }
