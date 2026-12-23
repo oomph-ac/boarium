@@ -282,7 +282,6 @@ class BoarSessionTest extends BoarSessionBase {
     private static final SimpleItemDefinition RED_SHULKER_BOX = new SimpleItemDefinition("minecraft:red_shulker_box", 231, false);
     private static final SimpleItemDefinition TRIDENT = new SimpleItemDefinition("minecraft:trident", 1556, false);
     private static final SimpleItemDefinition LAPIS = new SimpleItemDefinition("minecraft:lapis_lazuli", 2001, false);
-    private static final SimpleItemDefinition LEATHER_LEGGINGS = new SimpleItemDefinition("minecraft:leather_leggings", 2002, false);
     private static final SimpleItemDefinition LADDER = new SimpleItemDefinition("minecraft:ladder", 2003, false);
     // The IDs of the enchantments of the craft tests
     private static final int DEPTH_STRIDER = 7;
@@ -10665,7 +10664,7 @@ class BoarSessionTest extends BoarSessionBase {
     // riptide does not go with loyalty, a level at its highest stays, and only the same item or a book gives its enchantments.
     @Test
     void combinesEnchantmentsAsTheClientDoes() throws Exception {
-        this.server.items = itemsWith(TRIDENT, ENCHANTED_BOOK, LEATHER_LEGGINGS);
+        this.server.items = itemsWith(TRIDENT, ENCHANTED_BOOK);
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         List<List<ItemData>> combines = List.of(List.of(enchanted(item(TRIDENT, 1, 5), LOYALTY, 3), enchanted(item(ENCHANTED_BOOK, 1, 6), RIPTIDE, 3)),
