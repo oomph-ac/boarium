@@ -133,6 +133,7 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Constructor;
@@ -2544,6 +2545,24 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server's geyser boost of 20 ticks, and one that never ends
+    @Test
+    void appliesAGeyserBoostOnceTheClientAnswers() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        for (int duration : new int[] {20, -1}) {
+            MovementEffectPacket boost = glideBoost();
+            boost.setEffectType(MovementEffectType.GEYSER_BOOST);
+            boost.setDuration(duration);
+            this.server.send(boost);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovementEffectPacket.class);
+            awaitOnLoop(session, () -> player.movementEffects.geyserBoostTicks == (duration == -1 ? Integer.MAX_VALUE : duration));
+        }
+        assertEquals(0, onLoop(session, () -> player.movementEffects.glideBoostTicks));
+        this.assertNothingFailed();
+    }
+
     // The server's respawn of the player in the state it sends on death.
     @Test
     void takesThePlayerAsDeadOnceTheClientAnswersARespawnOnDeath() throws Exception {
@@ -3335,11 +3354,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         return attributes;
     }
 
-    // The server's glide boost of the player at tick 55, which the client gets with the tick Boar sets.
-    @Test
-    void sendsTheClientItsGlideBoostWithTheTickBoarSets() throws Exception {
+    // A movement effect the server gives the player at tick 55, which the client gets with the tick Boar sets.
+    @ParameterizedTest
+    @EnumSource(value = MovementEffectType.class, names = "INVALID", mode = EnumSource.Mode.EXCLUDE)
+    void sendsTheClientItsMovementEffectWithTheTickBoarSets(MovementEffectType type) throws Exception {
         this.spawn();
-        this.server.send(glideBoost());
+        MovementEffectPacket effect = glideBoost();
+        effect.setEffectType(type);
+        this.server.send(effect);
         this.server.send(new Flush());
         assertEquals(Integer.MIN_VALUE, this.client.await(MovementEffectPacket.class).getTick());
         this.assertNothingFailed();
