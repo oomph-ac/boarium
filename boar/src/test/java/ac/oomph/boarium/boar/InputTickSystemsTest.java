@@ -16,6 +16,7 @@ class InputTickSystemsTest {
         TickSystems<?> systems = systems();
         assertEquals(List.of(
                 "Boar: ItemInUse.preTick",
+                "Player::normalTick, the sleep",
                 "MovementInputSystems",
                 "Boar: ack debug",
                 "InitialTickFilterSystem::ValidChunkFilter",
