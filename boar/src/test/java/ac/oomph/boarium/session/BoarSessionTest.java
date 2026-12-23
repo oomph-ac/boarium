@@ -6,6 +6,8 @@ import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.BoatPaddleComponent;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.Acknowledgment;
+import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
+import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
 import ac.boar.anticheat.check.api.BaseCheck;
 import ac.boar.anticheat.check.api.impl.OffsetHandlerCheck;
 import ac.boar.anticheat.check.api.impl.PacketCheck;
@@ -538,6 +540,35 @@ class BoarSessionTest extends BoarSessionBase {
         Fault fault = this.expectFault("acknowledgment ThrowingAck");
         assertSame(player, fault.player());
         assertSame(thrown, fault.cause());
+        this.assertNothingFailed();
+    }
+
+    @Test
+    void ticksOnAfterATickThatThrew() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        RuntimeException thrown = new IllegalStateException("thrown by the test");
+        AtomicInteger keepalives = new AtomicInteger();
+        BoarAcknowledgmentTransport transport = player.getAckTransport();
+        // The next tick with nothing to wait for sends a keepalive, and so does the one after it.
+        onLoop(session, () -> {
+            player.setAckTransport(new BatchAcknowledgmentTransport(player) {
+                @Override
+                public void keepalive() {
+                    if (keepalives.incrementAndGet() == 2) {
+                        player.setAckTransport(transport);
+                    }
+                    throw thrown;
+                }
+            });
+            return null;
+        });
+        this.answerUntil(session, () -> keepalives.get() == 2);
+        for (int i = 0; i < 2; i++) {
+            Fault fault = this.expectFault("tick");
+            assertSame(player, fault.player());
+            assertSame(thrown, fault.cause());
+        }
         this.assertNothingFailed();
     }
 
