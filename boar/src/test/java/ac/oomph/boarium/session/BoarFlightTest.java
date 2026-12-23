@@ -3701,6 +3701,116 @@ class BoarFlightTest extends BoarSessionBase {
         }
     }
 
+    // ---- no gravity ----
+
+    // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
+    @Test
+    void risesAtTheSameSpeedWithoutGravity() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_COLLISION);
+        Mover mover = new Mover(this.standing());
+        mover.floats = true;
+        List<String> flags = this.flagsWhile(() -> {
+            this.walkAndRise(mover);
+            this.actorFlags(EntityFlag.HAS_COLLISION, EntityFlag.HAS_GRAVITY);
+            mover.floats = false;
+            for (int i = 0; i < 25; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(mover.onGround);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the client falls without gravity, or floats with it. Flagged.
+    @ParameterizedTest(name = "gravity {0}")
+    @ValueSource(booleans = {false, true})
+    void flagsAPlayerThatMovesWithTheOtherGravity(boolean gravity) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(gravity ? new EntityFlag[]{EntityFlag.HAS_COLLISION, EntityFlag.HAS_GRAVITY} : new EntityFlag[]{EntityFlag.HAS_COLLISION});
+        Mover mover = new Mover(this.standing());
+        mover.floats = gravity;
+        List<String> flags = this.flagsWhile(() -> {
+            this.walkAndRise(mover);
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A player without gravity sinks in water and lava like any other. Not flagged.
+    @ParameterizedTest(name = "in {0}")
+    @CsvSource({"minecraft:water, 0.8, 0.005", "minecraft:lava, 0.5, 0.02"})
+    void sinksInALiquidWithoutGravity(String liquid, float kept, float gravity) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex(liquid));
+        }
+        this.actorFlags(EntityFlag.HAS_COLLISION);
+        Vec3 start = this.standing().add(0, 4, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 20; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = velocity * kept - gravity;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server turns the player's gravity off and sends it to the Nether, 3 blocks over a stone floor. LocalPlayer::changeDimension does not change the actor flags, so the client floats there. Not flagged.
+    @Test
+    void floatsOnAfterAChangeOfDimension() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_COLLISION);
+        Mover mover = new Mover(this.standing());
+        mover.floats = true;
+        this.changeDimension(mover, this.standing().add(2, 3, 0));
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A player without gravity jumps and rises through 12 exempt inputs. Boar takes the velocity the client claims.
+    @Test
+    void risesWithoutGravityThroughALongRunOfExemptInputs() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_COLLISION);
+        Mover mover = new Mover(this.standing());
+        mover.floats = true;
+        this.send(mover.jump());
+        for (int i = 0; i < 12; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fall());
+        }
+        assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+        this.assertNothingFailed();
+    }
+
+    private void walkAndRise(Mover mover) throws Exception {
+        for (int i = 0; i < 6; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+        this.send(mover.jump());
+        for (int i = 0; i < 6; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+    }
+
     // ---- next to a chunk the client does not have ----
 
     // The player walks east into a chunk the client does not have, or into stone 6 blocks before one. The client takes the chunk as a wall, and near it no wall takes the speed (ResetHorizontalVelocitySystem::tick 104c0693c). Not flagged.
@@ -4309,6 +4419,8 @@ class BoarFlightTest extends BoarSessionBase {
         private float bounciness, gravity;
         // The bounciness of the block under the player
         private float blockBounciness;
+        // The server turned the player's gravity off
+        private boolean floats;
         private boolean creative;
         // A firework boosts the glide
         private boolean firework;
@@ -4399,9 +4511,9 @@ class BoarFlightTest extends BoarSessionBase {
                 float modifier = grounded && !flying ? this.frictionModifier : this.airDragModifier;
                 horizontal = (1 - clamp01((1 - friction) * modifier)) * (1 - clamp01(0.089999974F * this.airDragModifier));
             }
-            // MobMovementDrag (105b6c028 in a flight, 105b69e88 on the ground and in the air)
-            float drag = flying ? 0.39999998F : 0.01999998F;
-            float nextY = (flying ? this.velocity.y : this.velocity.y + this.gravity) * (1 - clamp01(drag * this.airDragModifier));
+            // MobMovementDrag (105b6c028 in a flight, 105b69e88 on the ground and in the air, only with gravity)
+            float drag = flying ? 0.39999998F : this.floats ? 0 : 0.01999998F;
+            float nextY = (flying || this.floats ? this.velocity.y : this.velocity.y + this.gravity) * (1 - clamp01(drag * this.airDragModifier));
             this.velocity = new Vec3(this.velocity.x * horizontal, nextY, this.velocity.z * horizontal);
             List<PlayerAuthInputData> data = new ArrayList<>(held);
             if (jump) {
