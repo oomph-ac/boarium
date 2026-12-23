@@ -112,9 +112,8 @@ class MovementSnapshotComponentTest {
         player.lastItemUseStateChangeTick = 120;
 
         player.dirtyRiptide = true;
-        player.dirtySpinStop = false;
         player.thisTickSpinAttack = true;
-        player.autoSpinAttackTicks = 15;
+        player.spinAttackTicks = 15;
         player.riptideItem = TRIDENT;
 
         player.actorDataFlag.restoreFlags(EnumSet.of(EntityFlag.SPRINTING, EntityFlag.SWIMMING));
@@ -160,9 +159,8 @@ class MovementSnapshotComponentTest {
         player.lastItemUseStateChangeTick = 999;
 
         player.dirtyRiptide = false;
-        player.dirtySpinStop = true;
         player.thisTickSpinAttack = false;
-        player.autoSpinAttackTicks = 0;
+        player.spinAttackTicks = 0;
         player.riptideItem = ItemData.AIR;
 
         player.actorDataFlag.set(EntityFlag.SPRINTING, false);
@@ -211,9 +209,8 @@ class MovementSnapshotComponentTest {
         assertEquals(120, player.lastItemUseStateChangeTick);
 
         assertTrue(player.dirtyRiptide);
-        assertFalse(player.dirtySpinStop);
         assertTrue(player.thisTickSpinAttack);
-        assertEquals(15, player.autoSpinAttackTicks);
+        assertEquals(15, player.spinAttackTicks);
         assertSame(TRIDENT, player.riptideItem);
 
         assertEquals(EnumSet.of(EntityFlag.SPRINTING, EntityFlag.SWIMMING), player.actorDataFlag.cloneFlags());

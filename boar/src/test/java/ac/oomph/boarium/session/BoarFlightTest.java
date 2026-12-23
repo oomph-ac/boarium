@@ -58,6 +58,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -71,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // Flight. The player stands on a stone floor 3 chunks east of the spawn, with its feet at Y 1, and the server lets it fly or not.
 class BoarFlightTest extends BoarSessionBase {
     private static final float EYES = 1.62001F;
+    private static final long PIG_RUNTIME_ID = 30;
     private static final SimpleItemDefinition TRIDENT = new SimpleItemDefinition("minecraft:trident", 1556, false);
 
     private Session session;
@@ -789,6 +791,297 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- riptide ----
+
+    // The player launches east from the ground with a Riptide I trident next to pigs, or toward them, so that the second input starts within reach of them. The client hits every pig that touches the box grown by 1 before it moves (SpinAttackSystem::_tickPostDamageNearbyMobs 104c912cc): each hit multiplies the velocity by -0.2, a knockback of that input included, and the spin ends. Not flagged, and the server gets the stop.
+    @ParameterizedTest(name = "{0} pigs {1} away, {2}")
+    @CsvSource({"1,1.5,predicted", "2,1.5,predicted", "1,3,predicted", "2,3,predicted", "1,3,launched in an exempt input", "1,3,knocked"})
+    void takesTheHitsOfARiptideSpin(int pigs, float distance, String how) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int i = 0; i < pigs; i++) {
+            this.entity(PIG_RUNTIME_ID + i, "minecraft:pig", this.standing().add(distance, 0, 0));
+        }
+        float kept = pigs == 1 ? -0.2F : 0.2F * 0.2F;
+        Mover mover = new Mover(this.standing());
+        List<PlayerAuthInputPacket> sent = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            this.arm(1);
+            boolean exempt = how.startsWith("launched");
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = exempt ? 0 : 10);
+            mover.velocity = mover.velocity.add(1.5F, 0.08F, 0);
+            boolean atLaunch = distance == 1.5F;
+            if (atLaunch) {
+                mover.velocity = mover.velocity.multiply(kept);
+            }
+            sent.add(this.send(atLaunch ? spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK, PlayerAuthInputData.STOP_SPIN_ATTACK) : spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK)));
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            if (!atLaunch) {
+                if (how.equals("knocked")) {
+                    this.knock(Vector3f.from(1, -2, 0));
+                    mover.velocity = new Vec3(1, -2, 0);
+                }
+                mover.velocity = mover.velocity.multiply(kept);
+                sent.add(this.send(spin(mover.fall(), PlayerAuthInputData.STOP_SPIN_ATTACK)));
+            }
+            for (int i = 0; i < 12; i++) {
+                sent.add(this.send(mover.fall()));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(1, sent.stream().filter(input -> input.getInputData().contains(PlayerAuthInputData.STOP_SPIN_ATTACK)).count());
+        assertEquals(false, onLoop(this.session, this::spins));
+        this.assertNothingFailed();
+    }
+
+    // The player launches east along the ground with a Riptide I trident, and the client ends the spin in this input with this many hits, on some of the entities next to the player or none. Not flagged, whichever keys it holds: a hit multiplies the velocity by -0.2 before the keys and the jump add to it.
+    @ParameterizedTest(name = "{2} hits on {1} {0} in input {3}, {4}")
+    @CsvSource({"pig,1,1,4,sprint jump", "pig,1,1,6,back", "pig,1,0,6,back", "pig,3,2,4,sprint", "pig,3,1,4,none", "pig,6,6,4,sprint", "arrow,1,0,6,back", "boat,1,0,6,back"})
+    void takesTheHitsTheClientHad(String entity, int count, int hits, int end, String keys) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean sprint = keys.startsWith("sprint");
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.arm(1);
+            mover.velocity = mover.velocity.add(1.5F, 0.08F, 0);
+            for (int i = 1; i <= end + 6; i++) {
+                if (i == end) {
+                    for (int id = 0; id < count; id++) {
+                        this.entity(PIG_RUNTIME_ID + id, "minecraft:" + entity, mover.feet.add(0, 0, 0.6F));
+                    }
+                    for (int hit = 0; hit < hits; hit++) {
+                        mover.velocity = mover.velocity.multiply(-0.2F);
+                    }
+                }
+                PlayerAuthInputPacket input;
+                if (keys.equals("back")) {
+                    mover.velocity = mover.velocity.add(mover.onGround ? -0.098F : -0.0196F, 0, 0);
+                    input = mover.fall();
+                    input.setMotion(Vector2f.from(0, -1));
+                    input.setRawMoveVector(Vector2f.from(0, -1));
+                    input.setAnalogMoveVector(Vector2f.from(0, -1));
+                    input.getInputData().add(PlayerAuthInputData.DOWN);
+                } else {
+                    input = mover.step(false, false, sprint, sprint, i == end && keys.endsWith("jump"));
+                }
+                if (i == 1) {
+                    spin(input, PlayerAuthInputData.START_SPIN_ATTACK);
+                    if (sprint) {
+                        input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                    }
+                }
+                if (i == end) {
+                    spin(input, PlayerAuthInputData.STOP_SPIN_ATTACK);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player launches up, and up again in its 12th input, which Boar predicts or not. The second launch starts the 20 inputs of a spin again, so a pig in the 25th input is a hit. Not flagged.
+    @ParameterizedTest(name = "second launch in an exempt input: {0}")
+    @ValueSource(booleans = {false, true})
+    void countsTheTicksOfASecondLaunch(boolean exempt) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 1; i <= 28; i++) {
+                boolean launch = i == 1 || i == 12, hit = i == 25;
+                if (launch) {
+                    this.arm(1);
+                    mover.velocity = mover.velocity.add(0, i == 1 ? 1.58F : 1.5F, 0);
+                }
+                if (hit) {
+                    this.entity(PIG_RUNTIME_ID, "minecraft:pig", mover.feet.add(0, 0, 0.6F));
+                    mover.velocity = mover.velocity.multiply(-0.2F);
+                }
+                PlayerAuthInputPacket input = mover.fall();
+                if (launch) {
+                    spin(input, PlayerAuthInputData.START_SPIN_ATTACK);
+                    input.setRotation(Vector3f.from(-90, -90, -90));
+                }
+                if (hit) {
+                    spin(input, PlayerAuthInputData.STOP_SPIN_ATTACK);
+                }
+                boolean unpredicted = exempt && i == 12;
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = unpredicted ? 0 : 10);
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player launches with a Riptide I trident into a wall, along the ground, or up. The client ends the spin at the start of the input after the wall, of the 6th input on the ground, or of the 20th, and the server gets the stop. Without the stop Boar's spin ends in the same input, and a stop in the next two inputs reaches the server once. A pig out of reach is in the world.
+    @ParameterizedTest(name = "{0}, with the stop {1}")
+    @CsvSource({"wall,true", "wall,false", "ground,true", "ground,false", "air,true", "air,false"})
+    void endsARiptideSpinInTheInputTheClientDoes(String where, boolean stops) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.entity(PIG_RUNTIME_ID, "minecraft:pig", this.standing().add(0, 0, 6));
+        if (where.equals("wall")) {
+            this.put(this.feet.add(2, 0, 0));
+            this.put(this.feet.add(2, 1, 0));
+        }
+        int inputs = switch (where) {
+            case "wall" -> 1;
+            case "ground" -> 5;
+            default -> 19;
+        };
+        Mover mover = new Mover(this.standing());
+        List<Boolean> spinning = new ArrayList<>();
+        List<Boolean> stopped = new ArrayList<>();
+        List<Boolean> late = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            this.arm(1);
+            for (int i = 0; i <= inputs; i++) {
+                PlayerAuthInputPacket input;
+                if (i > 0) {
+                    input = mover.fall();
+                } else if (where.equals("air")) {
+                    mover.velocity = mover.velocity.add(0, 1.58F, 0);
+                    input = mover.fall();
+                    input.setRotation(Vector3f.from(-90, -90, -90));
+                } else if (where.equals("ground")) {
+                    mover.velocity = mover.velocity.add(1.5F, 0.08F, 0);
+                    input = mover.fall();
+                } else {
+                    // The launch ends with the box at the wall 1.5 blocks from the player's centre.
+                    float rise = mover.velocity.y + 0.08F;
+                    mover.feet = mover.feet.add(1.2F, rise, 0);
+                    mover.velocity = new Vec3(0, (rise - 0.08F) * 0.98F, 0);
+                    mover.onGround = false;
+                    input = mover.input(PlayerAuthInputData.HORIZONTAL_COLLISION);
+                }
+                if (i == 0) {
+                    spin(input, PlayerAuthInputData.START_SPIN_ATTACK);
+                }
+                if (i == inputs && stops) {
+                    spin(input, PlayerAuthInputData.STOP_SPIN_ATTACK);
+                }
+                stopped.add(this.send(input).getInputData().contains(PlayerAuthInputData.STOP_SPIN_ATTACK));
+                spinning.add(onLoop(this.session, this::spins));
+            }
+            if (!stops) {
+                for (int i = 0; i < 2; i++) {
+                    late.add(this.send(spin(mover.fall(), PlayerAuthInputData.STOP_SPIN_ATTACK)).getInputData().contains(PlayerAuthInputData.STOP_SPIN_ATTACK));
+                }
+            }
+            return null;
+        });
+        assertEquals(stops ? List.of() : List.of(true, false), late);
+        List<Boolean> expectedSpinning = new ArrayList<>(Collections.nCopies(inputs, true));
+        expectedSpinning.add(false);
+        List<Boolean> expectedStopped = new ArrayList<>(Collections.nCopies(inputs, false));
+        expectedStopped.add(stops);
+        assertEquals(List.of(), flags);
+        assertEquals(expectedSpinning, spinning);
+        assertEquals(expectedStopped, stopped);
+        this.assertNothingFailed();
+    }
+
+    // The player launches east with a Riptide I trident next to an entity that is no mob, and claims a hit on it. Flagged.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"tnt", "falling_block", "ender_crystal"})
+    void flagsARiptideHitOnAnEntityThatIsNoMob(String entity) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.entity(PIG_RUNTIME_ID, "minecraft:" + entity, this.standing().add(1.2F, 0, 0));
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.arm(1);
+            mover.velocity = mover.velocity.add(1.5F, 0.08F, 0).multiply(-0.2F);
+            this.send(spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK, PlayerAuthInputData.STOP_SPIN_ATTACK));
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // Next to a pig a jumping player with no riptide trident claims the stop of a spin, and a rise turned into a fall of 0.2 of it. It claims no start, or a start the server gets, as mitigations are off, and answers with the spin's flag. Flagged.
+    @ParameterizedTest(name = "with a start: {0}")
+    @ValueSource(booleans = {false, true})
+    void takesNoHitWithoutARiptideSpin(boolean starts) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(starts);
+        this.entity(PIG_RUNTIME_ID, "minecraft:pig", this.standing().add(1.5F, 0, 0));
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            if (starts) {
+                this.send(spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK));
+                SetEntityDataPacket data = new SetEntityDataPacket();
+                data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                for (EntityFlag flag : List.of(EntityFlag.DAMAGE_NEARBY_MOBS, EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION)) {
+                    data.getMetadata().setFlag(flag, true);
+                }
+                this.server.send(data);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityDataPacket.class);
+                awaitOnLoop(this.session, this::spins);
+            }
+            this.send(mover.jump());
+            mover.velocity = mover.velocity.multiply(-0.2F);
+            this.send(spin(mover.fall(), PlayerAuthInputData.STOP_SPIN_ATTACK));
+            return null;
+        });
+        assertTrue(!flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A start with no riptide trident does not reach the server, and neither does the stop after it.
+    @Test
+    void refusesARiptideStartWithNoTrident() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        Set<PlayerAuthInputData> start = this.send(spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK)).getInputData();
+        Set<PlayerAuthInputData> stop = this.send(spin(mover.fall(), PlayerAuthInputData.STOP_SPIN_ATTACK)).getInputData();
+        assertEquals(false, start.contains(PlayerAuthInputData.START_SPIN_ATTACK));
+        assertEquals(false, stop.contains(PlayerAuthInputData.STOP_SPIN_ATTACK));
+        this.assertNothingFailed();
+    }
+
+    private static PlayerAuthInputPacket spin(PlayerAuthInputPacket input, PlayerAuthInputData... data) {
+        input.getInputData().addAll(List.of(data));
+        return input;
+    }
+
+    private boolean spins() {
+        return this.player.actorDataFlag.has(EntityFlag.DAMAGE_NEARBY_MOBS);
+    }
+
+    // Boar has seen the player release a trident of this Riptide level, so the next input can launch it.
+    private void arm(int level) throws Exception {
+        onLoop(this.session, () -> {
+            this.player.riptideItem = ItemData.builder().definition(TRIDENT).count(1)
+                    .tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, List.of(NbtMap.builder().putShort("id", (short) 30).putShort("lvl", (short) level).build())).build()).build();
+            this.player.dirtyRiptide = true;
+            return null;
+        });
+    }
+
+    // The server puts this entity with its feet here, and the client answers.
+    private void entity(long runtimeId, String identifier, Vec3 feet) throws Exception {
+        AddEntityPacket entity = this.addEntity(runtimeId, -runtimeId, identifier);
+        entity.setPosition(feet.toVector3f());
+        this.server.send(entity);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(runtimeId) != null);
+    }
+
+    // The server knocks the player with this velocity, and the client answers.
+    private void knock(Vector3f velocity) throws Exception {
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        motion.setMotion(velocity);
+        this.server.send(motion);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        awaitOnLoop(this.session, () -> this.player.certainVelocity != null);
+    }
+
     // ---- inputs Boar does not predict ----
 
     // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
@@ -841,13 +1134,8 @@ class BoarFlightTest extends BoarSessionBase {
     void takesARiptideLaunchInAnExemptInput() throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 launch = new Vec3(2.9F, 0.05F, 0);
-        onLoop(this.session, () -> {
-            this.player.riptideItem = ItemData.builder().definition(TRIDENT).count(1)
-                    .tag(NbtMap.builder().putList("ench", NbtType.COMPOUND, List.of(NbtMap.builder().putShort("id", (short) 30).putShort("lvl", (short) 3).build())).build()).build();
-            this.player.dirtyRiptide = true;
-            this.player.sinceLoadingScreen = 0;
-            return null;
-        });
+        this.arm(3);
+        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
         PlayerAuthInputPacket spin = this.at(this.standing().add(launch), launch);
         spin.getInputData().add(PlayerAuthInputData.START_SPIN_ATTACK);
         this.send(spin);
