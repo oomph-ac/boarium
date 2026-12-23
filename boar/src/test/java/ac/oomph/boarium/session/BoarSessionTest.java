@@ -3269,6 +3269,39 @@ class BoarSessionTest extends BoarSessionBase {
     void tracksAnotherPlayerAsAPlayer() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.server.send(this.anotherPlayer());
+        this.server.send(new Flush());
+
+        this.answerLatencyAfter(AddPlayerPacket.class);
+        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(30) != null);
+        EntityCache other = onLoop(session, () -> player.compensatedWorld.getEntity(30));
+        assertTrue(other.getType().is(EntityTypes.PLAYER));
+        assertEquals(1.62001F, other.getYOffset());
+        assertEquals(0.6F, other.getDimensions().width());
+        assertEquals(1.8F, other.getDimensions().height());
+        this.assertNothingFailed();
+    }
+
+    // The other player drives the boat it comes with, so this player gets the back seat.
+    @Test
+    void seatsAnotherPlayerInTheBoatItComesWith() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        AddPlayerPacket add = this.anotherPlayer();
+        add.getEntityLinks().add(new EntityLinkData(BOAT_UNIQUE_ID, add.getUniqueEntityId(), EntityLinkData.Type.RIDER, false, false));
+        this.server.send(addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(add);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        assertFalse(onLoop(session, () -> player.getVehicleData().driver));
+        assertTrue(onLoop(session, () -> player.compensatedWorld.getEntity(30).isInVehicle()));
+        this.assertNothingFailed();
+    }
+
+    private AddPlayerPacket anotherPlayer() {
         AddPlayerPacket add = new AddPlayerPacket();
         add.setUuid(UUID.randomUUID());
         add.setUsername("Other");
@@ -3281,17 +3314,7 @@ class BoarSessionTest extends BoarSessionBase {
         add.setMotion(Vector3f.ZERO);
         add.setRotation(Vector3f.ZERO);
         add.setHand(ItemData.AIR);
-        this.server.send(add);
-        this.server.send(new Flush());
-
-        this.answerLatencyAfter(AddPlayerPacket.class);
-        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(30) != null);
-        EntityCache other = onLoop(session, () -> player.compensatedWorld.getEntity(30));
-        assertTrue(other.getType().is(EntityTypes.PLAYER));
-        assertEquals(1.62001F, other.getYOffset());
-        assertEquals(0.6F, other.getDimensions().width());
-        assertEquals(1.8F, other.getDimensions().height());
-        this.assertNothingFailed();
+        return add;
     }
 
     @Test
