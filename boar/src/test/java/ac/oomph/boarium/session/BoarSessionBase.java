@@ -295,7 +295,7 @@ abstract class BoarSessionBase {
         while (!(this.server.await() instanceof MobEquipmentPacket)) {
             // The client's other packets.
         }
-        assertEquals(slot, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
+        assertEquals(slot, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
     }
 
     // Answers the latency packets the client gets until this holds, for up to 10 seconds.
