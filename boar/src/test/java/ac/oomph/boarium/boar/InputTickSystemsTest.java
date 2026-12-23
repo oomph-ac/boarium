@@ -31,6 +31,7 @@ class InputTickSystemsTest {
                 "MoveTowardsClosestSpaceSystem",
                 "Boar: prediction result",
                 "Boar: SpinHitRetry",
+                "Boar: DolphinBoost.retry",
                 "Boar: CollisionRetry",
                 "Boar: BoatTopRetry",
                 "Boar: EarlyVelocityRetry",
