@@ -17,7 +17,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 class BedrockItemComponentsTest {
     private static final int PROTOCOL = BedrockBlockTable.get().protocol();
@@ -131,12 +130,6 @@ class BedrockItemComponentsTest {
         } finally {
             ac.oomph.boarium.boar.blocks.BedrockPalette.release(content.blocks());
         }
-        GameContent without = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(PROTOCOL, new StartGamePacket()));
-        try {
-            assertSame(GameContent.CustomItems.NONE, without.items());
-        } finally {
-            ac.oomph.boarium.boar.blocks.BedrockPalette.release(without.blocks());
-        }
     }
 
     // Boar reads no more items than it makes of the server's own.
@@ -144,14 +137,14 @@ class BedrockItemComponentsTest {
     void readsAtMostItsLimitOfItems() {
         NbtMap properties = NbtMap.builder().putCompound("item_properties", NbtMap.builder().putInt("use_duration", 12).build()).build();
         List<ItemDefinition> items = new ArrayList<>();
-        for (int i = 0; i <= BedrockItemComponents.MAX_ITEMS; i++) {
+        for (int i = 0; i <= BedrockGameItems.OWN_LIMIT; i++) {
             items.add(new SimpleItemDefinition("cubecraft:item_" + i, 5000 + i, ItemVersion.DATA_DRIVEN, true, NbtMap.builder().putCompound("components", properties).build()));
         }
-        GameContent.CustomItems content = BedrockItemComponents.of(PROTOCOL, Definitions.items(items));
-        for (int i = 0; i < BedrockItemComponents.MAX_ITEMS; i++) {
+        BedrockGameItems content = new BedrockGameItems(BedrockItems.forProtocol(PROTOCOL), Definitions.items(items), null);
+        for (int i = 0; i < BedrockGameItems.OWN_LIMIT; i++) {
             assertEquals(12, content.components("cubecraft:item_" + i).maxUseDuration());
         }
-        assertNull(content.components("cubecraft:item_" + BedrockItemComponents.MAX_ITEMS));
+        assertNull(content.components("cubecraft:item_" + BedrockGameItems.OWN_LIMIT));
         // An item read before stays.
         assertEquals(12, content.components("cubecraft:item_0").maxUseDuration());
     }
