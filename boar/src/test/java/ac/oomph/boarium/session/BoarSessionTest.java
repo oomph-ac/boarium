@@ -5352,9 +5352,9 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player walks into a wall, rides a pig that stands in a ladder, and gets off it. The player still has the sideways collision from before the mount, so its first step on foot climbs.
+    // The player walks into a wall, rides a pig that stands in a ladder, and gets off it. The player still has the sideways collision from before the mount, but only a collision of the step itself climbs, so its first step on foot does not.
     @Test
-    void climbsOnTheFirstStepOnFootAfterARideWithTheCollisionFromBeforeTheMount() throws Exception {
+    void doesNotClimbOnTheFirstStepOnFootAfterARideWithTheCollisionFromBeforeTheMount() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
@@ -5391,12 +5391,12 @@ class BoarSessionTest extends BoarSessionBase {
         }
         this.unlink(session, player, PIG_UNIQUE_ID);
         Vector3f eyes = onLoop(session, () -> player.stateVector.position.toVector3f().add(0, player.getPlayerYOffset(), 0));
-        PlayerAuthInputPacket climb = authInput();
-        climb.setRotation(Vector3f.from(0, -90, -90));
-        climb.setPosition(eyes.add(0, 0.2F, 0));
-        climb.setDelta(Vector3f.from(0, (0.2F - 0.08F) * 0.98F, 0));
-        climb.setTick(13);
-        assertEquals(List.of(), this.violationsWhile(player, () -> this.toServer(climb, toClient)));
+        PlayerAuthInputPacket step = authInput();
+        step.setRotation(Vector3f.from(0, -90, -90));
+        step.setPosition(eyes);
+        step.setDelta(Vector3f.from(0, -0.08F * 0.98F, 0));
+        step.setTick(13);
+        assertEquals(List.of(), this.violationsWhile(player, () -> this.toServer(step, toClient)));
         assertFalse(onLoop(session, () -> player.getTeleportUtil().hasPendingCorrection()));
     }
 
