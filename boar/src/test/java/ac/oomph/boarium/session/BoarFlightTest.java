@@ -3813,6 +3813,161 @@ class BoarFlightTest extends BoarSessionBase {
         }
     }
 
+    // ---- levitation ----
+
+    // The player rises with Levitation II in water or lava. The liquid keeps a part of the velocity, and then the levitation keeps 0.8 of that and adds 0.01 for each level, with no gravity. Not flagged.
+    @ParameterizedTest(name = "in {0}")
+    @CsvSource({"minecraft:water, 0.8", "minecraft:lava, 0.5"})
+    void risesInALiquidWithLevitation(String liquid, float kept) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex(liquid));
+        }
+        this.levitate();
+        Vec3 start = this.standing().add(0, 2, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 20; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = velocity * kept * 0.8F + 0.02F;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player climbs a vine with Levitation II. The climb sets its velocity to 0.2, and the levitation makes that 0.18. Not flagged.
+    @Test
+    void climbsAVineWithLevitation() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 2, 0));
+        for (int y = 3; y < 8; y++) {
+            this.put(this.feet.add(1, y, 0));
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+        }
+        this.levitate();
+        Vec3 start = this.standing().add(0.2F, 3, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            for (int i = 0; i < 10; i++) {
+                feet = feet.add(0, i > 0 ? 0.18F : 0, 0);
+                this.send(this.climb(feet, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player with Levitation II sinks 0.15 in each input through scaffolding with the sneak held, and lets go. The levitation goes on while it sinks. Not flagged.
+    @Test
+    void sinksThroughScaffoldingWithLevitation() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:scaffolding"));
+        }
+        this.levitate();
+        Vec3 start = this.standing().add(0, 3.9F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 10; i++) {
+                // The input that takes the teleport sets no scaffolding flags, so the first input after it has none.
+                boolean sneak = i < 4;
+                velocity = sneak && i > 0 ? -0.15F : velocity;
+                feet = feet.add(0, velocity, 0);
+                velocity = (velocity * 0.8F + 0.02F) * 0.98F;
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, velocity, 0));
+                if (sneak) {
+                    input.getInputData().add(PlayerAuthInputData.SNEAKING);
+                    input.getInputData().add(PlayerAuthInputData.WANT_DOWN);
+                }
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SNEAKING);
+                } else if (i == 4) {
+                    input.getInputData().add(PlayerAuthInputData.STOP_SNEAKING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player sinks in lava with Levitation II, as without the effect. Flagged.
+    @Test
+    void flagsAPlayerThatSinksInLavaWithLevitation() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:lava"));
+        }
+        this.levitate();
+        Vec3 start = this.standing().add(0, 4, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 20; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = velocity * 0.5F - 0.02F;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // The player rises with Levitation X through 8 exempt inputs, in water, in lava, or in a vine where it climbs from the third on. Boar takes each velocity the client claims.
+    @ParameterizedTest(name = "in {0}")
+    @ValueSource(strings = {"minecraft:water", "minecraft:lava", "minecraft:vine"})
+    void risesWithLevitationThroughALongRunOfExemptInputs(String block) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex(block));
+        }
+        this.effect(24, 9);
+        awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
+        Vec3 feet = this.standing().add(0, 0.5F, 0);
+        Vec3 velocity = Vec3.ZERO;
+        List<String> taken = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            feet = feet.add(velocity);
+            boolean climbs = block.equals("minecraft:vine") && i > 1;
+            float y = switch (block) {
+                case "minecraft:water" -> velocity.y * 0.8F * 0.8F + 0.1F;
+                case "minecraft:lava" -> velocity.y * 0.5F * 0.8F + 0.1F;
+                default -> climbs ? 0.26F : (velocity.y * 0.8F + 0.1F) * 0.98F;
+            };
+            velocity = new Vec3(0, y, 0);
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            PlayerAuthInputPacket input = this.at(feet, velocity);
+            if (climbs) {
+                input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
+            }
+            this.send(input);
+            String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
+            if (!got.equals(velocity.toString())) {
+                taken.add(i + ": " + got + " for " + velocity);
+            }
+        }
+        assertEquals(List.of(), taken);
+        this.assertNothingFailed();
+    }
+
+    // The server gives the player Levitation II.
+    private void levitate() throws Exception {
+        this.effect(24, 1);
+        awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
