@@ -3392,11 +3392,11 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.client.session.get().sendPacket(hold(3));
         awaitOnLoop(session, () -> RECORDER.received.contains(MobEquipmentPacket.class));
-        assertEquals(3, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
+        assertEquals(3, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
 
         this.client.session.get().sendPacket(hold(5));
-        awaitOnLoop(session, () -> player.getInventoryAccessor().heldItemSlot() == 5);
-        assertEquals(5, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
+        awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 5);
+        assertEquals(5, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
         this.assertNothingFailed();
     }
 
@@ -3407,7 +3407,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.holdStones(session, player, 2);
 
         onLoop(session, () -> {
-            player.getInventoryAccessor().updateSlot(player.getInventoryAccessor().heldItemSlot());
+            player.getInventoryAccessor().updateSlot(player.compensatedInventory.heldItemSlot);
             return null;
         });
         InventorySlotPacket slot = this.client.await(InventorySlotPacket.class);
@@ -11125,7 +11125,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.sendChunk(chunkX, chunkZ, subChunk(0, blocks));
         awaitOnLoop(session, () -> !player.compensatedWorld.getBlockState(feet.sub(0, 1, 0), 0).isAir());
         this.client.session.get().sendPacket(hold(0));
-        awaitOnLoop(session, () -> player.getInventoryAccessor().heldItemSlot() == 0);
+        awaitOnLoop(session, () -> player.compensatedInventory.heldItemSlot == 0);
         return feet;
     }
 
@@ -12606,7 +12606,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.answerLatencyAfter(ItemStackResponsePacket.class);
         awaitOnLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getNetId() == 3);
         assertEquals(64, onLoop(session, () -> player.compensatedInventory.inventoryContainer.get(1).getData().getCount()));
-        assertEquals(1, onLoop(session, () -> player.getInventoryAccessor().heldItemSlot()));
+        assertEquals(1, onLoop(session, () -> player.compensatedInventory.heldItemSlot));
 
         InventorySlotPacket resent = this.placeOutOfReach(session, 1, stones(64, 3));
         assertEquals(1, resent.getSlot());
