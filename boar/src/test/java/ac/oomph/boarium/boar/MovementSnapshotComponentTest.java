@@ -59,7 +59,7 @@ class MovementSnapshotComponentTest {
 
     // With this horizontal collision captured, and the other axis colliding before each restore.
     private static void restoresTwice(boolean collidedX, boolean collidedZ) {
-        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, Map.of(), false);
+        BoarPlayer player = new BoarPlayer(new Offline(), null, null, null, false);
         setCaptured(player, collidedX, collidedZ);
         MovementSnapshotComponent state = MovementSnapshotComponent.extract(player);
 
