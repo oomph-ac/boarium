@@ -304,6 +304,29 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server puts the player to bed, then sends one flag that is off and in another flag word than SLEEPING. The client keeps the word the server did not send, so it sleeps on.
+    @Test
+    void sleepsOnThroughFlagsOfAnotherWord() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        SetEntityDataPacket sleeping = new SetEntityDataPacket();
+        sleeping.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        sleeping.getMetadata().setFlag(EntityFlag.SLEEPING, true);
+        sleeping.getMetadata().put(EntityDataTypes.BED_POSITION, this.startGame.getPlayerPosition().toInt());
+        SetEntityDataPacket notOnFire = new SetEntityDataPacket();
+        notOnFire.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        notOnFire.getMetadata().setFlag(EntityFlag.ON_FIRE, false);
+        for (SetEntityDataPacket data : List.of(sleeping, notOnFire)) {
+            this.server.send(data);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+        }
+        assertEquals(new InputRun(true, true, true, false, true, true, true), this.run(session, player, authInput()));
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: in bed, skipped"));
+        assertEquals(this.startGame.getPlayerPosition().toInt(), onLoop(session, () -> player.bedPosition));
+        this.assertNothingFailed();
+    }
+
     // The validator refuses a transaction without actions, and Boar cancels the client's answers to its own latency packets.
     @Test
     void runsTheChecksOnAPacketAnEarlierStepCancelled() throws Exception {
@@ -841,7 +864,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.client.session.get().sendPacket(authInput());
         this.toServerUntil(PlayerAuthInputPacket.class);
         assertFalse(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.ON_FIRE)));
-        assertNull(onLoop(session, () -> player.lastServerFlags));
+        assertEquals(Map.of(), onLoop(session, () -> player.lastServerFlags));
 
         this.server.send(onFire());
         this.server.send(new Flush());

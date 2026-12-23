@@ -7,6 +7,7 @@ import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
@@ -37,13 +38,15 @@ final class TransferScreen {
     private TransferScreen() {
     }
 
-    // Stops the player from moving while the next server connects, as spectrum-internal's sendMetadata(true) does.
+    // Stops the player from moving while the next server connects, and wakes a sleeping player, since the client keeps its sleep in a dimension change.
     static void freeze(Consumer<BedrockPacket> send, long runtimeId) {
         SetEntityDataPacket data = new SetEntityDataPacket();
         data.setRuntimeEntityId(runtimeId);
         data.getMetadata().setFlag(EntityFlag.NO_AI, true);
         data.getMetadata().setFlag(EntityFlag.BREATHING, true);
         data.getMetadata().setFlag(EntityFlag.HAS_GRAVITY, true);
+        data.getMetadata().setFlag(EntityFlag.SLEEPING, false);
+        data.getMetadata().put(EntityDataTypes.PLAYER_FLAGS, (byte) 0);
         send.accept(data);
     }
 
