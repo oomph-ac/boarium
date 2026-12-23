@@ -1682,6 +1682,215 @@ class BoarFlightTest extends BoarSessionBase {
         return input;
     }
 
+    // ---- in a block ----
+
+    // Sand lands on the head of a still player whose middle is this far from the sand's, with stone or more sand on these sides of it. The client leaves the sand at 0.1 a tick, away from the middle of all the sand it is in, or the other way where stone is. With stone on both sides it stays.
+    @ParameterizedTest(name = "{0} {1} from the middle, beside it {2}: {3} {4}")
+    @CsvSource({"0.21, 0, nothing, 1, 0", "-0.21, 0, nothing, -1, 0", "0, 0.21, nothing, 0, 1", "0.11, -0.11, nothing, 1, -1", "0, 0, nothing, 1, 1", "0.15, 0, stone east, -1, 0", "0.15, 0, stone east west, 0, 0", "0, 0, stone south, 1, -1", "0.31, 0, sand east, -1, 0"})
+    void movesOutOfTheSandOnItsHead(float x, float z, String beside, float outX, float outZ) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(x, z, beside);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 15; i++) {
+                this.send(this.pushed(mover, mover.fall(), outX, outZ));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(outX == 0 && outZ == 0, this.inSand(mover));
+        this.assertNothingFailed();
+    }
+
+    // The player walks east through the sand at its head, from this far off the sand's middle. The client pushes it back until it is past the middle, and then on.
+    @ParameterizedTest(name = "{0} {1} from the middle, sprint: {2}")
+    @CsvSource({"-0.21, 0, false", "-0.21, 0.1, false", "0.05, -0.15, false", "-0.21, 0.1, true"})
+    void walksThroughTheSandOnItsHead(float x, float z, boolean sprint) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(x, z, "nothing");
+        Vec3 middle = this.standing();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 15; i++) {
+                PlayerAuthInputPacket input = mover.step(false, false, true, sprint, false);
+                if (sprint && i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                this.send(this.pushed(mover, input, mover.feet.x - middle.x, mover.feet.z - middle.z));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertFalse(this.inSand(mover));
+        this.assertNothingFailed();
+    }
+
+    // At Y 1, where this floor is, a teleport to the floor leaves the box one float step in it. The client then counts the floor as a block the player is in, with blocks on all sides, and does not push.
+    @Test
+    void staysInTheSandAfterATeleportToTheFloor() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.under(0.21F, 0, "nothing");
+        Vec3 feet = this.standing().add(0.21F, 0, 0);
+        this.teleport(feet);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(this.at(feet, new Vec3(0, -0.0784F, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player leaves the sand to a side the client does not push it to, or through the stone, or stays in it.
+    @ParameterizedTest(name = "{0} {1} from the middle, beside it {2}: {3} {4}")
+    @CsvSource({"0.21, 0, nothing, -1, 0", "0.21, 0, nothing, 0, 1", "0.21, 0, nothing, 0, 0", "0.15, 0, stone east, 1, 0", "0.15, 0, stone east west, 0, 1", "0.31, 0, sand east, 1, 0"})
+    void flagsAnotherWayOutOfTheSand(float x, float z, String beside, float outX, float outZ) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(x, z, beside);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(this.pushed(mover, mover.fall(), outX, outZ));
+            }
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A trapdoor closes on a still player. The client lets the player stay in it.
+    @Test
+    void staysInATrapdoorThatClosesOnIt() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(0.21F, 0, "nothing");
+        this.put(this.feet.add(0, 1, 0), this.table().defaultIndex("minecraft:trapdoor"));
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // Without HAS_COLLISION the client does not push, so a player that leaves the sand at 0.1 a tick is flagged.
+    @Test
+    void flagsThePushOfAPlayerWithoutCollision() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(0.21F, 0, "nothing");
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(this.pushed(mover, mover.fall(), 1, 0));
+            }
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // Without the flag for the push, the client's move takes the player all the way out of the sand and gives it no speed.
+    @Test
+    void movesOutAtOnceWithoutTheFlagForAPush() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = this.under(0.21F, 0, "nothing");
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+        List<String> flags = this.flagsWhile(() -> {
+            // A move uses the push flag of the move before it, so the player stays in the sand on this input.
+            this.send(mover.fall());
+            mover.feet = new Vec3(this.standing().x + 0.8F, mover.feet.y, mover.feet.z);
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player stands in a boat it does not ride. The client pushes a player out of blocks only, so the player stays.
+    @Test
+    void staysInABoatItDoesNotRide() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE);
+        // A move uses the push flag of the move before it. Without this first input, the client leaves the boat in one tick.
+        this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(Vector3f.from(this.standing().x, 1.5F, this.standing().z));
+        boat.getMetadata().setFlag(EntityFlag.COLLIDABLE, true);
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server gives the player these actor flags and no other, and the client answers.
+    private void actorFlags(EntityFlag... flags) throws Exception {
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        for (EntityFlag flag : flags) {
+            data.getMetadata().setFlag(flag, true);
+        }
+        this.server.send(data);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(this.session, () -> this.player.actorDataFlag.cloneFlags().equals(Set.of(flags)));
+    }
+
+    // The player stands this far from the middle of the block, with the flags a server gives each player, sand at its head, and stone or more sand on these sides of the sand.
+    private Mover under(float x, float z, String beside) throws Exception {
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.PUSH_TOWARDS_CLOSEST_SPACE);
+        // The player falls to the floor, since at Y 1 a teleport to the floor leaves the box one float step in it.
+        Mover mover = new Mover(this.standing().add(x, 0.5F, z));
+        mover.onGround = false;
+        mover.velocity = new Vec3(0, 0, 0);
+        this.teleport(mover.feet);
+        assertEquals(List.of(), this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        }));
+        int sand = this.table().defaultIndex("minecraft:sand"), block = beside.contains("sand") ? sand : this.stoneRuntimeId;
+        if (beside.contains("east")) {
+            this.put(this.feet.add(1, 1, 0), block);
+        }
+        if (beside.contains("west")) {
+            this.put(this.feet.add(-1, 1, 0), block);
+        }
+        if (beside.contains("south")) {
+            this.put(this.feet.add(0, 1, 1), block);
+        }
+        this.put(this.feet.add(0, 1, 0), sand);
+        return mover;
+    }
+
+    // This tick of the mover, with the speed the client gives a player in the sand: up to 0.1 this way, on each axis where it is slower than that
+    private PlayerAuthInputPacket pushed(Mover mover, PlayerAuthInputPacket input, float outX, float outZ) {
+        float length = (float) Math.sqrt(outX * outX + outZ * outZ);
+        if (length > 0 && this.inSand(mover)) {
+            mover.velocity = new Vec3(this.pushed(mover.velocity.x, outX / length * 0.1F), mover.velocity.y, this.pushed(mover.velocity.z, outZ / length * 0.1F));
+            input.setDelta(mover.velocity.toVector3f());
+        }
+        return input;
+    }
+
+    private float pushed(float speed, float push) {
+        return Math.abs(speed) >= Math.abs(push) ? speed : Math.max(-Math.abs(push), Math.min(speed + push, Math.abs(push)));
+    }
+
+    private boolean inSand(Mover mover) {
+        Vec3 middle = this.standing();
+        return Math.abs(mover.feet.x - middle.x) < 0.8F && Math.abs(mover.feet.z - middle.z) < 0.8F;
+    }
+
     // ---- inputs Boar does not predict ----
 
     // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
