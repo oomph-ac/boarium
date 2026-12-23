@@ -1465,6 +1465,223 @@ class BoarFlightTest extends BoarSessionBase {
         return input;
     }
 
+    // ---- swimming ----
+
+    // The player swims level in water, then looks 45 degrees up. The look moves the velocity 0.06 of the way to it, but only with a liquid block at the eyes. The water in kelp or seagrass is in the second block layer and does not count, so the client sets the velocity to 0 there (SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
+    @ParameterizedTest(name = "in {0}")
+    @CsvSource({"minecraft:water,true", "minecraft:kelp,false", "minecraft:seagrass,false"})
+    void swimsUpOnlyWithALiquidBlockAtTheEyes(String block, boolean rises) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 6; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex(block));
+            if (!rises) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+            }
+        }
+        Vec3 start = this.standing().add(0, 2.2F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            this.swimLevel(start);
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 8; i++) {
+                velocity = rises ? velocity + 0.06F * (MathUtil.getRotationVector(-45, -90).y - velocity) : 0;
+                feet = feet.add(0, velocity, 0);
+                velocity *= 0.8F;
+                this.send(this.swim(feet, velocity, -45));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player swims up to the surface and holds its height there once its eyes are over the water. Then it gets stone over its head and looks 60 degrees up. The client stops the swim of a player that looks that far up over the water, but not where it has no room to stand (SwimTriggerSystem::doTick 104c7ca00), so it still holds its height. Not flagged.
+    @Test
+    void holdsItsHeightAtTheSurface() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 2; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        int surface = this.feet.getY() + 2;
+        Vec3 start = this.standing().add(0, 1.2F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            this.swimLevel(start);
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 16; i++) {
+                float pitch = i < 12 ? -30 : -60;
+                if (i == 12) {
+                    this.put(this.feet.add(0, 3, 0));
+                }
+                velocity = feet.y + 0.4F < surface ? velocity + 0.06F * (MathUtil.getRotationVector(pitch, -90).y - velocity) : 0;
+                feet = feet.add(0, velocity, 0);
+                velocity *= 0.8F;
+                this.send(this.swim(feet, velocity, pitch));
+            }
+            assertTrue(feet.y + 0.4F >= surface, "feet " + feet);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player crawls for 3 inputs in a vine and stands up with the jump held. While the swim amount goes back to 0 the jump does nothing, in or out of water (MobJumpSystem::doMobJumpSystem 104af4e4c), and then it climbs the vine. Not flagged.
+    @Test
+    void climbsOnlyOnceTheSwimAmountIsBackAtZero() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 4; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
+        }
+        Vec3 start = this.standing();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 4; i++) {
+                PlayerAuthInputPacket input = this.at(start, new Vec3(0, -0.0784F, 0));
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_CRAWLING);
+                } else if (i == 3) {
+                    input.getInputData().add(PlayerAuthInputData.STOP_CRAWLING);
+                }
+                this.send(input);
+            }
+            // The swim amount grew by 0.1F in 3 of the inputs, and it falls by 0.1F in each input from here on.
+            Vec3 feet = start;
+            for (float swimAmount = 0.1F + 0.1F + 0.1F - 0.1F; feet.y < start.y + 0.7F; swimAmount -= 0.1F) {
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, -0.0784F, 0));
+                input.getInputData().add(PlayerAuthInputData.JUMPING);
+                if (swimAmount <= 0) {
+                    feet = feet.add(0, 0.2F, 0);
+                    input = this.climb(feet, true);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player crawls for 3 inputs on the floor, stands up and presses jump. The jump, also one asked with only START_JUMPING, does nothing while the swim amount goes back to 0, and the next jump is a normal one (MobJumpSystem::doMobJumpSystem 104af4e4c). Not flagged.
+    @ParameterizedTest(name = "only START_JUMPING: {0}")
+    @ValueSource(booleans = {false, true})
+    void jumpsOnlyOnceTheSwimAmountIsBackAtZero(boolean startOnly) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        mover.floor = x -> this.feet.getY();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 8; i++) {
+                PlayerAuthInputPacket input = mover.fall();
+                switch (i) {
+                    case 0 -> input.getInputData().add(PlayerAuthInputData.START_CRAWLING);
+                    case 3 -> input.getInputData().add(PlayerAuthInputData.STOP_CRAWLING);
+                    case 4 -> input.getInputData().addAll(startOnly ? List.of(PlayerAuthInputData.START_JUMPING) : List.of(PlayerAuthInputData.JUMPING, PlayerAuthInputData.START_JUMPING));
+                }
+                this.send(input);
+            }
+            assertEquals((float) this.feet.getY(), onLoop(this.session, () -> this.player.stateVector.position.y));
+            this.send(mover.jump());
+            assertTrue(onLoop(this.session, () -> this.player.stateVector.position.y) > this.feet.getY() + 0.4F);
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player rises in scaffolding with the jump held and starts to crawl there. The swim amount grows from the next input on, and then only the speed the player has takes it up, not the jump (MobJumpSystem::doMobJumpSystem 104af4e4c). Not flagged.
+    @Test
+    void doesNotRiseInScaffoldingOnceItCrawls() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:scaffolding"));
+        }
+        Vec3 start = this.standing().add(0, 3.3F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 7; i++) {
+                // The input that takes the teleport sets no scaffolding flags, so the first input after it has none.
+                velocity = i == 0 ? 0 : i < 5 ? 0.15F : velocity;
+                feet = feet.add(0, velocity, 0);
+                velocity = (velocity - 0.08F) * 0.98F;
+                PlayerAuthInputPacket input = this.at(feet, new Vec3(0, velocity, 0));
+                input.getInputData().add(PlayerAuthInputData.JUMPING);
+                if (i == 4) {
+                    input.getInputData().add(PlayerAuthInputData.START_CRAWLING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player starts to swim and looks 45 degrees up at once. Its eyes go down from 1.62 over the feet to 0.4, half of the rest in each tick, and the look pulls it from the tick after they are in the water (VanillaOffsetSystemUtil::_clientTick, SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
+    @Test
+    void swimsUpOnceItsEyesAreInTheWater() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 2; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        int surface = this.feet.getY() + 2;
+        Vec3 start = this.standing().add(0, 1.4F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            this.startSwimming(start);
+            Vec3 feet = start;
+            float velocity = 0, lowered = (1.62001F - 0.4F) * 0.5F, eyes = 1.62001F;
+            int pulled = 0;
+            for (int i = 0; i < 6; i++) {
+                boolean inWater = feet.y + eyes < surface;
+                pulled += inWater ? 1 : 0;
+                velocity = inWater ? velocity + 0.06F * (MathUtil.getRotationVector(-45, -90).y - velocity) : 0;
+                feet = feet.add(0, velocity, 0);
+                velocity *= 0.8F;
+                this.send(this.swim(feet, velocity, -45));
+                eyes = 1.62001F - lowered;
+                lowered += (1.62001F - 0.4F - lowered) * 0.5F;
+            }
+            assertTrue(pulled > 0 && pulled < 6, "pulled " + pulled);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player starts to swim here, and the server makes its box 0.6 high.
+    private void startSwimming(Vec3 feet) throws Exception {
+        PlayerAuthInputPacket input = this.swim(feet, 0, 0);
+        input.getInputData().add(PlayerAuthInputData.START_SWIMMING);
+        this.send(input);
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        data.getMetadata().put(EntityDataTypes.HEIGHT, 0.6F);
+        this.server.send(data);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(this.session, () -> this.player.aabbShape.boundingBox.maxY - this.player.aabbShape.boundingBox.minY < 0.7F);
+    }
+
+    // The player starts to swim here and swims level until its eyes are at the swimming height.
+    private void swimLevel(Vec3 feet) throws Exception {
+        this.startSwimming(feet);
+        for (int i = 0; i < 13; i++) {
+            this.send(this.swim(feet, 0, 0));
+        }
+    }
+
+    // An input of a client that swims to these feet, with this look
+    private PlayerAuthInputPacket swim(Vec3 feet, float velocity, float pitch) {
+        PlayerAuthInputPacket input = this.at(feet, new Vec3(0, velocity, 0));
+        input.setRotation(Vector3f.from(pitch, -90, -90));
+        return input;
+    }
+
     // ---- inputs Boar does not predict ----
 
     // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
