@@ -3,8 +3,6 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.api.BoarDefaultChecks;
 import ac.boar.anticheat.config.Config;
-import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
-import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.protocol.BedrockVersions;
 import ac.oomph.boarium.session.Processor;
@@ -58,13 +56,10 @@ public final class BoariumBoar {
             throw new IllegalStateException("Boar has started already");
         }
         readConfig(dataFolder);
-        // Load each checked protocol's block table, shared states and items now, so that a bad one fails at start with its cause, not at a login.
         for (int protocol : CHECKED_PROTOCOLS) {
-            if (BedrockVersions.codec(protocol) == null || BedrockBlockTable.forProtocol(protocol) == null) {
+            if (BedrockVersions.codec(protocol) == null || !BedrockContentProvider.load(protocol)) {
                 throw new IllegalStateException("Boar checks protocol " + protocol + ", which boarium does not speak or has no block table for");
             }
-            BedrockBlockUnion.get().toShared(protocol, 0);
-            BedrockItems.forProtocol(protocol);
         }
         started = true;
         BoariumPlayerManager players = new BoariumPlayerManager(alertLimit);

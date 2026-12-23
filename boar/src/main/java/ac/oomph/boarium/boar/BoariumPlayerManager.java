@@ -3,17 +3,14 @@ package ac.oomph.boarium.boar;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.ack.BatchAcknowledgmentTransport;
 import ac.boar.anticheat.ack.BoarAcknowledgmentTransport;
-import ac.boar.anticheat.content.GameContent;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
 import ac.boar.anticheat.player.BoarPlayer;
-import ac.boar.anticheat.player.BoarPlayerManager;
 import ac.boar.anticheat.player.accessor.InventoryAccessor;
 import ac.boar.api.anticheat.model.NetworkSession;
 import ac.boar.protocol.BoarBatchAcknowledger;
 import ac.boar.protocol.BoarConnection;
 import ac.boar.protocol.BoarPacketContext;
-import ac.oomph.boarium.boar.blocks.BedrockPalette;
 import ac.oomph.boarium.client.ClientDisconnect;
 import ac.oomph.boarium.session.Session;
 import io.netty.channel.Channel;
@@ -21,7 +18,6 @@ import io.netty.util.ReferenceCountUtil;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
-import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
 import org.jose4j.json.JsonUtil;
 import org.jose4j.lang.JoseException;
@@ -29,61 +25,26 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Boar's players, one for each boarium session that reached its StartGame.
  */
-final class BoariumPlayerManager extends BoarPlayerManager<Session> {
+final class BoariumPlayerManager extends BedrockPlayerManager<Session> {
     private static final Logger LOG = LoggerFactory.getLogger(BoariumPlayerManager.class);
-    private static final Set<List<String>> LOGGED_MISSING_ITEMS = ConcurrentHashMap.newKeySet();
 
-    // The content of each player being added, which Boar asks for while it makes the player.
-    private final Map<Session, GameContent> adding = new ConcurrentHashMap<>();
     final ConsoleAlerts alerts;
 
     BoariumPlayerManager(int alertLimit) {
         this.alerts = new ConsoleAlerts(alertLimit);
     }
 
-    // Adds the player of a session whose client was sent this StartGame, which sets the client's block runtime IDs, or returns null when Boar does not know them.
-    BoarPlayer add(Session session, StartGamePacket startGame) {
-        // Boar's checks of an item the server's list lacks never match; most likely the server runs an older Bedrock version.
-        List<String> missing = BedrockItems.missingReferences(session.itemDefinitions());
-        if (!missing.isEmpty() && LOGGED_MISSING_ITEMS.add(missing)) {
-            LOG.warn("The server of {} lacks Boar's items {}", session.client().identity().displayName(), missing);
-        }
-        GameContent content = BedrockContentProvider.INSTANCE.gameContent(new BedrockContentProvider.GameStart(session.codec().getProtocolVersion(), startGame, session.itemDefinitions()));
-        // Boar would read every block, even air, as a full cube.
-        if (BedrockPalette.runtimeIdsUnknown(content.blocks())) {
-            LOG.warn("Boar does not check {}, since it does not know the client's block runtime IDs", session.client().identity().displayName());
-            BedrockPalette.release(content.blocks());
-            return null;
-        }
-        this.adding.put(session, content);
-        try {
-            return this.add(session);
-        } catch (Throwable e) {
-            // A player that Boar added before it failed holds its content until it disconnects.
-            if (!this.containsKey(session)) {
-                BedrockPalette.release(content.blocks());
-            }
-            throw e;
-        } finally {
-            this.adding.remove(session);
-        }
-    }
-
     @Override
     public BoarPlayer add(Session session) {
         BoarPlayer player = super.add(session);
         ((InventoryTracker) player.getInventoryAccessor()).player = player;
-        BedrockPalette.reportTo(player.gameContent.blocks(), player);
         return player;
     }
 
@@ -95,15 +56,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
     @Override
     protected BoarConnection getConnection(Session session) {
         return new Connection(this, session);
-    }
-
-    @Override
-    protected GameContent getGameContent(Session session) {
-        GameContent content = this.adding.get(session);
-        if (content == null) {
-            throw new IllegalStateException("A player is added only with its StartGame");
-        }
-        return content;
     }
 
     @Override

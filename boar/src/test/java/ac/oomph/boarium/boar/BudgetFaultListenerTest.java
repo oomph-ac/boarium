@@ -213,7 +213,7 @@ class BudgetFaultListenerTest {
     // A player of Boar with no connection, which records each time Boar sends it off the server.
     private static Player player(boolean mitigationsOff) {
         List<String> removals = new CopyOnWriteArrayList<>();
-        BoarPlayer boar = new BoarPlayer(new Session(UUID.randomUUID(), removals), null, null, null, null, Map.of(), mitigationsOff);
+        BoarPlayer boar = new BoarPlayer(new Session(UUID.randomUUID(), removals), null, null, null, Map.of(), mitigationsOff);
         return new Player(boar, removals);
     }
 
