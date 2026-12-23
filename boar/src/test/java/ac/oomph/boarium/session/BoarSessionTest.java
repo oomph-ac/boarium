@@ -250,6 +250,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -2008,7 +2009,8 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.received.clear();
         this.undoOutOfReach(session, 0, stones(64, 1));
         List<UpdateBlockPacket> resent = new ArrayList<>();
-        while (resent.size() < 4) {
+        // Two layers each for the clicked block, the one next to it, and the ones over and under both.
+        while (resent.size() < 8) {
             if (this.client.received.poll(10, TimeUnit.SECONDS) instanceof UpdateBlockPacket update) {
                 resent.add(update);
             }
@@ -12545,8 +12547,10 @@ class BoarSessionTest extends BoarSessionBase {
         return new ItemStackRequestSlotData(type, slot, 0, new FullContainerName(type, null));
     }
 
-    @Test
-    void sendsTheClientTheServersNewItemThatBoarHasNotApplied() throws Exception {
+    // The server may keep the stack's ID when it changes the count.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void sendsTheClientTheServersNewItemThatBoarHasNotApplied(int netId) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         this.giveAndAcknowledge(session, player, 0, stones(64, 1));
@@ -12555,7 +12559,7 @@ class BoarSessionTest extends BoarSessionBase {
         InventorySlotPacket newer = new InventorySlotPacket();
         newer.setContainerId(ContainerId.INVENTORY);
         newer.setSlot(0);
-        newer.setItem(stones(10, 2));
+        newer.setItem(stones(10, netId));
         this.server.send(newer);
         this.server.send(new Flush());
         assertEquals(10, this.client.await(InventorySlotPacket.class).getItem().getCount());
@@ -12564,7 +12568,27 @@ class BoarSessionTest extends BoarSessionBase {
         InventorySlotPacket resent = this.placeOutOfReach(session, 0, stones(64, 1));
         assertEquals(0, resent.getSlot());
         assertEquals(10, resent.getItem().getCount());
-        assertEquals(2, resent.getItem().getNetId());
+        assertEquals(netId, resent.getItem().getNetId());
+        this.assertNothingFailed();
+    }
+
+    // Only the client has what an item stack response made of the slot until Boar gets the answer to it.
+    @Test
+    void sendsTheClientNoItemWhileBoarHasNotAppliedAStackResponse() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 0, stones(64, 1));
+
+        ItemStackResponseContainer changes = new ItemStackResponseContainer(ContainerSlotType.HOTBAR_AND_INVENTORY, List.of(new ItemStackResponseSlot(0, 0, 10, 2, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR_AND_INVENTORY, null));
+        ItemStackResponsePacket response = new ItemStackResponsePacket();
+        response.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(changes)));
+        this.server.send(response);
+        this.server.send(new Flush());
+        this.client.await(ItemStackResponsePacket.class);
+        this.client.received.clear();
+
+        this.undoOutOfReach(session, 0, stones(64, 1));
+        assertFalse(this.receivedUntilAcknowledgment().contains(InventorySlotPacket.class));
         this.assertNothingFailed();
     }
 
@@ -12650,8 +12674,8 @@ class BoarSessionTest extends BoarSessionBase {
                 toClient.add(packet.getClass());
             }
         }
-        // Both blocks and the held slot, then Boar's acknowledgment
-        assertEquals(List.of(UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, NetworkStackLatencyPacket.class), toClient);
+        // Two layers of each of the four blocks and the held slot, then Boar's acknowledgment
+        assertEquals(Stream.concat(Collections.nCopies(8, UpdateBlockPacket.class).stream(), Stream.of(InventorySlotPacket.class, NetworkStackLatencyPacket.class)).toList(), toClient);
         this.assertNothingFailed();
     }
 
@@ -15170,8 +15194,9 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertOnlyLatencyPacketsFor(300);
 
         this.server.send(new Flush());
-        assertEquals(List.of(SetPlayerGameTypePacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, UpdateBlockPacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, SetTimePacket.class,
-                NetworkStackLatencyPacket.class), this.receivedUntilAcknowledgment());
+        List<Class<?>> received = this.receivedUntilAcknowledgment();
+        assertEquals(8, Collections.frequency(received, UpdateBlockPacket.class));
+        assertEquals(List.of(SetPlayerGameTypePacket.class, UpdateBlockPacket.class, InventorySlotPacket.class, SetTimePacket.class, NetworkStackLatencyPacket.class), received.stream().distinct().toList());
         this.assertNothingFailed();
     }
 
@@ -15202,7 +15227,7 @@ class BoarSessionTest extends BoarSessionBase {
             Session session = this.spawn();
             BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
             this.giveAndAcknowledge(session, player, 0, stones(64, 1));
-            // A new stack the client does not acknowledge before it leaves the server.
+            // A new stack the client does not acknowledge before it leaves the server. Boar still has the one before it, and sends neither.
             InventorySlotPacket newer = new InventorySlotPacket();
             newer.setContainerId(ContainerId.INVENTORY);
             newer.setSlot(0);
@@ -15212,13 +15237,17 @@ class BoarSessionTest extends BoarSessionBase {
             this.client.await(InventorySlotPacket.class);
 
             session.transfer(next.address()).get(10, TimeUnit.SECONDS);
+            this.client.received.clear();
             onLoop(session, () -> {
                 player.getInventoryAccessor().updateSlot(0);
                 return null;
             });
-            ItemData resent = this.client.await(InventorySlotPacket.class).getItem();
-            assertEquals(64, resent.getCount());
-            assertEquals(1, resent.getNetId());
+            next.send(new SetTimePacket());
+            next.send(new Flush());
+            for (BedrockPacket packet; !((packet = this.client.received.poll(10, TimeUnit.SECONDS)) instanceof SetTimePacket); ) {
+                assertNotNull(packet);
+                assertFalse(packet instanceof InventorySlotPacket, "the last server's item");
+            }
             this.assertNothingFailed();
         } finally {
             next.close();
