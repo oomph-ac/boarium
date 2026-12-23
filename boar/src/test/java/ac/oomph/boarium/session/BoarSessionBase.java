@@ -342,15 +342,22 @@ abstract class BoarSessionBase {
         return data;
     }
 
-    void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
+    // A chunk column of the overworld with this sub-chunk.
+    static LevelChunkPacket chunk(int chunkX, int chunkZ, ByteBuf data) {
         LevelChunkPacket chunk = new LevelChunkPacket();
         chunk.setChunkX(chunkX);
         chunk.setChunkZ(chunkZ);
         chunk.setDimension(0);
         chunk.setSubChunksLength(1);
         chunk.setData(data);
-        this.server.send(chunk);
+        return chunk;
+    }
+
+    // The server sends this chunk, and the client answers.
+    void sendChunk(int chunkX, int chunkZ, ByteBuf data) throws Exception {
+        this.server.send(chunk(chunkX, chunkZ, data));
         this.server.send(new Flush());
+        this.answerLatencyAfter(LevelChunkPacket.class);
     }
 
     // The test client has no item or block definitions of its own, and needs them to read the items the server sends.

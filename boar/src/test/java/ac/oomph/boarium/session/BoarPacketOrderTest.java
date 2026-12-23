@@ -133,6 +133,7 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -1350,20 +1351,19 @@ class BoarPacketOrderTest extends BoarSessionBase {
                 + " " + player.compensatedWorld.getBlockState(floor.add(0, 1, 0), 0).isAir() + " " + (player.compensatedWorld.getEntity(PIG_RUNTIME_ID) != null);
     }
 
-    @Test
-    void holdsAChunkUntilTheClientAnswersWhileADimensionChangeIsPending() throws Exception {
+    @ParameterizedTest(name = "after a change of dimension: {0}")
+    @ValueSource(booleans = {false, true})
+    void holdsAChunkUntilTheClientAnswers(boolean afterAChangeOfDimension) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        ChangeDimensionPacket nether = new ChangeDimensionPacket();
-        nether.setDimension(1);
-        nether.setPosition(this.startGame.getPlayerPosition());
-        this.server.send(nether);
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(100);
-        chunk.setChunkZ(100);
-        chunk.setDimension(1);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        LevelChunkPacket chunk = chunk(100, 100, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        if (afterAChangeOfDimension) {
+            ChangeDimensionPacket nether = new ChangeDimensionPacket();
+            nether.setDimension(1);
+            nether.setPosition(this.startGame.getPlayerPosition());
+            this.server.send(nether);
+            chunk.setDimension(1);
+        }
         this.server.send(chunk);
         this.server.send(new Flush());
         List<NetworkStackLatencyPacket> latency = this.latencyAfter(LevelChunkPacket.class);
@@ -1374,6 +1374,29 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
         awaitOnLoop(session, () -> player.compensatedWorld.getChunk(100, 100) != null);
         assertNotNull(onLoop(session, () -> player.compensatedWorld.getChunk(100, 100)));
+        this.assertNothingFailed();
+    }
+
+    // The server puts stone on a chunk's floor and sends the whole chunk, with air there, in one batch. The later packet counts.
+    @ParameterizedTest(name = "the block first: {0}")
+    @ValueSource(booleans = {false, true})
+    void appliesAChunkAndABlockInItInSendOrder(boolean blockFirst) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.readItemsOnTheClient();
+        int chunkX = this.startGame.getPlayerPosition().getFloorX() >> 4;
+        int chunkZ = this.startGame.getPlayerPosition().getFloorZ() >> 4;
+        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        Vector3i onTheFloor = Vector3i.from(chunkX << 4, 1, chunkZ << 4);
+        UpdateBlockPacket block = new UpdateBlockPacket();
+        block.setBlockPosition(onTheFloor);
+        block.setDataLayer(0);
+        block.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+        LevelChunkPacket chunk = chunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        this.server.send(blockFirst ? block : chunk);
+        this.server.send(blockFirst ? chunk : block);
+        this.answerTheBatchesSoFar();
+        assertEquals(blockFirst, onLoop(session, () -> player.compensatedWorld.getBlockState(onTheFloor, 0).isAir()));
         this.assertNothingFailed();
     }
 
@@ -2944,12 +2967,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         Vector3i position = this.startGame.getPlayerPosition().toInt();
         ByteBuf chunkData = stoneFloor(this.airRuntimeId, this.stoneRuntimeId);
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(position.getX() >> 4);
-        chunk.setChunkZ(position.getZ() >> 4);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(chunkData);
+        LevelChunkPacket chunk = chunk(position.getX() >> 4, position.getZ() >> 4, chunkData);
         // Boar's chunk cache keeps sections by their bytes, so this one differs from the chunk's to be decoded.
         ByteBuf sectionData = stoneFloor(this.stoneRuntimeId, this.airRuntimeId);
         // No sub-chunk has version 7.
@@ -3013,19 +3031,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
             player.getCheckHolder().put(WorldSeen.class, check);
             return check;
         });
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(5);
-        chunk.setChunkZ(5);
-        chunk.setDimension(0);
-        chunk.setSubChunksLength(1);
-        chunk.setData(stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+        LevelChunkPacket chunk = chunk(5, 5, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
         NetworkStackLatencyPacket own = new NetworkStackLatencyPacket();
         own.setTimestamp(WorldSeen.OWN_LATENCY);
         own.setFromServer(false);
 
         toClient(session, player, chunk);
         toClient(session, player, own);
-        assertEquals(List.of("LevelChunkPacket loaded=true", "NetworkStackLatencyPacket fromServer=true"), seen.seen);
+        assertEquals(List.of("LevelChunkPacket sent=true", "NetworkStackLatencyPacket fromServer=true"), seen.seen);
         chunk.release();
         this.assertNothingFailed();
     }
@@ -3923,7 +3936,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // On a stone floor, the server sends the chunk again all air and the checks step throws at it: Boar keeps the floor the client has.
+    // On a stone floor, the server sends the chunk again all air and the checks step throws at it, so the client gets only the packets after it, which it answers: Boar keeps the floor the client has.
     @Test
     void keepsTheChunkTheClientHasWhenItDropsANewOne() throws Exception {
         Session session = this.spawn();
@@ -3937,8 +3950,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }, new IllegalStateException("thrown by the test"));
         this.toClientUntilAFence();
 
-        this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.airRuntimeId));
+        this.server.send(chunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.airRuntimeId)));
         assertTrue(this.toClientUntilAFence().stream().noneMatch(LevelChunkPacket.class::isInstance));
+        this.answerTheBatchesSoFar();
         assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on LevelChunkPacket to the client").action());
         assertFalse(onLoop(session, () -> player.compensatedWorld.getBlockState(floor, 0).isAir()));
         this.assertNothingFailed();
@@ -5339,7 +5353,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         }
     }
 
-    // A check that keeps, for each LevelChunk to the client, whether Boar has the chunk then, and for the test's latency packet, whether it is marked as the server's.
+    // A check that keeps, for each LevelChunk to the client, whether Boar has marked the chunk as sent then, and for the test's latency packet, whether it is marked as the server's.
     @CheckInfo(name = "WorldSeen")
     private static final class WorldSeen extends BaseCheck implements PacketCheck {
         static final long OWN_LATENCY = 123;
@@ -5352,7 +5366,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         @Override
         public void onPacketSend(BoarPacketContext context) {
             switch (context.packet()) {
-                case LevelChunkPacket chunk -> this.seen.add("LevelChunkPacket loaded=" + (this.player.compensatedWorld.getChunk(chunk.getChunkX(), chunk.getChunkZ()) != null));
+                case LevelChunkPacket chunk -> this.seen.add("LevelChunkPacket sent=" + this.player.compensatedWorld.wasSentAt(chunk.getChunkX() << 4, chunk.getChunkZ() << 4));
                 case NetworkStackLatencyPacket latency when latency.getTimestamp() == OWN_LATENCY -> this.seen.add("NetworkStackLatencyPacket fromServer=" + latency.isFromServer());
                 default -> {
                 }
