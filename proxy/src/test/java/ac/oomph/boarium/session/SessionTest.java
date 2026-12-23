@@ -21,6 +21,8 @@ import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.protocol.bedrock.BedrockPong;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataMap;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
@@ -424,7 +426,10 @@ class SessionTest {
 
             assertTrue(this.server.connection.get(10, TimeUnit.SECONDS).closeFuture().await(10, TimeUnit.SECONDS));
             assertArrayEquals(new byte[]{7}, next.request.get(10, TimeUnit.SECONDS).cache());
-            assertTrue(this.client.await(SetEntityDataPacket.class).getMetadata().getFlags().get(EntityFlag.NO_AI));
+            EntityDataMap data = this.client.await(SetEntityDataPacket.class).getMetadata();
+            assertEquals(true, data.getFlags().get(EntityFlag.NO_AI));
+            assertEquals(false, data.getFlags().get(EntityFlag.SLEEPING));
+            assertEquals((byte) 0, data.get(EntityDataTypes.PLAYER_FLAGS));
             assertEquals(1, this.client.await(ChangeDimensionPacket.class).getDimension());
             this.client.await(LevelChunkPacket.class);
             assertEquals(42, this.client.await(RemoveEntityPacket.class).getUniqueEntityId());
