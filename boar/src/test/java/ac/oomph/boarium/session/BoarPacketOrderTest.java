@@ -37,6 +37,7 @@ import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NbtMap;
+import org.cloudburstmc.protocol.bedrock.codec.v1001.Bedrock_v1001;
 import org.cloudburstmc.protocol.bedrock.data.Ability;
 import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
@@ -1127,6 +1128,50 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertTrue(violations.get(1).startsWith("Inventory invalid item stack request: "), violations.toString());
         toClient = this.toClientUntilAFence();
         assertTrue(toClient.stream().noneMatch(packet -> packet instanceof UpdateBlockPacket || packet instanceof InventorySlotPacket), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    // Slot 0 holds 64 stone. The client clicks a block or the air, or drops a stack, with a bow from that slot, and Boar refuses it. The client placed the block and took from the stack, so Boar sends it the clicked block, the one next to it and the slot again.
+    // With mitigations off the transaction goes to the server, which sends them itself.
+    @ParameterizedTest(name = "{0}, mitigations off {1}")
+    @CsvSource({"block,false", "air,false", "drop,false", "block,true"})
+    void sendsTheBlocksAndTheItemAgainAfterARefusedTransaction(String use, boolean mitigationsOff) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.holdStones(session, player, 0);
+        if (mitigationsOff) {
+            mitigationsOff(session, player);
+        }
+        Vector3f eyes = this.startGame.getPlayerPosition();
+        Vector3i clicked = eyes.toInt().add(1, -2, 0);
+        InventoryTransactionPacket refused;
+        if (use.equals("drop")) {
+            InventoryActionData world = new InventoryActionData(InventorySource.fromWorldInteraction(InventorySource.Flag.DROP_ITEM), 0, ItemData.AIR, BOW);
+            InventoryActionData container = new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 0, BOW, ItemData.AIR);
+            refused = new InventoryTransactionPacket();
+            refused.setTransactionType(InventoryTransactionType.NORMAL);
+            refused.getActions().addAll(this.codec().getProtocolVersion() >= Bedrock_v1001.CODEC.getProtocolVersion() ? List.of(container, world) : List.of(world, container));
+        } else {
+            refused = this.place(use.equals("air") ? Vector3i.ZERO : clicked, eyes, BOW);
+            refused.setActionType(use.equals("air") ? 1 : 0);
+            refused.getActions().add(new InventoryActionData(InventorySource.fromContainerWindowId(ContainerId.INVENTORY), 0, BOW, ItemData.AIR));
+        }
+        this.client.received.clear();
+        this.client.session.get().sendPacket(refused);
+        this.client.session.get().sendPacket(authInput());
+        List<BedrockPacket> toServer = this.toServerBeforeInput(1);
+        assertEquals(mitigationsOff, toServer.stream().anyMatch(InventoryTransactionPacket.class::isInstance), toServer.toString());
+
+        List<BedrockPacket> toClient = this.toClientUntilAFence();
+        List<Vector3i> blocks = toClient.stream().filter(UpdateBlockPacket.class::isInstance).map(packet -> ((UpdateBlockPacket) packet).getBlockPosition()).distinct().toList();
+        assertEquals(use.equals("block") && !mitigationsOff ? List.of(clicked.add(0, 1, 0), clicked) : List.of(), blocks);
+        List<InventorySlotPacket> slots = toClient.stream().filter(InventorySlotPacket.class::isInstance).map(InventorySlotPacket.class::cast).toList();
+        assertEquals(mitigationsOff ? 0 : 1, slots.size(), toClient.toString());
+        if (!mitigationsOff) {
+            assertEquals(0, slots.getFirst().getSlot());
+            assertEquals(64, slots.getFirst().getItem().getCount());
+            assertEquals("minecraft:stone", slots.getFirst().getItem().getDefinition().getIdentifier());
+        }
         this.assertNothingFailed();
     }
 
