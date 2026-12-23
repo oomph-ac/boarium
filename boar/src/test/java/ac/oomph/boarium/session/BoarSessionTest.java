@@ -4757,15 +4757,28 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server links the player to a saddled horse over a chunk Boar does not have, so Boar cannot move it. Boar starts the horse where it stands, not at the rider's feet
-    // under the seat it held at the mount, and forwards the horse.
-    @Test
-    void startsANewHorseRideOverAMissingChunkAtTheHorse() throws Exception {
+    // The server links the player to a saddled horse over a chunk Boar does not have, or whose sections the client still asks for, so Boar cannot move it. Boar starts the horse
+    // where it stands, not at the rider's feet under the seat it held at the mount, and forwards the horse.
+    @ParameterizedTest(name = "without its sections: {0}")
+    @ValueSource(booleans = {false, true})
+    void startsANewHorseRideOverAMissingChunkAtTheHorse(boolean requested) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5, 1, 0);
         Vector3f horseAt = Vector3f.from(feet.getX() + 3.5F, feet.getY(), (feet.getZ() >> 4 << 4) - 0.5F);
-        assertFalse(onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ())));
+        if (requested) {
+            LevelChunkPacket chunk = new LevelChunkPacket();
+            chunk.setChunkX(horseAt.getFloorX() >> 4);
+            chunk.setChunkZ(horseAt.getFloorZ() >> 4);
+            chunk.setDimension(0);
+            chunk.setRequestSubChunks(true);
+            chunk.setSubChunkLimit(-1);
+            chunk.setData(Unpooled.EMPTY_BUFFER);
+            this.server.send(chunk);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(LevelChunkPacket.class);
+        }
+        assertEquals(requested, onLoop(session, () -> player.compensatedWorld.isChunkLoadedAt(horseAt.getX(), horseAt.getZ())));
         this.rideASaddledHorse(session, player, horseAt);
         this.steersTheHorseWhereItStands(session, player, horseAt, 6, new ArrayList<>());
         this.assertNothingFailed();
