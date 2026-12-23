@@ -4633,6 +4633,191 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // Potent sulfur in the floor under the player, in this state, with this many water sources over it. The server sends each block, and the client answers.
+    private void geyser(String state, int water) throws Exception {
+        this.put(this.feet.down(), this.potentSulfur(state));
+        for (int i = 0; i < water; i++) {
+            this.put(this.feet.up(i), this.table().defaultIndex("minecraft:water"));
+        }
+    }
+
+    private int potentSulfur(String state) {
+        return this.table().index("minecraft:potent_sulfur", NbtMap.builder().putString("potent_sulfur_state", state).build());
+    }
+
+    // A player falls into a geyser and bobs in it, at its top longer than the effect of 100 ticks lasts. No server tells the client of the effect. Not flagged and not corrected.
+    @ParameterizedTest(name = "{0}, with {1} water sources")
+    @CsvSource({"erupting, 1", "continuous, 2", "erupting, 4"})
+    void bobsInAGeyser(String state, int water) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.geyser(state, water);
+        Vec3 start = this.standing().add(0, water * 6 - 2, 0);
+        this.teleport(start);
+        this.toClient.clear();
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.sulfur = this.feet.down();
+        mover.water = water;
+        float[] top = new float[1];
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 260; i++) {
+                this.send(mover.fall());
+                top[0] = Math.max(top[0], mover.feet.y - this.feet.getY());
+            }
+            return null;
+        });
+        assertTrue(top[0] > water * 6, "top " + top[0]);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // A player flies past a geyser from the west: the box is in it some ticks before its middle is, and only then the geyser pushes. Not flagged and not corrected.
+    @Test
+    void fallsIntoAGeyserFromTheSide() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.geyser("erupting", 4);
+        Vec3 start = this.standing().add(-1.3F, 16, 0);
+        this.teleport(start);
+        this.toClient.clear();
+        Mover mover = new Mover(start);
+        mover.velocity = new Vec3(0.12F, 0.1F, 0);
+        mover.onGround = false;
+        mover.sulfur = this.feet.down();
+        mover.water = 4;
+        this.knock(mover.velocity.toVector3f());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 30; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertTrue(mover.feet.x > this.feet.getX() && mover.geyserTicks > 0);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The sulfur starts to erupt under a falling player. The client gives itself the effect before it moves, so the geyser pushes it in its next tick.
+    @Test
+    void isPushedInTheTickAfterTheSulfurErupts() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.geyser("dormant", 4);
+        Vec3 start = this.standing().add(0, 20, 0);
+        this.teleport(start);
+        this.toClient.clear();
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.fall());
+            }
+            this.put(this.feet.down(), this.potentSulfur("erupting"));
+            mover.sulfur = this.feet.down();
+            mover.water = 4;
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertTrue(mover.velocity.y > 0, mover.velocity.toString());
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // Water over potent sulfur that does not push: the sulfur is not erupting, the water flows, a block lies on the water, or a block between the water and the player stops the geyser. The player falls as without it.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"dry", "wet", "dormant", "flowing water", "a block on the water", "a block under the player"})
+    void fallsOverSulfurThatDoesNotPush(String why) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean erupts = why.contains(" ");
+        this.geyser(erupts ? "erupting" : why, 2);
+        int water = this.table().defaultIndex("minecraft:water");
+        switch (why) {
+            case "flowing water" -> {
+                int flowing = this.table().index("minecraft:water", this.table().states(water).toBuilder().putInt("liquid_depth", 1).build());
+                this.put(this.feet, flowing);
+            }
+            case "a block on the water" -> this.put(this.feet.up(2), this.stoneRuntimeId);
+            case "a block under the player" -> this.put(this.feet.up(4), this.stoneRuntimeId);
+            default -> {
+            }
+        }
+        Vec3 start = this.standing().add(0, 11, 0);
+        this.teleport(start);
+        this.toClient.clear();
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // A geyser does not push a player that flies.
+    @Test
+    void fliesOverAGeyser() throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        this.geyser("continuous", 4);
+        Vec3 start = this.standing().add(0, 10, 0);
+        this.teleport(start);
+        this.toClient.clear();
+        Mover mover = new Mover(start);
+        mover.creative = true;
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.sulfur = this.feet.down();
+        mover.water = 4;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.toggle(true, false));
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fly(false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // In exempt inputs Boar takes the claimed velocity of a player that a geyser pushes, and caps the same claims where no geyser is.
+    @ParameterizedTest(name = "over a geyser: {0}")
+    @ValueSource(booleans = {true, false})
+    void takesThePushOfAGeyserInExemptInputs(boolean erupts) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.geyser(erupts ? "erupting" : "dormant", 4);
+        Vec3 start = this.standing().add(0, 10, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.sulfur = this.feet.down();
+        mover.water = 4;
+        float last = Float.MAX_VALUE;
+        for (int i = 0; i < 12; i++) {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fall());
+            Vec3 kept = onLoop(this.session, () -> this.player.stateVector.velocity.clone());
+            if (erupts) {
+                assertEquals(mover.velocity.toString(), kept.toString());
+            } else {
+                assertTrue(kept.y < last && kept.y <= 0.1216F || kept.y == 0, kept + " after " + last);
+                last = kept.y;
+            }
+        }
+        this.assertNothingFailed();
+    }
+
     // The server gives the player Levitation II.
     private void levitate() throws Exception {
         this.levitate(2);
@@ -5767,6 +5952,9 @@ class BoarFlightTest extends BoarSessionBase {
         private float blockBounciness;
         // The server turned the player's gravity off
         private boolean floats;
+        // Potent sulfur that erupts under this many water sources, and the ticks left of its effect on the player
+        private Vector3i sulfur;
+        private int water, geyserTicks;
         private boolean creative;
         // The travel of the tick is a flight
         private boolean flying;
@@ -5830,6 +6018,9 @@ class BoarFlightTest extends BoarSessionBase {
             }
             this.flying = flying;
             boolean grounded = this.onGround;
+            if (this.sulfur != null && this.feet.y < this.sulfur.getY() + this.water * 6 && Math.abs(this.feet.x - this.sulfur.getX() - 0.5F) < 0.8F) {
+                this.geyserTicks = 100;
+            }
             float friction = grounded ? this.slip : 1;
             float speed;
             if (flying) {
@@ -5865,6 +6056,10 @@ class BoarFlightTest extends BoarSessionBase {
             // MobMovementDrag (105b6c028 in a flight, 105b693d4 on the ground, 105b69e88 in the air, only with gravity)
             float drag = flying ? 0.39999998F : this.floats ? 0 : 0.01999998F;
             float nextY = (flying || this.floats ? this.velocity.y : this.velocity.y + this.gravity) * (1 - clamp01(drag * this.airDragModifier));
+            // GeyserBoostSystem::tick (1051aabb8)
+            if (this.geyserTicks-- > 0 && !flying && Math.floor(this.feet.x) == this.sulfur.getX() && this.feet.y < this.sulfur.getY() + this.water * 6 + 1 && nextY < 0.3F + 0.1F * this.water) {
+                nextY += 0.2F;
+            }
             this.velocity = new Vec3(this.velocity.x * horizontal, nextY, this.velocity.z * horizontal);
             List<PlayerAuthInputData> data = new ArrayList<>(held);
             if (jump) {
