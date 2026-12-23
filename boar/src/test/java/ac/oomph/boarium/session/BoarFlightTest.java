@@ -413,6 +413,58 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player flies east against blocks whose top is half a block over its feet, and steps up as on the ground (AutoStepFilterSystem 1050b49a0). In a level flight it flies on, and in one that goes down it lands on them, which stops the flight in survival. Not flagged.
+    @ParameterizedTest(name = "goes down: {0}")
+    @ValueSource(booleans = {false, true})
+    void stepsUpInAFlight(boolean down) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 1; x < 5; x++) {
+            this.put(this.feet.add(x, 0, 0));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        int edge = this.feet.getX() + 1;
+        Vec3 start = new Vec3(edge - 0.34F, 1.5F, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> x + 0.3F > edge ? 2 : 1;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(down ? mover.fly(true, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN) : mover.fly(true, false));
+            assertEquals(2, mover.feet.y);
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.step(!down, !down, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(!down, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // As above, but the top of the blocks is 0.6 over the feet, more than the client steps up. Flagged.
+    @Test
+    void flagsAStepOfMoreThanTheClientsHeightInAFlight() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(1, 0, 0));
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        Vec3 start = new Vec3(this.feet.getX() + 0.66F, 1.4F, this.feet.getZ() + 0.5F);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = new Vec3(start.x + 0.049F, 2, start.z);
+            float velocity = 0.049F * 0.91F;
+            for (int i = 0; i < 6; i++) {
+                this.send(this.at(feet, new Vec3(velocity, 0, 0)));
+                feet = feet.add(velocity, 0, 0);
+                velocity *= 0.91F;
+            }
+            return null;
+        });
+        assertFalse(flags.isEmpty());
+        this.assertNothingFailed();
+    }
+
     // A flight start that claims a move of 3 blocks east and up, with that velocity, and a stop in the next tick that carries the velocity on. Flagged.
     @Test
     void flagsTheVelocityOfAFlightStartCarriedPastItsStop() throws Exception {
@@ -5285,6 +5337,8 @@ class BoarFlightTest extends BoarSessionBase {
         // The server turned the player's gravity off
         private boolean floats;
         private boolean creative;
+        // The travel of the tick is a flight
+        private boolean flying;
         // A firework boosts the glide
         private boolean firework;
         // The highest the feet go under the ceiling
@@ -5343,6 +5397,7 @@ class BoarFlightTest extends BoarSessionBase {
                     y += this.verticalFlySpeed * ((up ? 0.15F : 0) + (down ? -0.22F : 0));
                 }
             }
+            this.flying = flying;
             boolean grounded = this.onGround;
             float friction = grounded ? this.slip : 1;
             float speed;
@@ -5449,7 +5504,7 @@ class BoarFlightTest extends BoarSessionBase {
             return input;
         }
 
-        // The move of the velocity, Y before X and Z as on the client: Y stopped by the floor under the box where it was and by the ceiling, then X and Z, which step up onto a higher floor from the ground, and are stopped by it in the air. A move that stays at the height keeps the player on the ground.
+        // The move of the velocity, Y before X and Z as on the client: Y stopped by the floor under the box where it was and by the ceiling, then X and Z, which step up onto a higher floor from the ground or in a flight, and are stopped by it in the air. A move that stays at the height keeps the player on the ground.
         private void move() {
             float dy = this.velocity.y;
             float y = this.feet.y + dy;
@@ -5480,8 +5535,12 @@ class BoarFlightTest extends BoarSessionBase {
             this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
             float x = this.feet.x + this.velocity.x;
             float top = (float) this.floor.applyAsDouble(x);
-            if (y < top && this.onGround) {
+            if (y < top && (this.onGround || this.flying)) {
                 y = top;
+                if (this.flying) {
+                    this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
+                    this.onGround = dy < 0;
+                }
             } else if (y < top) {
                 x = this.feet.x;
                 this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
