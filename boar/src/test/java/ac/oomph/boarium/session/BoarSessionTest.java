@@ -248,7 +248,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.Predicate;
@@ -636,7 +635,7 @@ class BoarSessionTest extends BoarSessionBase {
         for (boolean fromClient : new boolean[]{true, false}) {
             BoarPacketContext cancelled = throughPipeline(session, player, fromClient, canceller);
             assertTrue(cancelled.cancelled());
-            assertTrue(cancelled.cancelStep().startsWith("hook " + BoarSessionTest.class.getName() + "$"), cancelled.cancelStep());
+            assertTrue(cancelled.cancelStep().startsWith("hook " + BoarSessionBase.class.getName() + "$"), cancelled.cancelStep());
             assertEquals("cancelled by the test", cancelled.cancelReason());
         }
         this.assertNothingFailed();
@@ -15512,21 +15511,6 @@ class BoarSessionTest extends BoarSessionBase {
         public void disconnect(Session session) {
             this.boar.disconnect(session);
         }
-    }
-
-    // A hook that does this before Boar's work on each packet, from the client and to it.
-    private static BoarPacketHook everyPacket(Consumer<BoarPacketContext> action) {
-        return new BoarPacketHook() {
-            @Override
-            public boolean readsOnly() {
-                return true;
-            }
-
-            @Override
-            public void before(BoarPacketContext context, boolean fromClient) {
-                action.accept(context);
-            }
-        };
     }
 
     // Sends a TextPacket through Boar's pipeline on the player's event loop, from the client or to it, with these hooks added after the others.

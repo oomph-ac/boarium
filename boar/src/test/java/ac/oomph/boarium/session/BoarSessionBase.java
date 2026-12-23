@@ -552,6 +552,21 @@ abstract class BoarSessionBase {
         assertFalse(log.contains(" ERROR ") || log.contains("Exception"), log);
     }
 
+    // A hook that does this before Boar's work on each packet, from the client and to it.
+    static BoarPacketHook everyPacket(Consumer<BoarPacketContext> action) {
+        return new BoarPacketHook() {
+            @Override
+            public boolean readsOnly() {
+                return true;
+            }
+
+            @Override
+            public void before(BoarPacketContext context, boolean fromClient) {
+                action.accept(context);
+            }
+        };
+    }
+
     // Records each packet Boar sees, and fails the test in which Boar's work changed the bytes of a packet that it did not report as modified, since boarium would then pass on the bytes the packet came with.
     static final class Recorder implements BoarPacketHook {
         final BlockingQueue<Class<?>> received = new LinkedBlockingQueue<>();
