@@ -6559,7 +6559,7 @@ class BoarSessionTest extends BoarSessionBase {
         return ride;
     }
 
-    // The player drives a boat that rests on scaffolding, without moving it. The scaffolding holds the boat's own box, so Boar keeps the boat on top and sends no correction.
+    // The player drives a boat that rests on scaffolding, without moving it, after it went down through scaffolding itself. The scaffolding holds the boat's own box, so Boar keeps the boat on top and sends no correction.
     @Test
     void keepsADrivenBoatOnTopOfScaffolding() throws Exception {
         Session session = this.spawn();
@@ -6574,6 +6574,10 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData() != null);
+        onLoop(session, () -> {
+            player.actorDataFlag.set(EntityFlag.DESCEND_THROUGH_BLOCK, true);
+            return null;
+        });
         List<BedrockPacket> toClient = new ArrayList<>();
         List<Float> ys = new ArrayList<>();
         for (long tick = 6; tick < 16; tick++) {
