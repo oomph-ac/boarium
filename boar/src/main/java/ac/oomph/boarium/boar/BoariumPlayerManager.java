@@ -7,7 +7,6 @@ import ac.boar.anticheat.content.GameContent;
 import ac.boar.anticheat.data.block.BoarBlockState;
 import ac.boar.anticheat.data.vanilla.Attribute;
 import ac.boar.anticheat.data.vanilla.AttributeInstance;
-import ac.boar.anticheat.fault.Fault;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.BoarPlayerManager;
 import ac.boar.anticheat.player.accessor.EntityAccessor;
@@ -43,7 +42,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -150,19 +148,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         return new AckTransport(player);
     }
 
-    @Override
-    protected ScheduledFuture<?> beginTicking(Session session, Runnable ticker) {
-        Runnable guarded = () -> {
-            try {
-                ticker.run();
-            } catch (Throwable e) {
-                // A task that throws would never run again.
-                Boar.getInstance().getFaultRegistry().dispatch(Fault.of(this.get(session), "tick", null, e));
-            }
-        };
-        return channel(session).eventLoop().scheduleAtFixedRate(guarded, 50, 50, TimeUnit.MILLISECONDS);
-    }
-
     // Boar sees the player's packets through the session's processor, so only Boar's acknowledgments go in the pipeline, at the end of each batch the client is sent.
     @Override
     protected void installHandlers(BoarPlayer player, Channel channel) {
@@ -185,10 +170,6 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
         } catch (JoseException e) {
             return 0;
         }
-    }
-
-    private static Channel channel(Session session) {
-        return session.client().session().getPeer().getChannel();
     }
 
     record BoariumNetworkSession(Session session, int deviceOs, BedrockItems.SessionItems items) implements NetworkSession, BedrockItems.ItemSession {
@@ -294,7 +275,7 @@ final class BoariumPlayerManager extends BoarPlayerManager<Session> {
 
         @Override
         public Channel getChannel() {
-            return channel(this.session);
+            return this.session.client().session().getPeer().getChannel();
         }
     }
 
