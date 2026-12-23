@@ -4686,6 +4686,168 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player lies down in a bed two blocks away, and flags from the server leave it there. It gets up beside the bed with no teleport: when the server's data says so, or earlier, as at the wake-up AnimatePacket and at the client's own button.
+    @ParameterizedTest(name = "before the server''s data says so: {0}")
+    @ValueSource(booleans = {false, true})
+    void getsUpBesideItsBedWithoutATeleport(boolean first) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(inBed(head), Vec3.ZERO));
+            }
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.CAN_CLIMB);
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(inBed(head), Vec3.ZERO));
+            }
+            if (!first) {
+                this.sleep((byte) 0, null);
+            }
+            Mover mover = this.gotUp(head.add(-1, 0, 0));
+            // It walks into the bed.
+            mover.wall = head.getX();
+            mover.wallTakesSpeed = true;
+            this.send(mover.fall());
+            if (first) {
+                this.sleep((byte) 0, null);
+            }
+            for (int i = 0; i < 12; i++) {
+                this.send(mover.step(false, false, i > 4, false, false));
+            }
+            assertEquals(mover.feet.x, onLoop(this.session, () -> this.player.stateVector.position.x), 1.0E-4F);
+            // The next night a server does not send the same bed again.
+            this.sleep((byte) 2, null);
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(inBed(head), Vec3.ZERO));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A Java server teleports the player when it gets up, and Geyser sends that with the wake-up AnimatePacket and the data. The client then stands at the teleport's place.
+    @Test
+    void getsUpWhereTheServerTeleportsIt() throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(inBed(head), Vec3.ZERO));
+            this.server.send(playerFlags((byte) 0));
+            Mover mover = new Mover(new Vec3(head.getX() + 0.5F, head.getY(), head.getZ() + 2.5F));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            this.teleport(mover.feet);
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // With no free block beside the bed the player gets up on it, and the bed bounces it.
+    @Test
+    void getsUpOnABedInWalls() throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -2; z <= 1; z++) {
+                if (x != 0 || z == -2 || z == 1) {
+                    this.put(head.add(x, 0, z));
+                    this.put(head.add(x, 1, z));
+                }
+            }
+        }
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(inBed(head), Vec3.ZERO));
+            this.sleep((byte) 0, null);
+            Mover mover = this.gotUp(head.add(0, 1, 0));
+            mover.floor = x -> head.getY() + 0.5625;
+            mover.blockBounciness = 0.75F;
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // By day the client does not lie down, so Boar still checks the movement of a player whose server says it sleeps.
+    @Test
+    void walksOnWhenItDoesNotLieDown() throws Exception {
+        this.sleep((byte) 2, this.bedOnTheFloor());
+        Mover mover = new Mover(this.standing());
+        assertEquals(List.of(), this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        }));
+        assertFalse(this.flagsWhile(() -> this.send(this.at(mover.feet.add(0, 0, 2), Vec3.ZERO))).isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // A player in bed that says it is somewhere else: behind a wall next to the bed, in that wall, or a block over the bed
+    @ParameterizedTest
+    @CsvSource({"-2, 0", "-1, 0", "0, 2"})
+    void cannotLeaveItsBedToAnyPlace(int x, int y) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.put(head.add(-1, 0, 0));
+        this.put(head.add(-1, 1, 0));
+        this.sleep((byte) 2, head);
+        assertEquals(List.of(), this.flagsWhile(() -> this.send(this.at(inBed(head), Vec3.ZERO))));
+        assertFalse(this.flagsWhile(() -> this.send(this.gotUp(head.add(x, y, 0)).fall())).isEmpty());
+        this.assertNothingFailed();
+    }
+
+    // Stands the player on the floor and puts a bed two blocks to its east. Returns the bed's head.
+    private Vector3i bedOnTheFloor() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+        Vector3i head = this.feet.add(2, 0, 0);
+        this.put(head.add(0, 0, -1), this.table().index("minecraft:bed", bed(false)));
+        this.put(head, this.table().index("minecraft:bed", bed(true)));
+        return head;
+    }
+
+    // The feet that give the position of a player in this bed: its eyes are 0.90625 over the bed's block (Player::startSleepInBed 109442940).
+    private static Vec3 inBed(Vector3i head) {
+        return new Vec3(head.getX() + 0.5F, head.getY() + 0.90625F - EYES, head.getZ() + 0.5F);
+    }
+
+    // A player that gets up in this block (Player::stopSleepInBed 109443584)
+    private Mover gotUp(Vector3i block) {
+        Mover mover = new Mover(new Vec3(block.getX() + 0.5F, block.getY() + 0.1F, block.getZ() + 0.5F));
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        return mover;
+    }
+
+    private static NbtMap bed(boolean head) {
+        return NbtMap.builder().putInt("direction", 0).putByte("head_piece_bit", (byte) (head ? 1 : 0)).putByte("occupied_bit", (byte) 0).build();
+    }
+
+    private static SetEntityDataPacket playerFlags(byte playerFlags) {
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        data.getMetadata().put(EntityDataTypes.PLAYER_FLAGS, playerFlags);
+        return data;
+    }
+
+    // The server sets the player flags (data item 26) and with a bed its position (item 28), and the client answers.
+    private void sleep(byte playerFlags, Vector3i bed) throws Exception {
+        SetEntityDataPacket data = playerFlags(playerFlags);
+        if (bed != null) {
+            data.getMetadata().put(EntityDataTypes.BED_POSITION, bed);
+        }
+        this.server.send(data);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+    }
+
     // A player without gravity sinks in water, in lava and in a glide, from rest or after a rise, through 14 exempt inputs. Boar takes each velocity the client claims.
     @ParameterizedTest(name = "in {0} with {1} up")
     @CsvSource({"minecraft:water, 0", "minecraft:water, 0.4", "minecraft:lava, 0", "minecraft:lava, 0.4", "a glide, 0"})
