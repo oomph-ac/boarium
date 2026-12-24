@@ -117,6 +117,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetHealthPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetSpawnPositionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
@@ -2564,20 +2565,30 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server's respawn of the player in the state it sends on death.
-    @Test
-    void takesThePlayerAsDeadOnceTheClientAnswersARespawnOnDeath() throws Exception {
+    // The server sets the player's health to 0, by its attribute or by a SetHealthPacket.
+    @ParameterizedTest(name = "by the attribute: {0}")
+    @ValueSource(booleans = {true, false})
+    void takesThePlayerAsDeadOnceTheClientAnswersItsHealth(boolean attribute) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        this.server.send(respawn(FakeSpectrumServer.RUNTIME_ID, RespawnPacket.State.SERVER_SEARCHING, this.startGame.getPlayerPosition()));
+        BedrockPacket health;
+        if (attribute) {
+            UpdateAttributesPacket attributes = new UpdateAttributesPacket();
+            attributes.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            attributes.setAttributes(List.of(new AttributeData("minecraft:health", 0, 20, 0, 20)));
+            health = attributes;
+        } else {
+            health = new SetHealthPacket();
+        }
+        this.server.send(health);
         this.server.send(new Flush());
-        List<NetworkStackLatencyPacket> latency = this.latencyAfter(RespawnPacket.class);
-        assertFalse(onLoop(session, () -> player.dead));
+        List<NetworkStackLatencyPacket> latency = this.latencyAfter(health.getClass());
+        assertFalse(onLoop(session, player::isDead));
 
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.dead);
+        awaitOnLoop(session, player::isDead);
         this.assertNothingFailed();
     }
 
