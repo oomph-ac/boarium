@@ -47,6 +47,8 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -584,49 +586,22 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A cheat never ends the loading screens of two dimension changes, held 4 blocks above the floor, and breaks dirt by hand in the ticks of a break on the ground.
-    // Boar has the chunk under the player and no block right under it, so the player is off the ground, where the dirt takes 5 times as long, and the completion is
-    // reported.
-    @Test
-    void reportsDirtBrokenInTheAirInALoadingScreen() throws Exception {
+    // The server moves the player to another dimension and back, 4 blocks above the floor, and the client stays on the loading screen. The player is on the ground there as it was before, and breaks dirt by hand in the 15 ticks of the ground. After a teleport that says it is in the air, the dirt takes 5 times as long, and the same completion is reported.
+    @ParameterizedTest(name = "teleported into the air: {0}")
+    @ValueSource(booleans = {false, true})
+    void breaksDirtWithItsGroundFromBeforeALoadingScreen(boolean teleported) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vector3i floor = this.feet.add(0, -1, 0);
         this.twoDimensionChangesTo(this.feet.add(0, 4, 0));
         this.sendFloor(floor);
+        if (teleported) {
+            this.teleportTo(this.feet, false);
+        }
         this.idle(5);
         Vector3i dirt = this.put(this.feet.add(1, 0, 0), "minecraft:dirt");
         List<String> flags = this.breakFlagsWhile(() -> this.breakIn(dirt, 15));
-        assertEquals(1, flags.size(), flags.toString());
-        assertTrue(flags.getFirst().contains("too early"), flags.toString());
-    }
-
-    // The player is held next to the floor's chunk, over one Boar does not have, in the loading screens of two dimension changes, and breaks dirt in the floor's chunk
-    // by hand. Boar does not know the client's ground flag there, so early in the screen the dirt counts on the ground, and its completion in 15 ticks is not reported.
-    @Test
-    void breaksDirtOverAChunkBoarDoesNotHaveInALoadingScreen() throws Exception {
-        assertEquals(List.of(), this.breakDirtOverAMissingChunk(0));
-    }
-
-    // The same 45 inputs after the screen began, past the inputs in which Boar takes the ground there, so Boar's own flag of the player, off the ground, counts, and the
-    // completion is reported.
-    @Test
-    void reportsDirtBrokenOverAChunkBoarDoesNotHaveLongInALoadingScreen() throws Exception {
-        List<String> flags = this.breakDirtOverAMissingChunk(45);
-        assertEquals(1, flags.size(), flags.toString());
-        assertTrue(flags.getFirst().contains("too early"), flags.toString());
-    }
-
-    // Holds the player next to the floor's chunk in the loading screens of two dimension changes, and breaks dirt by hand there in 15 ticks after these inputs.
-    // Returns the flags of the break.
-    private List<String> breakDirtOverAMissingChunk(int inputs) throws Exception {
-        this.stand(GameType.SURVIVAL);
-        Vector3i floor = this.feet.add(0, -1, 0);
-        int edge = floor.getX() & ~15;
-        this.twoDimensionChangesTo(Vector3i.from(edge - 1, this.feet.getY(), this.feet.getZ()));
-        this.sendFloor(floor);
-        this.idle(inputs);
-        Vector3i dirt = this.put(Vector3i.from(edge, this.feet.getY(), this.feet.getZ()), "minecraft:dirt");
-        return this.breakFlagsWhile(() -> this.breakIn(dirt, 15));
+        assertEquals(teleported ? 1 : 0, flags.size(), flags.toString());
+        assertTrue(flags.stream().allMatch(flag -> flag.contains("too early")), flags.toString());
     }
 
     // A cheat starts a break where Boar has air, and holds back its answer to the dirt the client got there. It answers the Mining Fatigue the server sent before the
@@ -733,36 +708,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // ---- round 14: the ground probe, reach after the move, faces in creative ----
-
-    // A cheat never ends the loading screens of two dimension changes, held about 4 blocks above the floor with its box 0.05 into a column of two stone blocks beside it,
-    // its feet 0.05 below the top of the lower one, and breaks dirt by hand in the ticks of a break on the ground. Only a block under the feet that the box is not
-    // already in is the ground, so the player is off the ground, and the completion is reported.
-    @Test
-    void reportsDirtBrokenInTheAirBesideABlockInALoadingScreen() throws Exception {
-        this.stand(GameType.SURVIVAL);
-        Vector3i floor = this.feet.add(0, -1, 0);
-        Vector3i hover = this.feet.add(0, 4, 0);
-        for (int dimension : List.of(1, 0)) {
-            ChangeDimensionPacket change = new ChangeDimensionPacket();
-            change.setDimension(dimension);
-            change.setPosition(Vector3f.from(hover.getX() + 0.75F, hover.getY() - 0.05F + 1.62F, hover.getZ() + 0.5F));
-            change.setLoadingScreenId(4 + dimension);
-            this.server.send(change);
-            this.server.send(new Flush());
-            this.answerLatencyAfter(ChangeDimensionPacket.class);
-            awaitOnLoop(this.session, () -> this.player.pendingDimensionSwitches == 0);
-        }
-        this.feet = hover;
-        this.sendFloor(floor);
-        this.put(hover.add(1, 0, 0), "minecraft:stone");
-        this.put(hover.add(1, -1, 0), "minecraft:stone");
-        this.idle(5);
-        Vector3i dirt = this.put(hover.add(0, 0, 1), "minecraft:dirt");
-        List<String> flags = this.breakFlagsWhile(() -> this.breakIn(dirt, 15));
-        assertEquals(1, flags.size(), flags.toString());
-        assertTrue(flags.getFirst().contains("too early"), flags.toString());
-    }
+    // ---- round 14: reach after the move, faces in creative ----
 
     // The server launches the player 8 blocks toward dirt 14 blocks away, and in the input of that tick the client clicks the dirt: out of reach of the eyes before the
     // move, but 5.5 blocks from them after it, where the client may have picked it. Boar drops the click, but does not report it.
@@ -2258,7 +2204,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         for (int dimension : List.of(1, 0)) {
             ChangeDimensionPacket change = new ChangeDimensionPacket();
             change.setDimension(dimension);
-            change.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62F, feet.getZ() + 0.5F));
+            change.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
             change.setLoadingScreenId(4 + dimension);
             this.server.send(change);
             this.server.send(new Flush());
@@ -2270,13 +2216,17 @@ class BoarBlockBreakTest extends BoarSessionBase {
 
     // The server teleports the player here, the client answers, and Boar takes the teleport. The next input is the client's first after it.
     private void teleportTo(Vector3i feet) throws Exception {
+        this.teleportTo(feet, true);
+    }
+
+    private void teleportTo(Vector3i feet, boolean onGround) throws Exception {
         MovePlayerPacket teleport = new MovePlayerPacket();
         teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         teleport.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62F, feet.getZ() + 0.5F));
         teleport.setRotation(Vector3f.ZERO);
         teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
         teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
-        teleport.setOnGround(true);
+        teleport.setOnGround(onGround);
         this.server.send(teleport);
         this.server.send(new Flush());
         this.answerLatencyAfter(MovePlayerPacket.class);

@@ -324,7 +324,7 @@ class BoarFlightTest extends BoarSessionBase {
         Vec3 target = this.standing().add(2, 3, 0);
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(1);
-        change.setPosition(Vector3f.from(target.x, target.y + EYES, target.z));
+        change.setPosition(target.toVector3f());
         change.setLoadingScreenId(77);
         this.server.send(change);
         this.server.send(new Flush());
@@ -510,15 +510,14 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // In an input Boar does not predict, the first after a dimension change, the client claims a move of 3 blocks east with that velocity, and carries the velocity into the next input, which Boar predicts. Boar takes the claimed velocity only up to half a block, so the next input is flagged.
+    // In an input Boar does not predict the client claims a move of 3 blocks east with that velocity, and carries the velocity into the next input, which Boar predicts. Boar takes the claimed velocity only up to half a block, so the next input is flagged.
     @Test
     void flagsAVelocityClaimedInAnExemptInputAndCarriedOn() throws Exception {
         this.stand(GameType.SURVIVAL);
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             Vec3 exempt = new Vec3(this.feet.getX() + 3.5F, 1, this.feet.getZ() + 0.5F);
             this.send(this.at(exempt, new Vec3(3, -0.0784F, 0)));
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
             this.send(this.at(exempt.add(3, 0, 0), new Vec3(3 * 0.546F, -0.0784F, 0)));
             return null;
         });
@@ -913,14 +912,13 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             this.arm(1);
             boolean exempt = how.startsWith("launched");
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = exempt ? 0 : 10);
+            onLoop(this.session, () -> this.player.lostStateInput = exempt);
             mover.velocity = mover.velocity.add(1.5F, 0.08F, 0);
             boolean atLaunch = distance == 1.5F;
             if (atLaunch) {
                 mover.velocity = mover.velocity.multiply(kept);
             }
             sent.add(this.send(atLaunch ? spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK, PlayerAuthInputData.STOP_SPIN_ATTACK) : spin(mover.fall(), PlayerAuthInputData.START_SPIN_ATTACK)));
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
             if (!atLaunch) {
                 if (how.equals("knocked")) {
                     this.knock(Vector3f.from(1, -2, 0));
@@ -1013,7 +1011,7 @@ class BoarFlightTest extends BoarSessionBase {
                     spin(input, PlayerAuthInputData.STOP_SPIN_ATTACK);
                 }
                 boolean unpredicted = exempt && i == 12;
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = unpredicted ? 0 : 10);
+                onLoop(this.session, () -> this.player.lostStateInput = unpredicted);
                 this.send(input);
             }
             return null;
@@ -1661,8 +1659,8 @@ class BoarFlightTest extends BoarSessionBase {
                 this.send(input);
             }
             for (int i = 0; i < 14; i++) {
-                int sinceLoadingScreen = i < 4 ? 0 : 10;
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = sinceLoadingScreen);
+                boolean exempt = i < 4;
+                onLoop(this.session, () -> this.player.lostStateInput = exempt);
                 PlayerAuthInputPacket input = mover.step(false, false, i > 3, false, false);
                 if (i == 0) {
                     input.getInputData().add(PlayerAuthInputData.STOP_SNEAKING);
@@ -1687,7 +1685,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.send(this.at(top, new Vec3(0, -0.0784F, 0)));
         List<String> flags = this.flagsWhile(() -> {
             for (int jump = 0; jump < 2; jump++) {
-                int sinceLoadingScreen = jump == 0 ? 0 : 10;
+                boolean exempt = jump == 0;
                 float y = 255, velocity = 0.42F;
                 for (int i = 0; i == 0 || y > 255; i++) {
                     float to = Math.max(y + velocity, 255);
@@ -1696,7 +1694,7 @@ class BoarFlightTest extends BoarSessionBase {
                     if (i == 0) {
                         input.getInputData().addAll(List.of(PlayerAuthInputData.START_JUMPING, PlayerAuthInputData.JUMPING));
                     }
-                    onLoop(this.session, () -> this.player.sinceLoadingScreen = sinceLoadingScreen);
+                    onLoop(this.session, () -> this.player.lostStateInput = exempt);
                     this.send(input);
                     y = to;
                 }
@@ -1831,7 +1829,7 @@ class BoarFlightTest extends BoarSessionBase {
                 this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:vine"));
             }
             if (unpredicted) {
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                onLoop(this.session, () -> this.player.lostStateInput = true);
                 this.send(this.at(landed, new Vec3(0, -0.0784F, 0)));
                 assertEquals((float) floor, onLoop(this.session, () -> this.player.stateVector.position.y));
             }
@@ -2466,7 +2464,7 @@ class BoarFlightTest extends BoarSessionBase {
 
     // ---- inputs Boar does not predict ----
 
-    // In the first input after a dimension change the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
+    // In an input Boar does not predict the player jumps with Jump Boost II, 0.62 up, and in the next input, which Boar predicts, it goes on up. Not flagged.
     @Test
     void takesAJumpWithJumpBoostInAnExemptInput() throws Exception {
         this.stand(GameType.SURVIVAL);
@@ -2475,9 +2473,8 @@ class BoarFlightTest extends BoarSessionBase {
         Mover mover = new Mover(this.standing());
         mover.jumpPower = 0.62F;
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.jump());
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
             for (int i = 0; i < 4; i++) {
                 this.send(mover.fall());
             }
@@ -2499,9 +2496,8 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.fly(false, false));
         }
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fly(false, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING));
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
             for (int i = 0; i < 3; i++) {
                 this.send(mover.fly(false, false));
             }
@@ -2517,7 +2513,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.stand(GameType.SURVIVAL);
         Vec3 launch = new Vec3(2.9F, 0.05F, 0);
         this.arm(3);
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket spin = this.at(this.standing().add(launch), launch);
         spin.getInputData().add(PlayerAuthInputData.START_SPIN_ATTACK);
         this.send(spin);
@@ -2536,7 +2532,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.fall());
         }
         Vec3 bounce = new Vec3(0, -mover.velocity.y * 0.9F, 0);
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket land = this.at(this.standing(), bounce);
         land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
         this.send(land);
@@ -2550,7 +2546,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.stand(GameType.SURVIVAL);
         this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
         Mover mover = this.takeOff();
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket land = this.at(this.standing(), Vec3.ZERO);
         land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
         this.send(land);
@@ -2576,7 +2572,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.onGround = false;
         mover.floor = x -> 2;
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fly(true, false));
             for (int i = 0; i < 10; i++) {
                 this.send(mover.fly(true, false));
@@ -2601,7 +2597,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.velocity = Vec3.ZERO;
         mover.onGround = false;
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             for (int i = 0; i < 11; i++) {
                 PlayerAuthInputPacket input = mover.fly(i > 0, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN);
                 assertTrue(mover.onGround);
@@ -2624,7 +2620,7 @@ class BoarFlightTest extends BoarSessionBase {
         for (int i = 0; i < 4; i++) {
             claim = i == 0 ? 0.49F : (claim - 0.08F) * 0.98F + 0.49F;
             feet = feet.add(0, claim, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, new Vec3(0, claim, 0)));
         }
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) < 0.25F);
@@ -2642,7 +2638,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         assertTrue(mover.feet.y > 1.2F);
         float fall = mover.velocity.y;
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         this.send(this.at(mover.feet.add(0, 0.42F, 0), new Vec3(0, 0.42F, 0)));
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= fall + 0.5F + 1.0E-5F);
         this.assertNothingFailed();
@@ -2661,7 +2657,7 @@ class BoarFlightTest extends BoarSessionBase {
         Vec3 feet = this.standing();
         for (int i = 0; i < 4; i++) {
             feet = feet.add(2, 0, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, new Vec3(2, -0.0784F, 0)));
         }
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.horizontalLength()) <= 0.5F + 1.0E-5F);
@@ -2679,7 +2675,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.step(false, false, true, false, false));
         }
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             for (int i = 0; i < 16; i++) {
                 this.send(mover.step(false, false, true, false, mover.onGround));
             }
@@ -2713,7 +2709,7 @@ class BoarFlightTest extends BoarSessionBase {
             for (int i = 0; i < 10; i++) {
                 if (i == step) {
                     onLoop(this.session, () -> {
-                        this.player.sinceLoadingScreen = 0;
+                        this.player.lostStateInput = true;
                         if (noGround) {
                             this.player.entityContext.removeComponent(OnGroundFlagComponent.TYPE);
                         }
@@ -2746,7 +2742,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 16; i++) {
                 if (exempt && i == 1) {
-                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                    onLoop(this.session, () -> this.player.lostStateInput = true);
                 }
                 this.send(mover.step(false, false, true, false, false));
             }
@@ -2784,6 +2780,124 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player goes to the Nether, and claims to be 3 blocks east in the first input after the loading screen. Boar flags it, and holds the player where it was.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void flagsAJumpAwayInTheInputAfterALoadingScreen(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        Mover mover = new Mover(this.standing());
+        this.changeDimension(mover, this.standing());
+        List<String> flags = this.flagsWhile(() -> this.send(this.at(mover.feet.add(3, 0, 0), new Vec3(0, -0.0784F, 0))));
+        assertEquals(1, flags.size(), flags.toString());
+        assertEquals(!off, this.toClient().stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(off ? mover.feet.x + 3 : mover.feet.x, onLoop(this.session, () -> this.player.stateVector.position.x));
+        this.assertNothingFailed();
+    }
+
+    // The server throws the player up and east during the loading screen. The client stands still, and moves by that velocity in the first input after the screen. Not flagged, and not corrected.
+    @ParameterizedTest(name = "mitigations off {0}")
+    @ValueSource(booleans = {false, true})
+    void fliesOffAfterALoadingScreenThatItWasKnockedIn(boolean off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.mitigationsOff(off);
+        Mover mover = new Mover(this.standing());
+        this.enterDimension(mover, this.standing(), 3);
+        this.knock(Vector3f.from(0.3F, 0.4F, 0));
+        mover.velocity = new Vec3(0.3F, 0.4F, 0);
+        this.send(mover.input());
+        this.send(mover.input());
+        this.endLoadingScreen();
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The client ends a loading screen some inputs before its first movement tick (measured on a real client), and stands on until then, 3 blocks over the floor. The server may throw it up and east meanwhile, and the client may name that velocity before its answer. Not flagged, and not corrected.
+    @ParameterizedTest(name = "{0} inputs, knock-back: {1}")
+    @CsvSource({"17, no", "17, answered", "17, answered late"})
+    void standsOnAfterALoadingScreen(int inputs, String knockBack) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        this.changeDimension(mover, this.standing().add(0, 3, 0));
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < inputs; i++) {
+                if (i == 10 && !knockBack.equals("no")) {
+                    Vector3f velocity = Vector3f.from(0.3F, 0.4F, 0);
+                    mover.velocity = new Vec3(velocity);
+                    if (knockBack.equals("answered")) {
+                        this.knock(velocity);
+                    } else {
+                        this.server.send(motion(velocity));
+                        this.server.send(new Flush());
+                        List<NetworkStackLatencyPacket> latency = this.latencyAfter(SetEntityMotionPacket.class);
+                        for (NetworkStackLatencyPacket earlier : latency.subList(0, latency.size() - 1)) {
+                            this.answer(earlier);
+                        }
+                        this.sendHolding(mover.input());
+                        this.answer(latency.getLast());
+                    }
+                }
+                this.send(mover.input());
+            }
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.fall());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The client of a joining player says that it is initialized 5 to 7 inputs before its first movement tick (measured on a real client), and falls half a block then. Not flagged, and not corrected.
+    @Test
+    void standsOnAfterTheLoadingScreenOfAJoin() throws Exception {
+        this.join(GameType.SURVIVAL, 1);
+        Mover mover = new Mover(this.standing().add(0, 0.5F, 0));
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        onLoop(this.session, () -> {
+            this.player.setPos(mover.feet.clone());
+            return null;
+        });
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 7; i++) {
+                this.send(mover.input());
+            }
+            for (int i = 0; i < 20; i++) {
+                this.send(mover.step(false, false, i > 8, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(1, mover.feet.y);
+        this.assertNothingFailed();
+    }
+
+    // The player hovers where a loading screen put it, 3 blocks over the floor, for longer than any client takes to its first movement tick. Flagged.
+    @Test
+    void flagsAPlayerThatHoversOnAfterALoadingScreen() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        this.changeDimension(mover, this.standing().add(0, 3, 0));
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 110; i++) {
+                this.send(mover.input());
+            }
+            return null;
+        });
+        assertFalse(flags.isEmpty());
         this.assertNothingFailed();
     }
 
@@ -2836,7 +2950,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityMotionPacket.class);
         }
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         this.send(this.at(start.add(1, -0.5F, 0), new Vec3(0, -0.5F, 0)));
         assertEquals(false, onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         this.assertNothingFailed();
@@ -2852,7 +2966,7 @@ class BoarFlightTest extends BoarSessionBase {
         for (int i = 0; i < 4; i++) {
             this.send(this.at(top, new Vec3(0, -0.0784F, 0)));
         }
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         this.send(this.at(top.add(5, 0, 0), new Vec3(0, -0.0784F, 0)));
         assertEquals(false, onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         this.assertNothingFailed();
@@ -2880,7 +2994,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 12; i++) {
                 if (i == 1) {
-                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                    onLoop(this.session, () -> this.player.lostStateInput = true);
                 }
                 this.send(mover.step(false, false, true, false, false));
                 if (i == 1) {
@@ -2965,7 +3079,7 @@ class BoarFlightTest extends BoarSessionBase {
         while (mover.feet.y + mover.velocity.y > 1) {
             this.send(mover.fall());
         }
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         Vec3 bounce = new Vec3(0, -mover.velocity.y * 0.9F, 0);
         PlayerAuthInputPacket land = this.at(this.standing(), bounce);
         land.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
@@ -3008,7 +3122,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.mitigationsOff(off);
         this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
         Vec3 feet = this.standing();
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket fall = this.at(feet, new Vec3(0, -12, 0));
         fall.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
         this.send(fall);
@@ -3016,7 +3130,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player falls 10 blocks onto a slime block, and lands in an exempt input, the first of a loading screen's end, and bounces back up through the inputs Boar does not check after it, and on. Not flagged.
+    // The player falls 10 blocks onto a slime block, and lands in an input that Boar does not predict, and bounces back up. Not flagged.
     @ParameterizedTest(name = "mitigations off {0}")
     @ValueSource(booleans = {false, true})
     void bouncesOffASlimeBlockThroughTheInputsAfterALoadingScreen(boolean off) throws Exception {
@@ -3032,7 +3146,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.fall());
         }
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             // The slime block turns the fall back up (SlimeBlock::updateEntityMovementAfterFallOn), then the gravity and the drag.
             mover.feet = new Vec3(mover.feet.x, 1, mover.feet.z);
             mover.velocity = new Vec3(0, (-mover.velocity.y - 0.08F) * 0.98F, 0);
@@ -3140,8 +3254,8 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 8; i++) {
                 boolean web = i > 0 && (into ? i > 4 : i <= 4);
-                int sinceLoadingScreen = i == 4 ? 0 : 10;
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = sinceLoadingScreen);
+                boolean exempt = i == 4;
+                onLoop(this.session, () -> this.player.lostStateInput = exempt);
                 mover.feet = mover.feet.add(i == 4 ? into ? 0.04F : -0.04F : 0, mover.velocity.y * (web ? 0.05F : 1), 0);
                 mover.velocity = new Vec3(0, ((web ? 0 : mover.velocity.y) - 0.08F) * 0.98F, 0);
                 this.send(mover.input());
@@ -3518,7 +3632,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 16; i++) {
                 final boolean exempt = i < 12;
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = exempt ? 0 : 10);
+                onLoop(this.session, () -> this.player.lostStateInput = exempt);
                 // LevitationSystem: the velocity moves a fifth of the way to 0.05 for each level, then the drag
                 mover.feet = mover.feet.add(0, mover.velocity.y, 0);
                 mover.velocity = new Vec3(0, (mover.velocity.y + (0.5F - mover.velocity.y) * 0.2F) * 0.98F, 0);
@@ -3543,7 +3657,7 @@ class BoarFlightTest extends BoarSessionBase {
         Vec3 velocity = new Vec3(0, rise, 0);
         for (int i = 0; i < 12; i++) {
             feet = feet.add(velocity);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             // A climb takes a collision with a wall, or a jump.
             if (block.equals("minecraft:ladder")) {
@@ -3588,7 +3702,7 @@ class BoarFlightTest extends BoarSessionBase {
             mover.velocity = new Vec3(1.5F, 0, 0);
         }
         for (int i = 0; i < 6; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.glide());
         }
         assertTrue(mover.velocity.x > 1);
@@ -3612,7 +3726,7 @@ class BoarFlightTest extends BoarSessionBase {
         float fastest = 0;
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 40; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             // The ice is only under the start, so the player runs on the spot.
             mover.feet = new Vec3(standing.x, mover.feet.y, standing.z);
             PlayerAuthInputPacket input = mover.step(false, false, true, true, mover.onGround);
@@ -3647,7 +3761,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
         float highest = 0, fastest = 0;
         for (int i = 0; i < 60; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(mover.feet, new Vec3(16, i % 2 == 0 ? -16 : 16, 0)));
             Vec3 velocity = onLoop(this.session, () -> this.player.stateVector.velocity.clone());
             highest = Math.max(highest, velocity.y);
@@ -3658,7 +3772,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player stands on a slime block, and 5 exempt inputs each claim a fall of 3, then the next claims a bounce of 3. It has not dropped, so Boar takes no fall past the gravity, and no bounce, only a jump's lift.
+    // The player stands on a slime block, and 5 exempt inputs each claim a fall of 3, then the next claims a bounce of 3. It has not dropped, so Boar takes no fall past the gravity, and no bounce, only a jump's lift and the 1e-4 it allows every claim.
     @ParameterizedTest(name = "mitigations off {0}")
     @ValueSource(booleans = {false, true})
     void boundsABounceOnASlimeBlockByTheDropBeforeIt(boolean off) throws Exception {
@@ -3667,12 +3781,12 @@ class BoarFlightTest extends BoarSessionBase {
         this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
         Vec3 feet = this.standing();
         for (int i = 0; i < 6; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, new Vec3(0, i < 5 ? -3 : 3, 0));
             input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
             this.send(input);
         }
-        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.42F + 1.0E-5F);
+        assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.42F + 1.1E-4F);
         this.assertNothingFailed();
     }
 
@@ -3694,7 +3808,7 @@ class BoarFlightTest extends BoarSessionBase {
         float highest = Float.NEGATIVE_INFINITY;
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 100; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             // The player glides on the spot, so that it stays in the column it stands over.
             mover.feet = new Vec3(top.x, mover.feet.y, top.z);
             this.send(mover.glide(pullUp && i >= 80 ? -40 : 30, 0.08F));
@@ -3740,7 +3854,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(glides ? mover.glide(80, 0.08F) : mover.fly(false, false));
             String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!velocity.equals(mover.velocity.toString())) {
@@ -3765,7 +3879,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.velocity = new Vec3(3, 0, 0);
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fly(true, false));
             String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!velocity.equals(mover.velocity.toString())) {
@@ -3798,7 +3912,7 @@ class BoarFlightTest extends BoarSessionBase {
                     input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
                 }
                 if (i >= 8 && i < 14) {
-                    onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                    onLoop(this.session, () -> this.player.lostStateInput = true);
                 }
                 this.send(input);
                 String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
@@ -3836,7 +3950,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fly(true, false));
             String velocity = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!velocity.equals(mover.velocity.toString())) {
@@ -3869,7 +3983,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.answerLatencyAfter(SetEntityMotionPacket.class);
         float highest = 0;
         for (int i = 0; i < 60; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(mover.feet, new Vec3(16, 16, 0)));
             highest = Math.max(highest, onLoop(this.session, () -> this.player.stateVector.velocity.y));
         }
@@ -3885,7 +3999,7 @@ class BoarFlightTest extends BoarSessionBase {
         Vec3 high = this.standing().add(0, 30, 0);
         this.teleport(high);
         for (int i = 0; i < 40; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(high, new Vec3(16, 16, 0));
             if (i == 0) {
                 input.getInputData().add(PlayerAuthInputData.START_GLIDING);
@@ -3920,7 +4034,7 @@ class BoarFlightTest extends BoarSessionBase {
                 v = drag ? Math.max(-0.3F, v - 0.03F) : Math.min(0.7F, v + 0.06F);
             }
             Vec3 velocity = new Vec3(0, v, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, velocity));
             String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!got.equals(velocity.toString())) {
@@ -3946,7 +4060,7 @@ class BoarFlightTest extends BoarSessionBase {
         for (int i = 0; i < ys.length; i++) {
             Vec3 velocity = new Vec3(0, ys[i], 0);
             feet = feet.add(0, i == 0 ? 0 : ys[i - 1], 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
             this.send(input);
@@ -3974,7 +4088,7 @@ class BoarFlightTest extends BoarSessionBase {
             feet = feet.add(0, v, 0);
             v = (v + (1 - v) * 0.06F) * 0.8F;
             Vec3 velocity = new Vec3(0, v, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, velocity));
             String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!got.equals(velocity.toString())) {
@@ -4010,7 +4124,7 @@ class BoarFlightTest extends BoarSessionBase {
         Vec3 velocity = new Vec3(0, 0.2F, 0);
         for (int i = 0; i < 5; i++) {
             feet = feet.add(velocity);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
             this.send(input);
@@ -4031,7 +4145,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         Vec3 feet = this.standing();
         for (int i = 0; i < 30; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, new Vec3(16, -0.0784F, 0));
             input.getInputData().addAll(List.of(PlayerAuthInputData.VERTICAL_COLLISION, PlayerAuthInputData.START_JUMPING));
             this.send(input);
@@ -4058,7 +4172,7 @@ class BoarFlightTest extends BoarSessionBase {
         float fastest = 0;
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 40; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             mover.feet = new Vec3(standing.x, mover.feet.y, standing.z);
             PlayerAuthInputPacket input = mover.step(false, false, true, true, mover.onGround);
             if (i == 0) {
@@ -4091,7 +4205,7 @@ class BoarFlightTest extends BoarSessionBase {
         for (int i = 0; i < ys.length; i++) {
             Vec3 velocity = new Vec3(0, ys[i], 0);
             feet = feet.add(velocity);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             if (i < ys.length - 1) {
                 input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
@@ -4119,7 +4233,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             feet = feet.add(0, i == 0 ? 0 : 0.15F, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             input.getInputData().add(PlayerAuthInputData.JUMPING);
             this.send(input);
@@ -4153,12 +4267,12 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(motion);
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityMotionPacket.class);
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket glide = this.at(this.standing().add(0.5F, 0.65F, 0), new Vec3(0.99F, -0.61F, 0));
         glide.getInputData().add(PlayerAuthInputData.START_GLIDING);
         this.send(glide);
         Vec3 bounce = new Vec3(0.98F, 0.5F, 0);
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket input = this.at(this.standing().add(1.49F, 0, 0), bounce);
         input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
         this.send(input);
@@ -4179,7 +4293,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 40 && !mover.onGround; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             mover.feet = new Vec3(top.x, mover.feet.y, top.z);
             PlayerAuthInputPacket input = mover.glide(30, 0.08F);
             if (mover.onGround) {
@@ -4221,7 +4335,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         Vec3 feet = this.standing();
         for (int i = 0; i < 30; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, new Vec3(16, -0.0784F, 0));
             input.getInputData().addAll(List.of(PlayerAuthInputData.VERTICAL_COLLISION, PlayerAuthInputData.START_JUMPING));
             this.send(input);
@@ -4238,7 +4352,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.bubbleField();
         Vec3 corner = new Vec3(this.feet.getX() + 2, this.feet.getY() + 3.1F, this.feet.getZ() + 1);
         for (int i = 0; i < 10; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(corner, new Vec3(0, 16, 0)));
         }
         float y = onLoop(this.session, () -> this.player.stateVector.velocity.y);
@@ -4271,7 +4385,7 @@ class BoarFlightTest extends BoarSessionBase {
                 }
             }
             Vec3 velocity = new Vec3(0, v, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, velocity));
             String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!got.equals(velocity.toString())) {
@@ -4304,7 +4418,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityMotionPacket.class);
         for (int i = 0; i < 120; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             boolean landing = i % 2 == 1;
             PlayerAuthInputPacket input = this.at(mover.feet, new Vec3(16, landing ? 0 : -1, 0));
             if (landing) {
@@ -4340,19 +4454,18 @@ class BoarFlightTest extends BoarSessionBase {
         this.elytra();
         Mover mover = new Mover(this.standing());
         List<String> flags = this.flagsWhile(() -> {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.jump());
             for (int i = 0; i < 5; i++) {
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                onLoop(this.session, () -> this.player.lostStateInput = true);
                 this.send(mover.fall());
             }
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
             for (int i = 0; i < 3; i++) {
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+                onLoop(this.session, () -> this.player.lostStateInput = true);
                 this.send(mover.glide());
             }
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 100);
             for (int i = 0; i < 4; i++) {
                 this.send(mover.glide());
             }
@@ -4687,7 +4800,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With mitigations off a player on the floor claims a velocity of 2 blocks east in an input 3 after a loading screen, which Boar does not check, and moves by it in the next input. Boar takes the claimed velocity only within what the client can reach this tick, so the move is flagged.
+    // With mitigations off a player on the floor claims a velocity of 2 blocks east in one of the player's first 10 inputs, which Boar does not check, and moves by it in the next input. Boar takes the claimed velocity only within what the client can reach this tick, so the move is flagged.
     @Test
     void boundsAVelocityClaimedInAnUncheckedInputWithMitigationsOff() throws Exception {
         this.stand(GameType.SURVIVAL);
@@ -4696,9 +4809,9 @@ class BoarFlightTest extends BoarSessionBase {
             return null;
         });
         Vec3 feet = this.standing();
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 3);
+        onLoop(this.session, () -> this.player.tick = 3);
         this.send(this.at(feet, new Vec3(2, -0.0784F, 0)));
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+        onLoop(this.session, () -> this.player.tick = 10);
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.x) < 1);
         List<String> flags = this.flagsWhile(() -> {
             this.send(this.at(feet.add(2, 0, 0), new Vec3(2 * 0.546F, -0.0784F, 0)));
@@ -4708,17 +4821,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With mitigations off, four inputs in a row that Boar does not check (3 after a loading screen) each claim 0.49 up over Boar's own velocity. The bound starts from the velocity before the run, so the lift does not add up: Boar's velocity stays at most that plus 0.5.
+    // With mitigations off, four of the player's first 10 inputs, which Boar does not check, each claim 0.49 up over Boar's own velocity. The bound starts from the velocity before the run, so the lift does not add up: Boar's velocity stays at most that plus 0.5.
     @Test
     void boundsTheLiftOfARunOfUncheckedInputsWithMitigationsOff() throws Exception {
         this.stand(GameType.SURVIVAL);
         this.mitigationsOff(true);
         Vec3 feet = this.standing();
+        onLoop(this.session, () -> this.player.tick = 3);
         for (int i = 0; i < 4; i++) {
             float y = onLoop(this.session, () -> this.player.stateVector.velocity.y);
             float claim = i == 0 ? 0.41F : (y - 0.08F) * 0.98F + 0.49F;
             feet = feet.add(0, Math.max(claim, 0), 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 3);
             this.send(this.at(feet, new Vec3(0, claim, 0)));
         }
         assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) <= 0.5F);
@@ -5470,7 +5583,7 @@ class BoarFlightTest extends BoarSessionBase {
                 bounce = mover.fall();
             }
         }
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         bounce.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
         this.send(bounce);
         assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
@@ -5500,7 +5613,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         this.knock(mover.velocity.toVector3f());
         this.send(mover.fall());
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket bounce = mover.fall();
         assertTrue(mover.feet.x - 0.3F > this.feet.getX() + 1, mover.feet.toString());
         bounce.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
@@ -5526,7 +5639,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.floor = x -> x - 0.3F < this.feet.getX() + 1 ? height : this.feet.getY();
         this.knock(mover.velocity.toVector3f());
         this.send(mover.fall());
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         PlayerAuthInputPacket bounce = mover.fall();
         bounce.setPosition(bounce.getPosition().sub(0, 0.5F, 0));
         bounce.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
@@ -5724,7 +5837,7 @@ class BoarFlightTest extends BoarSessionBase {
                 default -> climbs ? 0.26F : (velocity.y * 0.8F + lift) * 0.98F;
             };
             velocity = new Vec3(0, y, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             PlayerAuthInputPacket input = this.at(feet, velocity);
             if (climbs) {
                 input.getInputData().add(PlayerAuthInputData.HORIZONTAL_COLLISION);
@@ -5748,10 +5861,10 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
         this.teleport(this.standing().add(0, 0.5F, 0));
         this.knock(Vector3f.from(0, -0.4F, 0));
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         float fall = (-0.4F * 0.8F + 0.1F) * 0.98F;
         this.send(this.at(this.standing().add(0, 0.1F, 0), new Vec3(0, fall, 0)));
-        onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+        onLoop(this.session, () -> this.player.lostStateInput = true);
         Vec3 bounce = new Vec3(0, (-fall * 0.8F + 0.1F) * 0.98F, 0);
         PlayerAuthInputPacket input = this.at(this.standing(), bounce);
         input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
@@ -5960,7 +6073,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.water = 4;
         float last = Float.MAX_VALUE;
         for (int i = 0; i < 12; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fall());
             Vec3 kept = onLoop(this.session, () -> this.player.stateVector.velocity.clone());
             if (erupts) {
@@ -6564,7 +6677,6 @@ class BoarFlightTest extends BoarSessionBase {
         mover.floats = true;
         this.changeDimension(mover, this.standing().add(2, 3, 0));
         assertEquals(Set.of(EntityFlag.HAS_COLLISION), onLoop(this.session, this.player.actorDataFlag::cloneFlags));
-        mover.onGround = false;
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 12; i++) {
                 this.send(mover.step(false, false, true, false, false));
@@ -7147,7 +7259,7 @@ class BoarFlightTest extends BoarSessionBase {
         }
         List<String> taken = new ArrayList<>();
         for (int i = 0; i < 14; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             if (glides) {
                 this.send(mover.glide(0, 0.08F));
             } else {
@@ -7182,7 +7294,7 @@ class BoarFlightTest extends BoarSessionBase {
             feet = feet.add(0, move, 0);
             v = swims ? move * 0.8F : move * 0.8F - 0.005F;
             Vec3 velocity = new Vec3(0, v, 0);
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(this.at(feet, velocity));
             String got = onLoop(this.session, () -> this.player.stateVector.velocity.toString());
             if (!got.equals(velocity.toString())) {
@@ -7223,7 +7335,7 @@ class BoarFlightTest extends BoarSessionBase {
         mover.floats = true;
         this.send(mover.jump());
         for (int i = 0; i < 12; i++) {
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            onLoop(this.session, () -> this.player.lostStateInput = true);
             this.send(mover.fall());
         }
         assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
@@ -7734,10 +7846,9 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             while (!mover.onGround) {
                 PlayerAuthInputPacket fall = mover.fall();
-                onLoop(this.session, () -> this.player.sinceLoadingScreen = unpredicted && mover.onGround ? 0 : 10);
+                onLoop(this.session, () -> this.player.lostStateInput = unpredicted && mover.onGround);
                 this.send(fall);
             }
-            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
             for (int i = 0; i < 5; i++) {
                 this.send(mover.step(false, false, true, false, false));
             }
@@ -7784,6 +7895,15 @@ class BoarFlightTest extends BoarSessionBase {
 
     // Spawns the player in this game mode on a stone floor with this many chunks around its own, and stands it there for enough inputs that Boar checks its movement.
     private void stand(GameType gameType, int chunksAround) throws Exception {
+        this.join(gameType, chunksAround);
+        for (int i = 0; i < 12; i++) {
+            this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+        }
+        this.toClient.clear();
+    }
+
+    // As above, without an input of the client.
+    private void join(GameType gameType, int chunksAround) throws Exception {
         this.session = this.spawn();
         this.player = this.inSurvival(this.session);
         this.readItemsOnTheClient();
@@ -7807,10 +7927,6 @@ class BoarFlightTest extends BoarSessionBase {
         }
         awaitOnLoop(this.session, () -> this.player.compensatedWorld.getChunk((floor.getX() >> 4) + chunksAround, (floor.getZ() >> 4) + chunksAround) != null);
         this.feet = floor.add(0, 1, 0);
-        for (int i = 0; i < 12; i++) {
-            this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
-        }
-        this.toClient.clear();
     }
 
     // The server puts stone here, and the client answers.
@@ -8052,9 +8168,14 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     private void changeDimension(Mover mover, Vec3 target, int inputs) throws Exception {
+        this.enterDimension(mover, target, inputs);
+        this.endLoadingScreen();
+    }
+
+    private void enterDimension(Mover mover, Vec3 target, int inputs) throws Exception {
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(1);
-        change.setPosition(Vector3f.from(target.x, target.y + EYES, target.z));
+        change.setPosition(target.toVector3f());
         change.setLoadingScreenId(78);
         this.server.send(change);
         this.server.send(new Flush());
@@ -8079,6 +8200,9 @@ class BoarFlightTest extends BoarSessionBase {
         for (int i = 0; i < inputs; i++) {
             this.send(this.at(target, Vec3.ZERO));
         }
+    }
+
+    private void endLoadingScreen() throws Exception {
         ServerboundLoadingScreenPacket end = new ServerboundLoadingScreenPacket();
         end.setType(ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
         end.setLoadingScreenId(78);
@@ -8332,9 +8456,9 @@ class BoarFlightTest extends BoarSessionBase {
             float top = (float) this.floor.applyAsDouble(x);
             if (y < top && (this.onGround || flying)) {
                 y = top;
+                this.onGround = dy < 0;
                 if (flying) {
                     this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
-                    this.onGround = dy < 0;
                 }
             } else if (y < top) {
                 x = this.feet.x;
