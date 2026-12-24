@@ -109,7 +109,7 @@ class BedrockBlockTest {
     @Test
     void everyBoarReferenceIsResolvedOrKnowinglyAbsent() throws Exception {
         Map<String, Reference<Block>> references = populated();
-        assertEquals(54, references.size());
+        assertEquals(57, references.size());
         Map<String, String> renamed = Map.of("cobweb", "web", "lily_pad", "waterlily", "note_block", "noteblock", "slime_block", "slime", "snow", "snow_layer");
         Set<String> absent = new TreeSet<>();
         references.forEach((key, reference) -> {
