@@ -1663,8 +1663,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             Vec3 feet = start;
             for (int i = 0; i < 10; i++) {
-                // Boar sets no slowdown in the input that takes the teleport.
-                feet = feet.add(0, i == 0 ? 0.15F : 0.15F * 1.5F, 0);
+                feet = feet.add(0, 0.15F * 1.5F, 0);
                 PlayerAuthInputPacket input = this.at(feet, new Vec3(0, -0.0784F, 0));
                 input.getInputData().add(PlayerAuthInputData.JUMPING);
                 this.send(input);
@@ -2879,6 +2878,185 @@ class BoarFlightTest extends BoarSessionBase {
             return null;
         });
         assertTrue(mover.feet.y > 4);
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A teleport puts the player into a column of a block that slows it, and it holds forward there. The input that takes the teleport has no move, but the block's slowdown counts from it on (EntityInsideSystem::tickSetEntityInside 10514b458), so the first move after it is slowed already. Not flagged.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"minecraft:web,0.25,0.05", "minecraft:sweet_berry_bush,0.8,0.75", "minecraft:powder_snow,0.9,1.5"})
+    void isSlowedByTheBlockATeleportPutsItIn(String block, float sideways, float down) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 2; x <= 4; x++) {
+            for (int y = 0; y < 8; y++) {
+                this.put(this.feet.add(x, y, 0), this.table().defaultIndex(block));
+            }
+        }
+        Vec3 start = this.standing().add(3, 4, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 6; i++) {
+                mover.feet = mover.feet.add(0.98F * 0.02F * sideways, i == 0 ? 0 : -0.0784F * down, 0);
+                PlayerAuthInputPacket input = mover.input(PlayerAuthInputData.UP);
+                input.setMotion(Vector2f.from(0, 1));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player falls past a cobweb that stands beside its column, moves into it or out of it in an exempt input, and falls on. The slowdown of the next move is the one of the block it is in then. Not flagged.
+    @ParameterizedTest(name = "into the web: {0}")
+    @ValueSource(booleans = {false, true})
+    void fallsIntoOrOutOfAWebInAnExemptInput(boolean into) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(2, y, 0), this.table().defaultIndex("minecraft:web"));
+        }
+        // 0.02 beside the web, or as much inside it
+        Vec3 start = this.standing().add(into ? 1.18F : 1.22F, 5, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 8; i++) {
+                boolean web = i > 0 && (into ? i > 4 : i <= 4);
+                int sinceLoadingScreen = i == 4 ? 0 : 10;
+                onLoop(this.session, () -> this.player.sinceLoadingScreen = sinceLoadingScreen);
+                mover.feet = mover.feet.add(i == 4 ? into ? 0.04F : -0.04F : 0, mover.velocity.y * (web ? 0.05F : 1), 0);
+                mover.velocity = new Vec3(0, ((web ? 0 : mover.velocity.y) - 0.08F) * 0.98F, 0);
+                this.send(mover.input());
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A teleport puts the player into a bubble column that pushes up, 0.06 for each of its blocks in the box, already in the input that takes the teleport (EntityInsideSystem::tickInsideBubbleColumnBlock 105154ab0). Not flagged.
+    @Test
+    void isPushedByTheBubbleColumnATeleportPutsItIn() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 10; y++) {
+            this.put(this.feet.add(2, y, 0), this.table().defaultIndex("minecraft:bubble_column"));
+            this.put(this.feet.add(2, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+        }
+        Vec3 start = this.standing().add(2, 1.5F, 0);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 8; i++) {
+                if (i > 0) {
+                    feet = feet.add(0, velocity, 0);
+                    velocity = velocity * 0.8F - 0.005F;
+                }
+                for (int y = (int) Math.floor(feet.y + 0.001F); y <= (int) Math.floor(feet.y + 1.8F - 0.001F); y++) {
+                    velocity = Math.min(0.7F, velocity + 0.06F);
+                }
+                if (i > 0) {
+                    this.send(this.at(feet, new Vec3(0, velocity, 0)));
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server freezes the player (NO_AI) in a bubble column that pushes up and lets it go after 5 inputs. The client zeroes the velocity in each frozen tick, and the column pushes after that, so the first free move goes up by the last push. Not flagged.
+    @Test
+    void risesInABubbleColumnRightAfterAFreeze() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 10; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:bubble_column"));
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+        }
+        Vec3 start = this.standing().add(0, 1.5F, 0);
+        List<String> flags = this.flagsWhile(() -> {
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.NO_AI);
+            this.teleport(start);
+            // Three blocks of the column are in the box.
+            Vec3 pushed = new Vec3(0, 0.06F + 0.06F + 0.06F, 0);
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(start, pushed));
+            }
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+            Vec3 feet = start;
+            float velocity = pushed.y;
+            for (int i = 0; i < 6; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = velocity * 0.8F - 0.005F;
+                for (int y = (int) Math.floor(feet.y + 0.001F); y <= (int) Math.floor(feet.y + 1.8F - 0.001F); y++) {
+                    velocity = Math.min(0.7F, velocity + 0.06F);
+                }
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player drives a boat, and the server puts it out of the boat into a cobweb. The client's input that takes the teleport reaches Boar before the client's answer to it. Then the player holds forward: the web slows its first move already. Not flagged.
+    @Test
+    void isSlowedByTheWebAServerPutsItInFromABoat() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 8; y++) {
+            this.put(this.feet.add(3, y, 0), this.table().defaultIndex("minecraft:web"));
+        }
+        Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        for (int i = 0; i < 3; i++) {
+            PlayerAuthInputPacket drive = this.at(this.standing(), Vec3.ZERO);
+            drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+            drive.setPredictedVehicle(BOAT_UNIQUE_ID);
+            drive.setVehicleRotation(Vector2f.ZERO);
+            drive.setPosition(boatAt);
+            this.send(drive);
+        }
+        Mover mover = new Mover(this.standing().add(3, 4, 0));
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(Vector3f.from(mover.feet.x, mover.feet.y + EYES, mover.feet.z));
+        teleport.setRotation(Vector3f.from(0, -90, -90));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 1);
+        PlayerAuthInputPacket handle = this.at(mover.feet, Vec3.ZERO);
+        handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+        this.client.session.get().sendPacket(handle);
+        awaitOnLoop(this.session, () -> this.player.getMovementTrace().dump("").contains("left it before the dismount teleport arrived, held"));
+        this.answerLatencyAfter(MovePlayerPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 6; i++) {
+                mover.feet = mover.feet.add(0.98F * 0.02F * 0.25F, i == 0 ? 0 : -0.0784F * 0.05F, 0);
+                PlayerAuthInputPacket input = mover.input(PlayerAuthInputData.UP);
+                input.setMotion(Vector2f.from(0, 1));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                this.send(input);
+                if (i == 0) {
+                    assertTrue(onLoop(this.session, () -> this.player.getMovementTrace().dump("")).contains("ran that tick, now moving normally"));
+                }
+            }
+            return null;
+        });
         assertEquals(List.of(), flags);
         this.assertNothingFailed();
     }
