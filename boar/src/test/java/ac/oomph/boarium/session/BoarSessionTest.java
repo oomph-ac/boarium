@@ -2049,14 +2049,15 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    @Test
-    void glidesWithTheElytraTheServerGives() throws Exception {
+    @ParameterizedTest(name = "damage {0}")
+    @ValueSource(ints = {0, 430, 431})
+    void glidesWithTheElytraTheServerGivesUntilItIsBroken(int damage) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.readItemsOnTheClient();
         InventoryContentPacket armor = new InventoryContentPacket();
         armor.setContainerId(ContainerId.ARMOR);
-        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
+        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).tag(NbtMap.builder().putInt("Damage", damage).build()).build(), ItemData.AIR, ItemData.AIR));
         this.server.send(armor);
         this.server.send(new Flush());
         this.answerLatencyAfter(InventoryContentPacket.class);
@@ -2067,7 +2068,7 @@ class BoarSessionTest extends BoarSessionBase {
         input.getInputData().add(PlayerAuthInputData.START_GLIDING);
         this.client.session.get().sendPacket(input);
         awaitOnLoop(session, () -> RECORDER.received.contains(PlayerAuthInputPacket.class));
-        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.GLIDING)));
+        assertEquals(damage < 431, onLoop(session, () -> player.actorDataFlag.has(EntityFlag.GLIDING)));
         this.assertNothingFailed();
     }
 
