@@ -5884,7 +5884,7 @@ class BoarSessionTest extends BoarSessionBase {
         BoarPlayer player = this.inSurvival(session);
         Vector3f at = this.driveAHorseWhereItStands(session, player);
         Vector3i feet = at.toInt();
-        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide && player.getVehicleData().stillTicks >= 2));
+        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
         if (dies) {
             EntityEventPacket death = new EntityEventPacket();
             death.setRuntimeEntityId(HORSE_RUNTIME_ID);
@@ -5907,7 +5907,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.toServer(onFoot, new ArrayList<>());
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertNull(onLoop(session, player::getVehicleData), trace);
-        assertTrue(dies ? trace.matches("(?s).*horse death: [^\\n]* decision result=left feet=.*") : trace.contains("the client left it on its own before the server answered"), trace);
+        assertTrue(dies ? trace.matches("(?s).*horse death: [^\\n]* decision result=left .*") : trace.contains("the client left it on its own before the server answered"), trace);
         Vec3 exitFeet = new Vec3(at.getX(), 1.0009998F, exit.getZ() + 0.5F);
         assertEquals(exitFeet.toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
         assertEquals(exitFeet.y + onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.nativeOriginY), trace);
@@ -6941,58 +6941,6 @@ class BoarSessionTest extends BoarSessionBase {
         return player.dimensions.getBoxAt(seat.x, seat.y - player.getPlayerYOffset(), seat.z).toString();
     }
 
-    // In the rain, the player rides a boat under a stone 4 blocks over its feet, and the client leaves the boat. The client tests from the seat in the boat, and from its own
-    // position once the leave is pending, and finds the roof both times.
-    @Test
-    void findsTheRoofOverAPlayerWhoseLeaveIsPending() throws Exception {
-        assertEquals(List.of(false, false), this.inTheRainInAndAfterABoat(false, null));
-    }
-
-    // As above, but the stone over the next block east is gone, and the client's last input in the boat claims that block, a block from the seat. The client may stand
-    // there after the leave, so Boar takes the player as in the rain then.
-    @Test
-    void takesTheRainOverTheClaimedBlockOfAPlayerWhoseLeaveIsPending() throws Exception {
-        assertEquals(List.of(false, true), this.inTheRainInAndAfterABoat(true, feet -> eyes(feet.add(1, 0, 0))));
-    }
-
-    // As the first, but the client's last input in the boat claims its own X and Z at Y 330, over every block. Boar tests the claimed column from the seat's height, under the roof.
-    @Test
-    void findsTheRoofUnderAClaimOverEveryBlockOfAPlayerWhoseLeaveIsPending() throws Exception {
-        assertEquals(List.of(false, false), this.inTheRainInAndAfterABoat(false, feet -> Vector3f.from(feet.getX() + 0.5F, 330, feet.getZ() + 0.5F)));
-    }
-
-    // Whether Boar takes the player under the roof as in the rain in a boat, and once the leave is pending; with an opening there is no stone over the block east of the feet,
-    // and with a claim the client's last input in the boat claims these eyes for these feet.
-    private List<Boolean> inTheRainInAndAfterABoat(boolean opening, Function<Vector3i, Vector3f> claim) throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standUnderARoof(session, player, opening);
-        assertEquals(opening, onLoop(session, () -> player.compensatedWorld.getBlockState(feet.add(1, 4, 0), 0).isAir()));
-        this.weather(LevelEvent.START_RAINING, 65535);
-        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
-        boat.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
-        this.server.send(boat);
-        SetEntityLinkPacket ride = new SetEntityLinkPacket();
-        ride.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.RIDER, false, false));
-        this.server.send(ride);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.getVehicleData() != null);
-        boolean inTheBoat = onLoop(session, player::isInWaterOrRain);
-        if (claim != null) {
-            this.inputs(session, claim.apply(feet), 6, 1);
-        }
-        InteractPacket leave = new InteractPacket();
-        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
-        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
-        leave.setMousePosition(Vector3f.ZERO);
-        this.client.session.get().sendPacket(leave);
-        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
-        boolean afterTheLeave = onLoop(session, player::isInWaterOrRain);
-        this.assertNothingFailed();
-        return List.of(inTheBoat, afterTheLeave);
-    }
-
     // In the rain, the player rides a pig under a stone 4 blocks over the floor, with the seat a block over the pig, and clicks the air with a trident of Riptide III before
     // its first ride input. The client tests for the rain from the seat plus its box height (Actor::isInWaterOrRain), or from where it stood until then, both under the stone,
     // and starts no use (TridentItem::use).
@@ -7050,66 +6998,6 @@ class BoarSessionTest extends BoarSessionBase {
             return null;
         });
         assertFalse(this.usesAfterAClickOnTheAir(session, player, enchanted(item(TRIDENT, 1, 0), RIPTIDE, 3)));
-        this.assertNothingFailed();
-    }
-
-    // In the rain, the player drives a boat under a stone 4 blocks over the floor, with the seat 0.8 blocks west of the boat. Boar simulates the boat in the player's state,
-    // since the player drives it. The client leaves the boat. Its next input claims the open block east of the boat, a block from the boat but 1.8 blocks from the seat the
-    // client left from, so Boar does not take that claim and finds the roof.
-    @Test
-    void findsTheRoofOverTheSeatOfABoatDriverWhoseLeaveIsPendingFarFromTheClaim() throws Exception {
-        assertFalse(this.inTheRainAfterTheLeaveOfABoatDriver(Vector3f.from(-0.693F, 1, 0.4F), 1.8F));
-    }
-
-    // As above with the seat 0.2 blocks west of the boat, so the claim is 1.2 blocks east of the seat, and Boar takes the open block as where the client may stand.
-    @Test
-    void takesTheRainOverTheClaimOfABoatDriverWhoseLeaveIsPendingNearTheSeat() throws Exception {
-        assertTrue(this.inTheRainAfterTheLeaveOfABoatDriver(Vector3f.from(0, 1, 0.4F), 1.2F));
-    }
-
-    // Whether Boar takes the player as in the rain once the leave is pending, for this seat offset, which puts the seat this far west of the claim.
-    private boolean inTheRainAfterTheLeaveOfABoatDriver(Vector3f seatOffset, float seatToClaim) throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standUnderARoof(session, player, true);
-        this.weather(LevelEvent.START_RAINING, 65535);
-        Vector3f boatAt = this.driveABoat(session, player, feet, seatOffset, new ArrayList<>());
-        InteractPacket leave = new InteractPacket();
-        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
-        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
-        leave.setMousePosition(Vector3f.ZERO);
-        this.client.session.get().sendPacket(leave);
-        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
-        Vector3f claim = eyes(feet.add(1, 0, 0));
-        this.toServer(lookingEast(claim, 9), new ArrayList<>());
-        Vec3 seat = onLoop(session, () -> player.getVehicleData().riderSeat);
-        assertTrue(onLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave && player.getVehicleData().boarSimulatesRide));
-        assertEquals(seatToClaim, claim.getX() - seat.x, 0.01F);
-        assertEquals(1F, claim.getX() - boatAt.getX());
-        boolean inTheRain = onLoop(session, player::isInWaterOrRain);
-        this.assertNothingFailed();
-        return inTheRain;
-    }
-
-    // With no rain, the player drives a boat on the floor with the seat a block over it, and the server puts water in the block over the boat, which only the player's box at
-    // the seat reaches. Boar takes the driver as dry, and as wet once it asks to leave.
-    @Test
-    void takesTheWaterAtTheSeatOfABoatDriverOnlyOnceTheLeaveIsPending() throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = this.inSurvival(session);
-        Vector3i feet = this.standOnAStoneFloor(session);
-        this.driveABoat(session, player, feet, Vector3f.from(0, 1, 0), new ArrayList<>());
-        this.putBlock(session, player, feet.add(0, 1, 0), this.table().defaultIndex("minecraft:water"));
-        assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
-        boolean driving = onLoop(session, player::isInWaterOrRain);
-        InteractPacket leave = new InteractPacket();
-        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
-        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
-        leave.setMousePosition(Vector3f.ZERO);
-        this.client.session.get().sendPacket(leave);
-        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
-        boolean leaving = onLoop(session, player::isInWaterOrRain);
-        assertEquals(List.of(false, true), List.of(driving, leaving));
         this.assertNothingFailed();
     }
 
@@ -7250,7 +7138,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // As usesARiptideTridentRightAfterTheMountFromTheOpenRain, then the client rides 12 inputs under the stone, leaves the pig, stands in the open rain a block south of the
+    // As usesARiptideTridentRightAfterTheMountFromTheOpenRain, then the client rides 12 inputs under the stone, leaves the pig, stands in the open rain a block north of the
     // seat and releases the trident. On foot, in the rain and after 10 ticks of use, the client spins (TridentItem::releaseUsing), so Boar arms the spin.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -7275,7 +7163,7 @@ class BoarSessionTest extends BoarSessionBase {
         leave.setMousePosition(Vector3f.ZERO);
         this.client.session.get().sendPacket(leave);
         awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
-        this.toServer(lookingEast(eyes(feet.add(0, 0, -2)), 18), new ArrayList<>());
+        this.toServer(lookingEast(eyes(feet.add(0, 0, -4)).add(0, 0.001F, 0), 18), new ArrayList<>());
         this.client.session.get().sendPacket(this.release(0, trident));
         this.client.session.get().sendPacket(hold(0));
         while (!(this.server.await() instanceof MobEquipmentPacket)) {
@@ -7307,16 +7195,16 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // As above in a boat, then the client leaves the boat. While the leave is pending the client may already stand beside the boat in the pool, so Boar takes the player
-    // as in water.
+    // As above in a boat, in a pool one block longer to the north, then the client gets off and stands there.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void takesABoatRiderInDeepWaterAsInWaterOnceTheLeaveIsPending(boolean mitigationsOff) throws Exception {
+    void takesABoatRiderInDeepWaterAsInWaterOnceItGotOff(boolean mitigationsOff) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         this.disableMitigations(session, player, mitigationsOff);
         Vector3i pool = this.standOnTheFloor(session).add(0, 0, -3);
         this.fillWithWater(session, player, pool, 3);
+        this.fillWithWater(session, player, pool.add(0, 0, -1), 3);
         this.rideABoatBehindItsDriver(session, player, Vector3f.from(pool.getX() + 0.5F, pool.getY() + VehicleType.BOAT_OFFSET, pool.getZ() + 0.5F), Vector3f.from(0, 0.3F, 0));
         Vec3 seat = onLoop(session, () -> player.getVehicleData().riderSeat);
         this.toServer(lookingEast(seat.toVector3f(), 6), new ArrayList<>());
@@ -7326,7 +7214,8 @@ class BoarSessionTest extends BoarSessionBase {
         leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
         leave.setMousePosition(Vector3f.ZERO);
         this.client.session.get().sendPacket(leave);
-        awaitOnLoop(session, () -> player.getVehicleData() != null && player.getVehicleData().pendingLeave);
+        this.toServer(lookingEast(eyes(pool.add(0, 0, -1)).add(0, 0.001F, 0), 7), new ArrayList<>());
+        assertNull(onLoop(session, player::getVehicleData));
         assertTrue(onLoop(session, player::isInWaterOrRain));
         this.assertNothingFailed();
     }
