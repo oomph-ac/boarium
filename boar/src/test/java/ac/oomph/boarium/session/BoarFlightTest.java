@@ -15,6 +15,7 @@ import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.anticheat.util.reach.PositionInterpolator;
 import ac.oomph.boarium.boar.TestBoar;
+import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
 import io.netty.buffer.Unpooled;
@@ -28,6 +29,7 @@ import org.cloudburstmc.nbt.NbtType;
 import org.cloudburstmc.protocol.bedrock.data.Ability;
 import org.cloudburstmc.protocol.bedrock.data.AbilityLayer;
 import org.cloudburstmc.protocol.bedrock.data.AttributeData;
+import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeModifierData;
 import org.cloudburstmc.protocol.bedrock.data.attribute.AttributeOperation;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
@@ -94,6 +96,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleUnaryOperator;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -8381,7 +8384,11 @@ class BoarFlightTest extends BoarSessionBase {
 
     // Spawns the player in this game mode on a stone floor with this many chunks around its own, and stands it there for enough inputs that Boar checks its movement.
     private void stand(GameType gameType, int chunksAround) throws Exception {
-        this.join(gameType, chunksAround);
+        this.stand(gameType, chunksAround, processors);
+    }
+
+    private void stand(GameType gameType, int chunksAround, Function<ClientLogin, Processor> processors) throws Exception {
+        this.join(gameType, chunksAround, processors);
         for (int i = 0; i < 12; i++) {
             this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
         }
@@ -8390,7 +8397,11 @@ class BoarFlightTest extends BoarSessionBase {
 
     // As above, without an input of the client.
     private void join(GameType gameType, int chunksAround) throws Exception {
-        this.session = this.spawn();
+        this.join(gameType, chunksAround, processors);
+    }
+
+    private void join(GameType gameType, int chunksAround, Function<ClientLogin, Processor> processors) throws Exception {
+        this.session = this.spawn(processors);
         this.player = this.inSurvival(this.session);
         this.readItemsOnTheClient();
         if (gameType != GameType.SURVIVAL) {
@@ -8885,15 +8896,26 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player gets off a boat with Sneak, with a block of several boxes to its north. The client takes one box for the block, so the player lands to the south when that box is a full block high or more, and else (a brewing stand) on top of it. Not flagged and not corrected.
+    // The player gets off a boat with Sneak, with a block of several boxes to its north. The client takes one box for the block, so the player lands to the south when that box is a full block high or more, and else (a brewing stand) on top of it. A custom block without volume is not in its way. Not flagged and not corrected.
+    // y and z: the place, from where the player sits.
     @ParameterizedTest
-    @CsvSource({"hopper, 0", "cauldron, 0", "composter, 0", "oak_stairs, 0", "piston_arm_collision, 0", "oak_fence, 0", "glass_pane, 0", "brewing_stand, 0.875"})
-    void getsOffBesideABlockOfSeveralBoxes(String block, float top) throws Exception {
-        this.stand(GameType.SURVIVAL);
+    @CsvSource({"hopper, 0, 1.35", "cauldron, 0, 1.35", "composter, 0, 1.35", "oak_stairs, 0, 1.35", "piston_arm_collision, 0, 1.35", "oak_fence, 0, 1.35", "glass_pane, 0, 1.35", "brewing_stand, 0.875, -0.65",
+            "custom, 0, 1.35", "custom slab under a thin sheet, 0, 1.35", "custom thin panel, 0, -0.65"})
+    void getsOffBesideABlockOfSeveralBoxes(String block, float y, float z) throws Exception {
+        NbtMap[] parts = block.equals("custom")
+                ? new NbtMap[]{NbtMap.builder().putFloat("maxX", 2).putFloat("maxY", 16).putFloat("maxZ", 16).build(), NbtMap.builder().putFloat("minX", 14).putFloat("maxX", 16).putFloat("maxY", 16).putFloat("maxZ", 16).build()}
+                : block.endsWith("panel") ? new NbtMap[]{NbtMap.builder().putFloat("minX", 8).putFloat("maxX", 8).putFloat("maxY", 16).putFloat("maxZ", 16).build()}
+                : new NbtMap[]{NbtMap.builder().putFloat("maxX", 16).putFloat("maxY", 8).putFloat("maxZ", 16).build(), NbtMap.builder().putFloat("maxX", 16).putFloat("minY", 16).putFloat("maxY", 16).putFloat("maxZ", 16).build()};
+        // Its name sorts after the other blocks here, so they keep their runtime IDs.
+        BlockPropertyData gate = new BlockPropertyData("cubecraft:strongbox", NbtMap.builder()
+                .putCompound("components", NbtMap.builder().putCompound("minecraft:collision_box", NbtMap.builder().putBoolean("enabled", true).putList("boxes", NbtType.COMPOUND, parts).build()).build())
+                .putCompound("vanilla_block_data", NbtMap.builder().putInt("block_id", 0).build())
+                .build());
+        this.stand(GameType.SURVIVAL, 1, login -> new BoarSessionTest.AddsCustomBlocks(processors.apply(login), false, List.of(gate)));
         // Stone on two sides makes a corner of a fence and of a pane.
         this.put(this.feet.add(-1, 0, -1));
         this.put(this.feet.add(0, 0, -2));
-        this.put(this.feet.add(0, 0, -1), this.table().defaultIndex("minecraft:" + block));
+        this.put(this.feet.add(0, 0, -1), block.startsWith("custom") ? firstCustomBlock(this.session, this.player) : this.table().defaultIndex("minecraft:" + block));
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
@@ -8905,8 +8927,8 @@ class BoarFlightTest extends BoarSessionBase {
                 this.send(this.drive(at.toVector3f()));
             }
             this.leaveTheBoat();
-            Mover mover = new Mover(this.standing().add(0, top + 0.001F, top > 0 ? -0.65F : 1.35F));
-            mover.floor = x -> this.standing().y + top;
+            Mover mover = new Mover(this.standing().add(0, y + 0.001F, z));
+            mover.floor = x -> this.standing().y + y;
             mover.velocity = Vec3.ZERO;
             mover.onGround = false;
             for (int i = 0; i < 6; i++) {
