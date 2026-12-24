@@ -8424,7 +8424,7 @@ class BoarFlightTest extends BoarSessionBase {
             "pig, 0, 0, immediate, air, 0, 0.901, 0", "pig, 0, 0, removed, air, 0, 0.901, 0", "pig, 0, 0, rider, air, 0, 0.901, 0",
             "boat, 0, 0, sneak, floor, 0, 0.001, -1", "boat, 0, 0, sneak, wall, 0, 0.001, 1", "boat, 0, 0, sneak, slab, 0, 0.501, -1", "boat, 0.4, 0, sneak, floor, 0, 0.001, 1", "boat, 0, -0.4, sneak, floor, 1, 0.001, 0",
             "pig, 0, 0, sneak, floor, 0, 0.001, -1", "pig, 0, 0, sneak, wall, 0, 0.001, 1", "pig, 0.5, 0, sneak, floor, 0, 0.001, 1", "pig, 0, 0, sneak, air, 0, 0.901, 0",
-            "pig, 0, 0, dies, floor, 0, 0.001, 0", "pig, 0, 0, dies, air, 0, 0.901, 0"})
+            "pig, 0, 0, dies, floor, 0, 0.001, 0", "pig, 0.5, 0, dies, floor, 0, 0.001, 0", "pig, 0.5, 0, dies led on, floor, 0, 0.001, 0", "pig, 0, 0, dies, air, 0, 0.901, 0"})
     void standsWhereTheClientPutsItAtTheEndOfARide(String vehicle, float speedX, float speedZ, String end, String place, float x, float y, float z) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
@@ -8477,13 +8477,22 @@ class BoarFlightTest extends BoarSessionBase {
             }
             if (end.equals("sneak")) {
                 this.getOff(boat ? BOAT_RUNTIME_ID : PIG_RUNTIME_ID);
-            } else if (end.equals("dies")) {
+            } else if (end.startsWith("dies")) {
                 EntityEventPacket death = new EntityEventPacket();
                 death.setRuntimeEntityId(PIG_RUNTIME_ID);
                 death.setType(EntityEventType.DEATH);
                 this.server.send(death);
                 this.server.send(new Flush());
                 this.answerLatencyAfter(EntityEventPacket.class);
+                // The client stays on for two more inputs. The server's moves in between do not count for the exit (measured on a real client).
+                for (int i = 1; i <= 2; i++) {
+                    if (end.endsWith("led on")) {
+                        this.moveEntity(PIG_RUNTIME_ID, vehicleAt[0].add(i * speedX, 0, 0));
+                        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                    }
+                    this.send(this.at(new Vec3(onLoop(this.session, () -> this.player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getFollowerHistory().x()), at.y, at.z), Vec3.ZERO));
+                }
+                vehicleAt[0] = new Vec3(onLoop(this.session, () -> this.player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getFollowerHistory().target().x), at.y, at.z);
             } else if (end.equals("removed")) {
                 RemoveEntityPacket remove = new RemoveEntityPacket();
                 remove.setUniqueEntityId(id);
@@ -8512,6 +8521,96 @@ class BoarFlightTest extends BoarSessionBase {
         assertEquals(List.of(), flags);
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
         this.assertNothingFailed();
+    }
+
+    // The mount dies under the player, by its health or by the death event, and something else happens before the client's next inputs. The client rides on for two inputs and is on foot in the third (measured on a real client), unless the server or a sneak takes it off earlier, or the mount lives again before that. A boat and a minecart do not die.
+    // packets: what the client answers before its first, second and third input, "+" in one batch, "/" for the next input. rides: the inputs it still rides, or all. z: where it stands then, beside the mount.
+    @ParameterizedTest(name = "{0}: {1}, rides {2}, at {3}")
+    @CsvSource({"pig, health0, 2, 0", "pig, event, 2, 0", "pig, health0+event, 2, 0", "pig, event+health0, 2, 0", "pig, health0//event, 2, 0", "camel, event, 2, 0", "llama, health0, 2, 0", "skeleton_horse, event, 2, 0",
+            "pig, health0+link10, 0, 0", "pig, health0/link10, 1, 0", "pig, health0//link10, 2, 0", "pig, health0/removed, 1, 0", "pig, health0//removed, 2, 0", "pig, health0+link01, 0, -1", "pig, health0/link01, 1, -1", "pig, health0//link01, 2, 0",
+            "pig, health0/sneak, 1, -1", "pig, health0+health20, all, 0", "pig, event/health20, all, 0", "pig, health0//health20, 2, 0", "minecart, health0+event, all, 0", "boat, event, all, 0"})
+    void leavesADyingMountAfterTwoInputs(String kind, String packets, String rides, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES, 0));
+        this.server.send(seat);
+        boolean boat = kind.equals("boat");
+        Vec3 at = this.standing().add(0, boat ? 0.375F : 0, 0);
+        long runtimeId = boat ? BOAT_RUNTIME_ID : PIG_RUNTIME_ID;
+        if (boat) {
+            this.mountABoat(at.toVector3f());
+        } else {
+            this.entity(PIG_RUNTIME_ID, "minecraft:" + kind, at);
+            this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        }
+        String[] steps = packets.split("/", -1);
+        List<String> flags = this.flagsWhile(() -> {
+            int left = rides.equals("all") ? 6 : Integer.parseInt(rides);
+            for (int i = 0; i < 3; i++) {
+                this.send(this.ride(boat, at));
+            }
+            Mover mover = new Mover(new Vec3(at.x, this.standing().y + 0.001F, at.z + z));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 6; i++) {
+                if (i < steps.length && !steps[i].isEmpty()) {
+                    this.send(steps[i].split("\\+"), runtimeId);
+                }
+                this.send(i < left ? this.ride(boat, at) : mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(rides.equals("all"), onLoop(this.session, () -> this.player.getVehicleData() != null));
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    private PlayerAuthInputPacket ride(boolean boat, Vec3 at) {
+        return boat ? this.drive(at.toVector3f()) : this.at(at, Vec3.ZERO);
+    }
+
+    // Sends these packets about the player's mount in one batch, and the client answers it.
+    private void send(String[] packets, long runtimeId) throws Exception {
+        BedrockPacket last = null;
+        for (String name : packets) {
+            switch (name) {
+                case "health0", "health20" -> {
+                    UpdateAttributesPacket health = new UpdateAttributesPacket();
+                    health.setRuntimeEntityId(runtimeId);
+                    health.setAttributes(List.of(new AttributeData("minecraft:health", 0, 20, name.equals("health0") ? 0 : 20, 20)));
+                    last = health;
+                }
+                case "event" -> {
+                    EntityEventPacket death = new EntityEventPacket();
+                    death.setRuntimeEntityId(runtimeId);
+                    death.setType(EntityEventType.DEATH);
+                    last = death;
+                }
+                case "removed" -> {
+                    RemoveEntityPacket remove = new RemoveEntityPacket();
+                    remove.setUniqueEntityId(-runtimeId);
+                    last = remove;
+                }
+                case "link10", "link01" -> {
+                    SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+                    unlink.setEntityLink(new EntityLinkData(-runtimeId, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, name.equals("link10"), name.equals("link01")));
+                    last = unlink;
+                }
+                case "sneak" -> {
+                    this.getOff(runtimeId);
+                    return;
+                }
+                default -> throw new IllegalArgumentException(name);
+            }
+            this.server.send(last);
+        }
+        this.server.send(new Flush());
+        this.answerLatencyAfter(last.getClass());
     }
 
     // The player leaves a boat that it drives through the air, or a pig that the server moves there. The client finds no place with a floor, or gets no exit bit and looks for none, and puts the player where its last frame drew it: at any
