@@ -4563,7 +4563,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
                         + " vertical=" + player.entityContext.hasComponent(VerticalCollisionFlagComponent.TYPE),
                 "depenetration=" + player.depenetration.flags() + " " + player.depenetration.lastPenetrationSum() + " " + player.depenetration.oneWayBoxes() + " " + vec(player.depenetration.maxPushOut(null)),
                 "stuckSpeedMultiplier=" + vec(player.blockMovementSlowdownMultiplier.stuckSpeedMultiplier),
-                "touchingWater=" + player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE) + " headInWater=" + player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)
+                "inWater=" + player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE) + " headInWater=" + player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)
                         + " fluid=" + player.selectedFluid + " " + player.fluidHeight,
                 "inBlockState=" + (player.inBlockState == null ? null : player.inBlockState.block()),
                 "prevUsingItem=" + player.prevUsingItemFlag + " lastItemUseStateChange=" + player.lastItemUseStateChangeTick,
