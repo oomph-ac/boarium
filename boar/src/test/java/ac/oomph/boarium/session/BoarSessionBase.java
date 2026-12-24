@@ -106,6 +106,8 @@ abstract class BoarSessionBase {
     static final long BOAT_RUNTIME_ID = 20;
     static final long SEAT_RUNTIME_ID = 50;
     static final long BOAT_UNIQUE_ID = -20;
+    static final long HORSE_RUNTIME_ID = 21;
+    static final long HORSE_UNIQUE_ID = -21;
     // The fake server's items, with their 1.26.30 runtime IDs
     static final SimpleItemDefinition STONE = new SimpleItemDefinition("minecraft:stone", 1, false);
     static final SimpleItemDefinition ELYTRA = new SimpleItemDefinition("minecraft:elytra", 603, false);
