@@ -2278,6 +2278,52 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player swims east, in boots with this level of Depth Strider or without, and then swims on to its side or lets go of all keys. When its swim ends its client still sprints for that tick, and stops the sprint in the next one (SprintTriggerSystem::doIntentTick 104c98224 sees the swim of the tick before). Not flagged and not corrected, and the server hears of the stop when the client tells it.
+    @ParameterizedTest(name = "Depth Strider {0}, to the side: {1}")
+    @CsvSource({"0, false", "3, false", "0, true", "3, true"})
+    void sprintsInTheTickThatEndsItsSwim(int depthStrider, boolean toTheSide) throws Exception {
+        Swimmer swimmer = this.swimInALane(depthStrider);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(swimmer.swim(false));
+            }
+            for (int i = 0; toTheSide && i < 5; i++) {
+                this.send(swimmer.driftEast(true));
+            }
+            assertFalse(this.send(swimmer.driftEast(toTheSide, PlayerAuthInputData.STOP_SWIMMING)).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            swimmer.sprints = false;
+            assertTrue(this.send(swimmer.driftEast(toTheSide, PlayerAuthInputData.STOP_SPRINTING)).getInputData().contains(PlayerAuthInputData.STOP_SPRINTING));
+            for (int i = 0; i < 5; i++) {
+                this.send(swimmer.driftEast(toTheSide));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server stops the sprint of the swimming player, which lets go of all keys then. So its client ends the swim without a sprint in that tick, and the water slows it by 0.8 (MobMovementDrag::tickApplyWaterDrag 105b65d64 reads the sprint flag). Not flagged and not corrected.
+    @Test
+    void endsItsSwimWithoutTheSprintThatTheServerStopped() throws Exception {
+        Swimmer swimmer = this.swimInALane(0);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 10; i++) {
+                this.send(swimmer.swim(false));
+            }
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.SWIMMING);
+            swimmer.sprints = false;
+            this.send(swimmer.driftEast(false, PlayerAuthInputData.STOP_SWIMMING));
+            for (int i = 0; i < 5; i++) {
+                this.send(swimmer.driftEast(false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player in a lane of still water to the east, in boots with this level of Depth Strider or without for 0, where it sprints and starts to swim
     private Swimmer swimInALane(int depthStrider) throws Exception {
         this.stand(GameType.SURVIVAL);
@@ -2350,6 +2396,27 @@ class BoarFlightTest extends BoarSessionBase {
             input.setMotion(Vector2f.from(0, 1));
             input.setRawMoveVector(Vector2f.from(0, 1));
             input.setAnalogMoveVector(Vector2f.from(0, 1));
+            return input;
+        }
+
+        // A tick in which it looks south and holds its left key, which pushes it east, or no key
+        private PlayerAuthInputPacket driftEast(boolean toTheSide, PlayerAuthInputData... keys) {
+            float level = this.depthStrider * 0.5F;
+            this.velocity += toTheSide ? 0.98F * (0.02F + ((this.sprints ? 0.13F : 0.1F) - 0.02F) * level / 3) : 0;
+            this.feet = this.feet.add(this.velocity, this.fall, 0);
+            this.swims &= !List.of(keys).contains(PlayerAuthInputData.STOP_SWIMMING);
+            this.fall = this.swims ? 0 : this.fall * 0.8F - 0.005F;
+            float drag = this.sprints ? 0.9F : 0.8F;
+            this.velocity *= drag + (0.54600006F - drag) * (level / 3);
+            PlayerAuthInputPacket input = BoarFlightTest.this.at(this.feet, new Vec3(this.velocity, this.fall, 0));
+            input.setRotation(Vector3f.ZERO);
+            input.getInputData().addAll(List.of(keys));
+            if (toTheSide) {
+                input.getInputData().add(PlayerAuthInputData.LEFT);
+                input.setMotion(Vector2f.from(1, 0));
+                input.setRawMoveVector(Vector2f.from(1, 0));
+                input.setAnalogMoveVector(Vector2f.from(1, 0));
+            }
             return input;
         }
     }
