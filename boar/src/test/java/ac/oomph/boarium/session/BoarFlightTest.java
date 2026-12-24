@@ -2328,6 +2328,37 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player flies level right on the top of a block, which it never came down on, so the client does not count it as on the ground (FinalizeMoveSystemImpl::tickFinalizeMoveSystem). After an input Boar does not predict the flight goes on. Not flagged.
+    @ParameterizedTest
+    @EnumSource(value = GameType.class, names = {"SURVIVAL", "CREATIVE"})
+    void fliesOnRightOverABlockAfterAnExemptInput(GameType type) throws Exception {
+        this.stand(type);
+        for (int x = 0; x < 5; x++) {
+            this.put(this.feet.add(x, 0, 0));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        Vec3 start = this.standing().add(new Vec3(0, 1, 0));
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.creative = type == GameType.CREATIVE;
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> 2;
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fly(true, false));
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 10);
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
     // Four exempt inputs in a row each claim 0.49 up over the last. The run's first input reaches 0.5 over the velocity before it, and each later one only the last bound after the gravity and the drag, so the lift does not hold over the run: Boar's velocity after the fourth is under 0.25.
     @Test
     void boundsTheLiftOfARunOfExemptInputs() throws Exception {
@@ -6311,7 +6342,7 @@ class BoarFlightTest extends BoarSessionBase {
     private final class Mover {
         private Vec3 feet;
         private Vec3 velocity = new Vec3(0, -0.0784F, 0);
-        private boolean onGround = true;
+        private boolean onGround = true, verticalCollision;
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F, jumpPower = 0.42F;
         // The friction of the floor, and the speed attribute without the sprint
         private float slip = 0.6F, speed = 0.1F;
@@ -6532,8 +6563,10 @@ class BoarFlightTest extends BoarSessionBase {
             this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
             float x = this.feet.x + this.velocity.x;
             float top = (float) this.floor.applyAsDouble(x);
+            this.verticalCollision = collided;
             if (y < top && (this.onGround || flying)) {
                 y = top;
+                this.verticalCollision = true;
                 if (flying) {
                     this.velocity = new Vec3(this.velocity.x, 0, this.velocity.z);
                     this.onGround = dy < 0;
@@ -6559,6 +6592,9 @@ class BoarFlightTest extends BoarSessionBase {
         private PlayerAuthInputPacket input(PlayerAuthInputData... data) {
             PlayerAuthInputPacket input = BoarFlightTest.this.at(this.feet, this.velocity);
             input.getInputData().addAll(List.of(data));
+            if (this.verticalCollision) {
+                input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+            }
             return input;
         }
     }
