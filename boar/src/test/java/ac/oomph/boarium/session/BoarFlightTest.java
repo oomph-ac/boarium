@@ -5450,6 +5450,38 @@ class BoarFlightTest extends BoarSessionBase {
         awaitOnLoop(this.session, () -> this.player.hasEffect(Effect.LEVITATION));
     }
 
+    // The server gives the player Levitation, and a second one of another level or length while the first one runs or right after its end, and the player rises as its client does: with "2*4 5*3" at level 2 for 4 inputs, then at level 5 for 3. Without the effect it falls. Not flagged.
+    @ParameterizedTest(name = "level {0} for {1}, then {4} level {2} for {3}: {5}")
+    @CsvSource({"5, 10, 2, 100, MODIFY, 5*10 0*6", "5, 10, 2, 100, ADD, 5*10 0*6", "2, 10, 5, 3, MODIFY, 2*4 5*3 0*5", "2, 10, 2, 4, MODIFY, 2*10 0*4", "2, 10, 2, 10, ADD, 2*14 0*4", "2, -1, 2, 5, MODIFY, 2*16",
+            "2, 10, 2, -1, MODIFY, 2*16", "2, 4, 1, 5, MODIFY, 2*4 1*5 0*3", "0, 0, 2, 0, ADD, 0*4 2*1 0*5", "0, 0, 2, -5, ADD, 0*4 2*1 0*5"})
+    void keepsTheEffectTheClientKeeps(int level, int duration, int secondLevel, int secondDuration, MobEffectPacket.Event event, String levels) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = top;
+            float velocity = 0;
+            int inputs = 0;
+            if (level > 0) {
+                this.effect(24, level - 1, duration, MobEffectPacket.Event.ADD);
+            }
+            for (String run : levels.split(" ")) {
+                int now = Integer.parseInt(run.split("\\*")[0]);
+                for (int i = Integer.parseInt(run.split("\\*")[1]); i > 0; i--) {
+                    if (inputs++ == 4) {
+                        this.effect(24, secondLevel - 1, secondDuration, event);
+                    }
+                    feet = feet.add(0, velocity, 0);
+                    velocity = (now > 0 ? velocity + (0.05F * now - velocity) * 0.2F : velocity - 0.08F) * 0.98F;
+                    this.send(this.at(feet, new Vec3(0, velocity, 0)));
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
@@ -6770,12 +6802,16 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The server gives the player this effect, and the client answers.
     private void effect(int id, int amplifier) throws Exception {
+        this.effect(id, amplifier, 600, MobEffectPacket.Event.ADD);
+    }
+
+    private void effect(int id, int amplifier, int duration, MobEffectPacket.Event event) throws Exception {
         MobEffectPacket effect = new MobEffectPacket();
         effect.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        effect.setEvent(MobEffectPacket.Event.ADD);
+        effect.setEvent(event);
         effect.setEffectId(id);
         effect.setAmplifier(amplifier);
-        effect.setDuration(600);
+        effect.setDuration(duration);
         this.server.send(effect);
         this.server.send(new Flush());
         this.answerLatencyAfter(MobEffectPacket.class);

@@ -6,6 +6,7 @@ import ac.boar.anticheat.check.api.impl.PacketCheck;
 import ac.boar.anticheat.compensated.cache.container.impl.TradeContainerCache;
 import ac.boar.anticheat.compensated.cache.entity.EntityCache;
 import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.data.vanilla.StatusEffect;
 import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
 import ac.boar.anticheat.entity.component.HorizontalCollisionFlagComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
@@ -284,9 +285,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.client.await(MovePlayerPacket.class);
 
+        StatusEffect effect = new StatusEffect(0, 40);
+        onLoop(session, () -> player.mobEffects.activeEffects.put(Effect.LEVITATION, effect));
         // Without IN_CLIENT_PREDICTED_IN_VEHICLE: the client left the boat.
         assertEquals(new InputRun(true, true, true, false, true, true, true), this.run(session, player, authInput()));
         assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: vehicle, left it before the dismount teleport arrived, held"));
+        assertEquals(39, effect.getDuration());
         this.assertNothingFailed();
     }
 
