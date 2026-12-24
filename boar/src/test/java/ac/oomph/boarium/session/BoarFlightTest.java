@@ -8855,6 +8855,40 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player gets off a boat with Sneak, with a block of several boxes to its north. The client takes one box for the block, so the player lands to the south when that box is as high as the block, and else on top of it. Not flagged and not corrected.
+    @ParameterizedTest
+    @CsvSource({"hopper, 0", "cauldron, 0", "composter, 0", "oak_stairs, 0", "piston_arm_collision, 0", "oak_fence, 0", "glass_pane, 0", "brewing_stand, 0.875"})
+    void getsOffBesideABlockOfSeveralBoxes(String block, float top) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        // Stone on two sides makes a corner of a fence and of a pane.
+        this.put(this.feet.add(-1, 0, -1));
+        this.put(this.feet.add(0, 0, -2));
+        this.put(this.feet.add(0, 0, -1), this.table().defaultIndex("minecraft:" + block));
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
+        this.server.send(seat);
+        Vec3 at = this.standing().add(0, 0.375F, 0.35F);
+        this.mountABoat(at.toVector3f());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.drive(at.toVector3f()));
+            }
+            this.leaveTheBoat();
+            Mover mover = new Mover(this.standing().add(0, top + 0.001F, top > 0 ? -0.65F : 1.35F));
+            mover.floor = x -> this.standing().y + top;
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player rides a pig, or a boat that it does not steer, which only the server dismounts, and asks to get off. The client sends that request and rides on, also when the server later lets riders get off by themselves again.
     @ParameterizedTest(name = "boat: {0}")
     @ValueSource(booleans = {false, true})
