@@ -54,6 +54,7 @@ import org.cloudburstmc.protocol.bedrock.packet.MovementEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
@@ -3726,6 +3727,48 @@ class BoarFlightTest extends BoarSessionBase {
             mover.velocity = new Vec3(1.5F, 0.6F, 0);
             for (int i = 0; i < 20; i++) {
                 this.send(mover.glide(0, 0.01F));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A gliding player with Slow Falling dies in the air. The client does not move it, a knock-back included, until the server's RespawnPacket puts it back into the world, alive and with no effect and no glide (Player::resetUserPos 10944b3e4). A Java server behind Geyser sends no RespawnPacket on death, and no end of the effects. Not flagged.
+    @Test
+    void diesInTheAirAndRespawns() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        this.effect(27, 0);
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.glide(0, 0.01F, PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 4; i++) {
+                this.send(mover.glide(0, 0.01F));
+            }
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            for (int i = 0; i < 6; i++) {
+                if (i == 3) {
+                    this.knock(Vector3f.from(0.4F, 0.4F, 0));
+                }
+                this.send(this.at(mover.feet, Vec3.ZERO));
+            }
+            RespawnPacket respawn = new RespawnPacket();
+            respawn.setState(RespawnPacket.State.SERVER_READY);
+            respawn.setPosition(Vector3f.from(top.x, top.y + EYES, top.z));
+            this.server.send(respawn);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(RespawnPacket.class);
+            awaitOnLoop(this.session, () -> !this.player.isDead());
+            mover.feet = top;
+            mover.velocity = Vec3.ZERO;
+            this.send(this.at(top, Vec3.ZERO));
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fall());
             }
             return null;
         });
