@@ -2534,6 +2534,62 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player flies level right on the top of a block, so the client does not count it as on the ground. After an input Boar does not predict the flight goes on. Not flagged.
+    @ParameterizedTest
+    @EnumSource(value = GameType.class, names = {"SURVIVAL", "CREATIVE"})
+    void fliesOnRightOverABlockAfterAnExemptInput(GameType type) throws Exception {
+        this.stand(type);
+        for (int x = 0; x < 5; x++) {
+            this.put(this.feet.add(x, 0, 0));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        Vec3 start = this.standing().add(0, 1, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.creative = type == GameType.CREATIVE;
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.floor = x -> 2;
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            this.send(mover.fly(true, false));
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        this.assertNothingFailed();
+    }
+
+    // A creative player flies down onto the floor in an input Boar does not predict, and goes on along the floor with Sneak held. Not flagged.
+    @Test
+    void fliesOnAlongTheFloorAfterItCameDownInAnExemptInput() throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
+        Vec3 start = this.standing().add(0, 0.2F, 0);
+        this.teleport(start);
+        Mover mover = new Mover(start);
+        mover.creative = true;
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            onLoop(this.session, () -> this.player.sinceLoadingScreen = 0);
+            for (int i = 0; i < 11; i++) {
+                PlayerAuthInputPacket input = mover.fly(i > 0, false, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.SNEAK_DOWN);
+                assertTrue(mover.onGround);
+                input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // Four exempt inputs in a row each claim 0.49 up over the last. The run's first input reaches 0.5 over the velocity before it, and each later one only the last bound after the gravity and the drag, so the lift does not hold over the run: Boar's velocity after the fourth is under 0.25.
     @Test
     void boundsTheLiftOfARunOfExemptInputs() throws Exception {
@@ -3245,7 +3301,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With a friction modifier of 10 and an air drag modifier of 0.5, a creative player starts a flight on the floor, and after a knock-back of 3 east flies on along the floor through exempt inputs. A flight along the floor takes the air drag modifier where a walk takes the friction modifier. So Boar takes each velocity the client claims.
+    // With a friction modifier of 10 and an air drag modifier of 0.5, a creative player starts a flight on the floor, and after a knock-back of 3 east flies on along the floor through exempt inputs. A flight along the floor takes the air drag modifier where a walk takes the friction modifier. So Boar takes each velocity the client claims, and counts the player as off the ground.
     @Test
     void keepsTheSpeedOfAFlightAlongTheFloor() throws Exception {
         this.stand(GameType.CREATIVE);
@@ -3267,6 +3323,7 @@ class BoarFlightTest extends BoarSessionBase {
             }
         }
         assertEquals(List.of(), taken);
+        assertEquals(false, onLoop(this.session, () -> this.player.entityContext.hasComponent(OnGroundFlagComponent.TYPE)));
         this.assertNothingFailed();
     }
 
