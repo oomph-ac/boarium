@@ -5509,12 +5509,7 @@ class BoarFlightTest extends BoarSessionBase {
                 this.send(mover.fall());
             }
             for (int i = 0; i < 3; i++) {
-                long ticks = onLoop(this.session, () -> {
-                    setTimer(this.player, TimeUnit.MILLISECONDS.toNanos(80));
-                    return this.player.tick;
-                });
-                this.client.session.get().sendPacket(mover.fall());
-                awaitOnLoop(this.session, () -> this.player.tick > ticks);
+                this.sendRefusedByTimer(mover.fall());
             }
             creditTimer(this.session, this.player);
             for (int i = 0; i < before; i++) {
@@ -5535,6 +5530,37 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // Timer refuses all 3 inputs of a player's Speed II, so the effect has ended in the client when the server sends Speed I. The player walks on at 0.12. Not flagged.
+    @Test
+    void walksAtTheNextSpeedAfterTimerRefusedTheInputsOfTheFirst() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.effect(1, 1, 3, MobEffectPacket.Event.ADD);
+            for (int i = 0; i < 3; i++) {
+                this.sendRefusedByTimer(mover.fall());
+            }
+            creditTimer(this.session, this.player);
+            this.effect(1, 0, 8, MobEffectPacket.Event.ADD);
+            mover.speed = 0.12F;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    private void sendRefusedByTimer(PlayerAuthInputPacket input) throws Exception {
+        long ticks = onLoop(this.session, () -> {
+            setTimer(this.player, TimeUnit.MILLISECONDS.toNanos(80));
+            return this.player.tick;
+        });
+        this.client.session.get().sendPacket(input);
+        awaitOnLoop(this.session, () -> this.player.tick > ticks);
+    }
+
     // Timer refuses an input of a player near a horse with Jump Boost III. The horse's effect runs on in the client, so Boar is not sure how long it still has it.
     @Test
     void isNotSureOfAHorsesEffectAfterAnInputThatTimerRefuses() throws Exception {
@@ -5552,13 +5578,90 @@ class BoarFlightTest extends BoarSessionBase {
         Mover mover = new Mover(this.standing());
         this.send(mover.fall());
         assertTrue(onLoop(this.session, () -> this.player.compensatedWorld.getEntity(50).getHorseJumpEffect().known()));
-        long ticks = onLoop(this.session, () -> {
-            setTimer(this.player, TimeUnit.MILLISECONDS.toNanos(80));
-            return this.player.tick;
-        });
-        this.client.session.get().sendPacket(mover.fall());
-        awaitOnLoop(this.session, () -> this.player.tick > ticks);
+        this.sendRefusedByTimer(mover.fall());
         assertFalse(onLoop(this.session, () -> this.player.compensatedWorld.getEntity(50).getHorseJumpEffect().known()));
+        this.assertNothingFailed();
+    }
+
+    // ---- the walking speed ----
+
+    // The server sends these packets to a player that walks, and the player walks at this speed for the 8 ticks of the effects, and then at that one, with no other word from the server. "speed 0.14 of 0.1" is the speed attribute with its base, and "with" the name of its modifier for Speed II. The client takes away only the modifier with its own name. A speed packet without modifiers takes away the one of Speed, and the next level does not bring it back. Speed 0 changes nothing, so the client keeps the speed it has. Not flagged.
+    @ParameterizedTest(name = "{0}, sprints {1}: {2}, then {3}")
+    @CsvSource({"Speed II, false, 0.14, 0.1", "Speed II, true, 0.14, 0.1", "Slowness II, false, 0.07, 0.1", "Speed II + Slowness I, false, 0.119, 0.1", "speed 0.14 of 0.1 + Speed II, false, 0.14, 0.1",
+            "Speed II + speed 0.2 of 0.1, false, 0.2, 0.1", "Speed II + speed 0.14 of 0.14, false, 0.14, 0.14", "Speed II + speed 0.14 of 0.14 + Speed II, false, 0.14, 0.14", "Speed II + Speed I, false, 0.14, 0.1",
+            "Speed I + Speed II, true, 0.14, 0.1", "Speed II + no Speed, false, 0.1, 0.1", "speed 0.2 of 0.1 + no Speed, false, 0.2, 0.2", "Speed II + speed 0.14 of 0.1 with MovementSpeed, false, 0.14, 0.1",
+            "Speed II + speed 0.14 of 0.1 with MovementSpeed + no Speed + Speed II, false, 0.14, 0.1", "Speed II + speed 0.14 of 0.1 with effect.moveSpeed, false, 0.14, 0.14",
+            "Speed I + speed 0.2 of 0.1 + Speed II, false, 0.1, 0.1", "speed 0.14 of 0.1 + Speed 0, false, 0.14, 0.1", "Slowness 7, false, 0, 0.1"})
+    void walksAtTheSpeedTheClientGivesItself(String packets, boolean sprints, float during, float after) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 16; i++) {
+                if (i == 3) {
+                    for (String packet : packets.split(" \\+ ")) {
+                        String[] words = packet.split(" ");
+                        switch (words[0]) {
+                            case "speed" -> this.attributes(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, Float.parseFloat(words[1]), 0, Float.MAX_VALUE, Float.parseFloat(words[3]), words.length < 6 ? List.of()
+                                    : List.of(new AttributeModifierData("91aeaa56-376b-4498-935b-2f7f68070635", words[5], 0.4F, AttributeOperation.MULTIPLY_TOTAL, 2, false))));
+                            case "no" -> this.effect(1, 0, 0, MobEffectPacket.Event.REMOVE);
+                            default -> this.effect(words[0].equals("Speed") ? 1 : 2, Character.isDigit(words[1].charAt(0)) ? Integer.parseInt(words[1]) - 1 : words[1].length() - 1, 8, MobEffectPacket.Event.ADD);
+                        }
+                    }
+                }
+                mover.speed = i < 3 ? 0.1F : i < 11 ? during : after;
+                PlayerAuthInputPacket input = mover.step(false, false, true, sprints, false);
+                if (sprints && i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A player with Speed II dies, and its client takes the effect and its speed away at the respawn. Not flagged.
+    @Test
+    void walksWithoutItsSpeedAfterItDied() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.effect(1, 1);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            this.server.send(respawn(mover.feet));
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 20, 20));
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends a sprinting player its speed without the modifier of the sprint. The client has nothing to take away when the sprint ends, so it keeps this speed. Not flagged.
+    @Test
+    void keepsTheSpeedOfTheServerAfterASprint() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 12; i++) {
+                if (i == 3) {
+                    this.attributes(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.13F, 0.1F));
+                    mover.speed = 0.13F;
+                }
+                PlayerAuthInputPacket input = mover.step(false, false, true, i < 3, false);
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                } else if (i == 6) {
+                    input.getInputData().add(PlayerAuthInputData.STOP_SPRINTING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
         this.assertNothingFailed();
     }
 
