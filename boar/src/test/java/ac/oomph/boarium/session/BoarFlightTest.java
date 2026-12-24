@@ -44,6 +44,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityEventType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
@@ -51,6 +52,7 @@ import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
@@ -8152,11 +8154,11 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server knocks the player during a ride and ends the ride without a teleport this many inputs later. A tick of the ride uses the knock-back up. One that comes together with the end of the ride, before or after it, moves the player whole
+    // The server knocks the player during a ride, and this many inputs later it ends the ride without a teleport, or the player gets off with Sneak. A tick of the ride uses the knock-back up. One that comes together with the end of the ride, before or after it, moves the player whole
     // (measured on a real client).
-    @ParameterizedTest(name = "{0} inputs later, knock first {1}")
-    @CsvSource({"5, true", "1, true", "0, true", "0, false"})
-    void keepsAKnockBackFromTheEndOfARideOnly(int inputsLater, boolean knockFirst) throws Exception {
+    @ParameterizedTest(name = "{0} inputs later, knock first {1}, Sneak {2}")
+    @CsvSource({"5, true, false", "1, true, false", "0, true, false", "0, false, false", "1, true, true", "0, true, true"})
+    void keepsAKnockBackFromTheEndOfARideOnly(int inputsLater, boolean knockFirst, boolean sneak) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
@@ -8169,20 +8171,25 @@ class BoarFlightTest extends BoarSessionBase {
                 this.send(this.drive(at.toVector3f()));
             }
             Vector3f knock = Vector3f.from(0.4F, 0.4F, 0);
-            if (inputsLater > 0) {
+            if (inputsLater > 0 || sneak) {
                 this.knock(knock);
                 for (int i = 0; i < inputsLater; i++) {
                     this.send(this.drive(at.toVector3f()));
                 }
             }
-            List<BedrockPacket> end = inputsLater > 0 ? List.of(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE))
+            if (sneak) {
+                this.leaveTheBoat();
+            }
+            List<BedrockPacket> end = sneak ? List.of() : inputsLater > 0 ? List.of(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE))
                     : knockFirst ? List.of(motion(knock), link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE)) : List.of(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE), motion(knock));
             for (BedrockPacket packet : end) {
                 this.server.send(packet);
             }
-            this.server.send(new Flush());
-            this.answerLatencyAfter(end.getLast().getClass());
-            Mover mover = new Mover(at);
+            if (!sneak) {
+                this.server.send(new Flush());
+                this.answerLatencyAfter(end.getLast().getClass());
+            }
+            Mover mover = new Mover(sneak ? this.standing().add(0, 0.001F, -1) : at);
             mover.velocity = inputsLater > 0 ? Vec3.ZERO : new Vec3(knock);
             // The rider keeps the ground flag from before the ride.
             mover.onGround = true;
@@ -8196,16 +8203,19 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server takes the player off a boat that it drives, or off a pig that the server moves, and the vehicle moves by this much in its last ticks or stands. The client looks for a free place from where the vehicle is after its last tick
-    // (measured on a real client): with the rider-initiated bit a block to the right of the move, or to the north of a vehicle that stands, or to the south when a stone is there. With the immediate bit, or when the vehicle is removed, it is that very place.
+    // The server takes the player off a boat that it drives, or off a pig that the server moves, or the pig dies, or the player gets off with Sneak and the server says nothing. The vehicle moves by this much in its last ticks or stands. The client looks for a free place from where the vehicle is after its last tick
+    // (measured on a real client): with Sneak or the rider-initiated bit a block to the right of the move, or to the north of a vehicle that stands, or to the south when a stone is there. With the immediate bit, or when the vehicle is removed or dies, it is that very place.
     // It is 0.001 over the floor. Without a floor the player goes to the middle of its own body, 0.901 up.
     @ParameterizedTest(name = "{0} moving {1}, {2}, {3}, at {4}: {5}, {6}, {7}")
     @CsvSource({"boat, 0.4, 0, immediate, floor, 0, 0.001, 0", "boat, 0.4, 0, removed, floor, 0, 0.001, 0",
             "boat, 0.4, 0, rider, floor, 0, 0.001, 1", "boat, -0.4, 0, rider, floor, 0, 0.001, -1", "boat, 0, 0.4, rider, floor, -1, 0.001, 0", "boat, 0, -0.4, both, floor, 1, 0.001, 0",
             "boat, 0, 0, rider, floor, 0, 0.001, -1", "boat, 0, 0, rider, wall, 0, 0.001, 1", "boat, 0, 0, immediate, wall, 0, 0.001, 0",
             "pig, 0, 0, immediate, floor, 0, 0.001, 0", "pig, 0, 0, removed, floor, 0, 0.001, 0", "pig, 0, 0, rider, floor, 0, 0.001, -1", "pig, 0, 0, both, wall, 0, 0.001, 1", "pig, 0.5, 0, rider, floor, 0, 0.001, 1",
-            "pig, 0, 0, immediate, air, 0, 0.901, 0", "pig, 0, 0, removed, air, 0, 0.901, 0", "pig, 0, 0, rider, air, 0, 0.901, 0"})
-    void standsWhereTheClientPutsItWhenTheServerEndsTheRide(String vehicle, float speedX, float speedZ, String end, String place, float x, float y, float z) throws Exception {
+            "pig, 0, 0, immediate, air, 0, 0.901, 0", "pig, 0, 0, removed, air, 0, 0.901, 0", "pig, 0, 0, rider, air, 0, 0.901, 0",
+            "boat, 0, 0, sneak, floor, 0, 0.001, -1", "boat, 0, 0, sneak, wall, 0, 0.001, 1", "boat, 0, 0, sneak, slab, 0, 0.501, -1", "boat, 0.4, 0, sneak, floor, 0, 0.001, 1", "boat, 0, -0.4, sneak, floor, 1, 0.001, 0",
+            "pig, 0, 0, sneak, floor, 0, 0.001, -1", "pig, 0, 0, sneak, wall, 0, 0.001, 1", "pig, 0.5, 0, sneak, floor, 0, 0.001, 1", "pig, 0, 0, sneak, air, 0, 0.901, 0",
+            "pig, 0, 0, dies, floor, 0, 0.001, 0", "pig, 0, 0, dies, air, 0, 0.901, 0"})
+    void standsWhereTheClientPutsItAtTheEndOfARide(String vehicle, float speedX, float speedZ, String end, String place, float x, float y, float z) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
@@ -8252,10 +8262,19 @@ class BoarFlightTest extends BoarSessionBase {
                 vehicleAt[0] = onLoop(this.session, () -> new Vec3(pig.target().x, at.y, at.z));
                 assertTrue(vehicleAt[0].x > onLoop(this.session, pig::x) + 0.1F, vehicleAt[0].toString());
             }
-            if (place.equals("wall")) {
-                this.put(this.feet.add(0, 0, -1), this.stoneRuntimeId);
+            if (place.equals("wall") || place.equals("slab")) {
+                this.put(this.feet.add(0, 0, -1), place.equals("wall") ? this.stoneRuntimeId : this.table().defaultIndex("minecraft:oak_slab"));
             }
-            if (end.equals("removed")) {
+            if (end.equals("sneak")) {
+                this.getOff(boat ? BOAT_RUNTIME_ID : PIG_RUNTIME_ID);
+            } else if (end.equals("dies")) {
+                EntityEventPacket death = new EntityEventPacket();
+                death.setRuntimeEntityId(PIG_RUNTIME_ID);
+                death.setType(EntityEventType.DEATH);
+                this.server.send(death);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(EntityEventPacket.class);
+            } else if (end.equals("removed")) {
                 RemoveEntityPacket remove = new RemoveEntityPacket();
                 remove.setUniqueEntityId(id);
                 this.server.send(remove);
@@ -8271,6 +8290,40 @@ class BoarFlightTest extends BoarSessionBase {
             Mover mover = new Mover(new Vec3(vehicleAt[0].x + x, (place.equals("air") ? at.y : this.standing().y) + y, vehicleAt[0].z + z));
             mover.velocity = Vec3.ZERO;
             mover.onGround = false;
+            if (place.equals("slab")) {
+                mover.floor = beside -> this.standing().y + 0.5F;
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player gets off a boat that is turned by this yaw with Sneak, from a seat that is not in the boat's middle. It lands a block to the north of its seat, which turns with the boat (measured on a real client).
+    @ParameterizedTest
+    @CsvSource({"0, 0.3, -1.2", "90, 0.2, -0.7"})
+    void getsOffBesideItsOwnSeat(float yaw, float x, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0.3F, 1.02F, -0.2F));
+        this.server.send(seat);
+        Vec3 at = this.standing().add(0, 0.375F, 0);
+        this.mountABoat(at.toVector3f(), yaw);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                PlayerAuthInputPacket drive = this.drive(at.toVector3f());
+                drive.setVehicleRotation(Vector2f.from(0, yaw));
+                this.send(drive);
+            }
+            this.leaveTheBoat();
+            Mover mover = new Mover(this.standing().add(x, 0.001F, z));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
             for (int i = 0; i < 6; i++) {
                 this.send(mover.step(false, false, false, false, false));
             }
@@ -8282,16 +8335,25 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     private void leaveTheBoat() throws Exception {
+        this.getOff(BOAT_RUNTIME_ID);
+    }
+
+    private void getOff(long runtimeId) throws Exception {
         InteractPacket leave = new InteractPacket();
         leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
-        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setRuntimeEntityId(runtimeId);
         leave.setMousePosition(Vector3f.ZERO);
         this.client.session.get().sendPacket(leave);
     }
 
     // The server puts a boat with the player in it here, and the client answers.
     private void mountABoat(Vector3f boatAt) throws Exception {
+        this.mountABoat(boatAt, 0);
+    }
+
+    private void mountABoat(Vector3f boatAt, float yaw) throws Exception {
         AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setRotation(Vector2f.from(0, yaw));
         boat.setPosition(boatAt);
         this.server.send(boat);
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
