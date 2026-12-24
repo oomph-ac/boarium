@@ -433,10 +433,12 @@ class SessionTest {
             assertEquals(1, this.client.await(ChangeDimensionPacket.class).getDimension());
             this.client.await(LevelChunkPacket.class);
             assertEquals(42, this.client.await(RemoveEntityPacket.class).getUniqueEntityId());
-            this.client.await(MovePlayerPacket.class);
+            Vector3f eyes = this.client.await(MovePlayerPacket.class).getPosition();
             this.assertJoined(next);
             assertEquals(PlayStatusPacket.Status.PLAYER_SPAWN, this.client.await(PlayStatusPacket.class).getStatus());
-            assertEquals(0, this.client.await(ChangeDimensionPacket.class).getDimension());
+            ChangeDimensionPacket last = this.client.await(ChangeDimensionPacket.class);
+            assertEquals(0, last.getDimension());
+            assertEquals(eyes.sub(0, 1.62F, 0), last.getPosition());
             assertEquals(next.address(), session.serverAddress());
 
             // The client's packets now go to the new server.
