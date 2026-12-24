@@ -5058,14 +5058,17 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // A server that removes the link with the immediate or the rider-initiated bit makes the client run its exit search, so the client puts its rider on the floor where
-    // the boat was, not under the seat.
+    // A server that removes the link with the immediate or the rider-initiated bit makes the client run its exit search, so the client puts its rider 0.001 over the floor where the boat was, or a block north of it with the rider-initiated bit, and not under the seat.
     @ParameterizedTest
     @CsvSource({"true,false,false", "true,false,true", "false,true,false", "false,true,true"})
     void letsTheDriverOfABoatUnlinkedWithAnExitBitStandWhereTheClientPutsIt(boolean immediate, boolean riderInitiated, boolean mitigationsOff) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vector3f boatAt = this.driveABoat(session, player, this.standOnTheFloor(session), Vector3f.from(0, 2, 0), new ArrayList<>());
+        // The boat stands still in the client's last two ticks.
+        for (long tick = 9; tick < 11; tick++) {
+            this.toServer(boatInput(boatAt, tick), new ArrayList<>());
+        }
         this.disableMitigations(session, player, mitigationsOff);
         SetEntityLinkPacket remove = new SetEntityLinkPacket();
         remove.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, immediate, riderInitiated));
@@ -5075,9 +5078,9 @@ class BoarSessionTest extends BoarSessionBase {
         float offset = onLoop(session, player::getPlayerYOffset);
         List<BedrockPacket> toClient = new ArrayList<>();
         List<String> flags = this.violationsWhile(player, () -> {
-            for (long tick = 9; tick < 17; tick++) {
+            for (long tick = 11; tick < 19; tick++) {
                 PlayerAuthInputPacket input = authInput();
-                input.setPosition(Vector3f.from(boatAt.getX(), 1 + (tick == 9 ? 0.001F : 0) + offset, boatAt.getZ()));
+                input.setPosition(Vector3f.from(boatAt.getX(), 1 + (tick == 11 ? 0.001F : 0) + offset, boatAt.getZ() - (riderInitiated ? 1 : 0)));
                 input.setDelta(Vector3f.from(0, -0.0784F, 0));
                 input.setTick(tick);
                 this.toServer(input, toClient);
@@ -5929,11 +5932,10 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player drives a boat or a saddled horse without moving it, and the server unlinks it with the immediate bit and no teleport. Boar ends the ride where it held the
-    // vehicle's body, at the boat's or the horse's feet, and puts the player's box there.
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void endsADrivenRideAtTheVehiclesFeetOnAnImmediateUnlink(boolean boat) throws Exception {
+    // The player drives a boat or a saddled horse without moving it, and the server unlinks it with the immediate bit and no teleport, or removes it. Boar ends the ride 0.001 over the vehicle's feet, and puts the player's box there.
+    @ParameterizedTest(name = "boat {0}, removed {1}")
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void endsADrivenRideOverTheVehiclesFeet(boolean boat, boolean removed) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = this.inSurvival(session);
         Vec3 body;
@@ -5947,16 +5949,23 @@ class BoarSessionTest extends BoarSessionBase {
             unique = HORSE_UNIQUE_ID;
         }
         assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
-        SetEntityLinkPacket unlink = new SetEntityLinkPacket();
-        unlink.setEntityLink(new EntityLinkData(unique, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, true, false));
-        this.server.send(unlink);
+        if (removed) {
+            RemoveEntityPacket remove = new RemoveEntityPacket();
+            remove.setUniqueEntityId(unique);
+            this.server.send(remove);
+        } else {
+            SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+            unlink.setEntityLink(new EntityLinkData(unique, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, true, false));
+            this.server.send(unlink);
+        }
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData() == null);
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
-        assertEquals(body.toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
-        assertEquals(onLoop(session, () -> player.dimensions.getBoxAt(body).toString()), onLoop(session, () -> player.aabbShape.boundingBox.toString()), trace);
+        Vec3 exit = new Vec3(body.x, 1.0009998F, body.z);
+        assertEquals(exit.toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
+        assertEquals(onLoop(session, () -> player.dimensions.getBoxAt(exit).toString()), onLoop(session, () -> player.aabbShape.boundingBox.toString()), trace);
         assertEquals(Vec3.ZERO.toString(), onLoop(session, () -> player.stateVector.velocity.toString()), trace);
-        assertEquals(body.y + onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.nativeOriginY), trace);
+        assertEquals(exit.y + onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.nativeOriginY), trace);
         this.assertNothingFailed();
     }
 

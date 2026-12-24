@@ -8121,6 +8121,89 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server takes the player off a boat that it drives, or off a pig that the server moves, and the vehicle moves by this much in its last ticks or stands. The client looks for a free place from where the vehicle is after its last tick
+    // (measured on a real client): with the rider-initiated bit a block to the right of the move, or to the north of a vehicle that stands, or to the south when a stone is there. With the immediate bit, or when the vehicle is removed, it is that very place.
+    // It is 0.001 over the floor. Without a floor the player goes to the middle of its own body, 0.901 up.
+    @ParameterizedTest(name = "{0} moving {1}, {2}, {3}, at {4}: {5}, {6}, {7}")
+    @CsvSource({"boat, 0.4, 0, immediate, floor, 0, 0.001, 0", "boat, 0.4, 0, removed, floor, 0, 0.001, 0",
+            "boat, 0.4, 0, rider, floor, 0, 0.001, 1", "boat, -0.4, 0, rider, floor, 0, 0.001, -1", "boat, 0, 0.4, rider, floor, -1, 0.001, 0", "boat, 0, -0.4, both, floor, 1, 0.001, 0",
+            "boat, 0, 0, rider, floor, 0, 0.001, -1", "boat, 0, 0, rider, wall, 0, 0.001, 1", "boat, 0, 0, immediate, wall, 0, 0.001, 0",
+            "pig, 0, 0, immediate, floor, 0, 0.001, 0", "pig, 0, 0, removed, floor, 0, 0.001, 0", "pig, 0, 0, rider, floor, 0, 0.001, -1", "pig, 0, 0, both, wall, 0, 0.001, 1", "pig, 0.5, 0, rider, floor, 0, 0.001, 1",
+            "pig, 0, 0, immediate, air, 0, 0.901, 0", "pig, 0, 0, removed, air, 0, 0.901, 0", "pig, 0, 0, rider, air, 0, 0.901, 0"})
+    void standsWhereTheClientPutsItWhenTheServerEndsTheRide(String vehicle, float speedX, float speedZ, String end, String place, float x, float y, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES, 0));
+        this.server.send(seat);
+        boolean boat = vehicle.equals("boat");
+        Vec3 at = this.standing().add(0, boat ? 0.375F : place.equals("air") ? 6 : 0, 0);
+        long id = boat ? BOAT_UNIQUE_ID : -PIG_RUNTIME_ID;
+        if (boat) {
+            this.mountABoat(at.toVector3f());
+        } else {
+            this.entity(PIG_RUNTIME_ID, "minecraft:pig", at);
+            this.server.send(link(id, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        }
+        Vec3[] vehicleAt = {at};
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(boat ? this.drive(at.toVector3f()) : this.at(at, Vec3.ZERO));
+            }
+            if (boat && (speedX != 0 || speedZ != 0)) {
+                SetEntityMotionPacket motion = new SetEntityMotionPacket();
+                motion.setRuntimeEntityId(BOAT_RUNTIME_ID);
+                // Down too, or the boat is not on the ground after that tick
+                motion.setMotion(Vector3f.from(speedX, -0.1F, speedZ));
+                this.server.send(motion);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityMotionPacket.class);
+                // A boat that its driver does not paddle has the friction of the stone, 0.6, twice in a tick.
+                for (float slowed = 0.36F; slowed > 0.04F; slowed *= 0.36F) {
+                    vehicleAt[0] = vehicleAt[0].add(speedX * slowed, 0, speedZ * slowed);
+                    this.send(this.drive(vehicleAt[0].toVector3f()));
+                }
+            } else if (speedX != 0) {
+                for (int i = 1; i <= 4; i++) {
+                    this.moveEntity(PIG_RUNTIME_ID, at.add(i * speedX, 0, 0));
+                    this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                    this.send(this.at(at, Vec3.ZERO));
+                }
+                vehicleAt[0] = onLoop(this.session, () -> new Vec3(this.player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getFollowerHistory().x(), at.y, at.z));
+                assertTrue(vehicleAt[0].x > at.x + 0.1F, vehicleAt[0].toString());
+            }
+            if (place.equals("wall")) {
+                this.put(this.feet.add(0, 0, -1), this.stoneRuntimeId);
+            }
+            if (end.equals("removed")) {
+                RemoveEntityPacket remove = new RemoveEntityPacket();
+                remove.setUniqueEntityId(id);
+                this.server.send(remove);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(RemoveEntityPacket.class);
+            } else {
+                SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+                unlink.setEntityLink(new EntityLinkData(id, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, !end.equals("rider"), !end.equals("immediate")));
+                this.server.send(unlink);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityLinkPacket.class);
+            }
+            Mover mover = new Mover(new Vec3(vehicleAt[0].x + x, (place.equals("air") ? at.y : this.standing().y) + y, vehicleAt[0].z + z));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     private void leaveTheBoat() throws Exception {
         InteractPacket leave = new InteractPacket();
         leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
