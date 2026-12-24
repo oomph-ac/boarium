@@ -746,7 +746,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         for (int dimension : List.of(1, 0)) {
             ChangeDimensionPacket change = new ChangeDimensionPacket();
             change.setDimension(dimension);
-            change.setPosition(Vector3f.from(hover.getX() + 0.75F, hover.getY() - 0.05F + 1.62F, hover.getZ() + 0.5F));
+            change.setPosition(Vector3f.from(hover.getX() + 0.75F, hover.getY() - 0.05F, hover.getZ() + 0.5F));
             change.setLoadingScreenId(4 + dimension);
             this.server.send(change);
             this.server.send(new Flush());
@@ -2258,7 +2258,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         for (int dimension : List.of(1, 0)) {
             ChangeDimensionPacket change = new ChangeDimensionPacket();
             change.setDimension(dimension);
-            change.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY() + 1.62F, feet.getZ() + 0.5F));
+            change.setPosition(Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F));
             change.setLoadingScreenId(4 + dimension);
             this.server.send(change);
             this.server.send(new Flush());

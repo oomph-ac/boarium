@@ -559,7 +559,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.driveABoat(session, player);
         onLoop(session, () -> {
             player.tick = 100;
-            player.sinceLoadingScreen = 10;
             return null;
         });
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
@@ -4495,7 +4494,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
     // Puts the player at these feet past the inputs Boar exempts, at tick 100, and settles it there with inputs 1 to 3 with mitigations off. Returns its eye height.
     private float settleAt(Session session, BoarPlayer player, Vec3 feet) throws Exception {
         onLoop(session, () -> {
-            player.sinceLoadingScreen = 10;
             player.tick = 100;
             player.setDisableMitigations(true);
             player.setPos(feet.clone());
@@ -4848,8 +4846,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.sendChunk(chunkX, chunkZ, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
         awaitOnLoop(session, () -> player.compensatedWorld.getChunk(chunkX, chunkZ) != null);
         onLoop(session, () -> {
-            // Past the inputs Boar exempts after a loading screen
-            player.sinceLoadingScreen = 10;
             // Boar's prediction flags nothing before tick 10.
             player.tick = 100;
             player.setDisableMitigations(true);
@@ -4988,7 +4984,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.driveABoat(session, player);
         onLoop(session, () -> {
             player.tick = 100;
-            player.sinceLoadingScreen = 10;
             return null;
         });
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
