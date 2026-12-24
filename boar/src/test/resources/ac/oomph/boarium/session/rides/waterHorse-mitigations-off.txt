@@ -1,5 +1,5 @@
-tick=9 position=Vec3(x=3.5, y=3.4, z=5.5) velocity=Vec3(x=0.15, y=-0.0784, z=0.0) nativeOriginY=3.4 ride=Vec3(x=3.5, y=1.0, z=5.5) seat=Vec3(x=3.5, y=3.4, z=5.5) held=false boarSimulates=true clientSimulates=true forwarded=(3.5, 3.4, 5.5) (0.15, -0.0784, 0.0) [] prev=Vec3(x=3.5, y=1.0, z=5.5)
-player tick=9 box=Box[3.2, 1.7799901, 5.2] -> [3.8, 3.57999, 5.8] onGround=true yOffset=0.0 offset=2.4
+tick=9 position=Vec3(x=3.5, y=3.4, z=5.5) velocity=Vec3(x=0.15, y=-0.0784, z=0.0) nativeOriginY=3.4 ride=Vec3(x=3.514, y=1.0, z=5.5) seat=Vec3(x=3.5, y=3.4, z=5.5) held=false boarSimulates=true clientSimulates=true forwarded=(3.5, 3.4, 5.5) (0.15, -0.0784, 0.0) [] prev=Vec3(x=3.5, y=1.0, z=5.5)
+player tick=9 box=Box[3.2, 1.7799901, 5.2] -> [3.8, 3.57999, 5.8] onGround=true yOffset=0.0 offset=2.4000409
 tick=10 position=Vec3(x=3.65, y=3.4, z=5.5) velocity=Vec3(x=0.15, y=-0.0784, z=0.0) nativeOriginY=3.4 ride=Vec3(x=3.65, y=3.3216002, z=5.5) seat=Vec3(x=3.5, y=5.8, z=5.5) held=false boarSimulates=true clientSimulates=true forwarded=(3.65, 3.4, 5.5) (0.15, -0.0784, 0.0) [] prev=Vec3(x=3.5, y=3.4, z=5.5)
 player tick=10 box=Box[3.2, 4.1799903, 5.2] -> [3.8, 5.97999, 5.8] onGround=true yOffset=0.0 offset=0.0783999
 tick=11 position=Vec3(x=3.8, y=3.4, z=5.5) velocity=Vec3(x=0.15, y=-0.0784, z=0.0) nativeOriginY=3.4 ride=Vec3(x=3.8200002, y=3.3216002, z=5.5) seat=Vec3(x=3.65, y=5.8, z=5.5) held=false boarSimulates=true clientSimulates=true forwarded=(3.8, 3.4, 5.5) (0.15, -0.0784, 0.0) [] prev=Vec3(x=3.65, y=3.4, z=5.5)
