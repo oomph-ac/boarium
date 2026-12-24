@@ -9016,11 +9016,7 @@ class BoarFlightTest extends BoarSessionBase {
     void pushesAHorseInACurrentFromItsFirstInput(String lastMove, boolean forward) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 at = this.standing().add(4, 0, 0);
-        for (int x = 2; x <= 7; x++) {
-            for (int z = -3; z <= 3; z++) {
-                this.put(this.feet.add(x, 0, z), this.water(x - 1));
-            }
-        }
+        this.putACurrent();
         this.addHorse(at, 0, SADDLED);
         float[] pushed = {0, .014F, .0392F, .0734F, .1147F, .1618F, .2134F}, keys = {0, .0196F, .0553F, .1038F, .1627F, .2297F, .3034F};
         this.assertDrives(() -> {
@@ -9044,6 +9040,51 @@ class BoarFlightTest extends BoarSessionBase {
             }
             return null;
         });
+    }
+
+    // The same for a boat, with no key held
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "now", "seven inputs ago", "24 inputs ago"})
+    void pushesABoatInACurrentFromItsFirstInput(String lastMove) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(4, 0.375F, 0);
+        this.putACurrent();
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(at.toVector3f());
+        this.server.send(boat);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+        float[] pushed = {0, .0113F, .0319F, .0598F, .0938F, .1327F, .1755F};
+        this.assertDrives(() -> {
+            for (int i = 0; i < 30; i++) {
+                Thread.sleep(50);
+                if (lastMove.equals("seven inputs ago") && i == 23 || lastMove.equals("24 inputs ago") && i == 6) {
+                    this.moveEntity(BOAT_RUNTIME_ID, at);
+                    this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                }
+                this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+            }
+            if (lastMove.equals("now")) {
+                this.moveEntity(BOAT_RUNTIME_ID, at);
+            }
+            this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            for (int i = 1; i <= 6; i++) {
+                this.send(this.drive(at.add(pushed[i - (lastMove.equals("seven inputs ago") ? 1 : 0)], 0, 0).toVector3f()));
+            }
+            return null;
+        });
+    }
+
+    // One block of flowing water, from 2 to 7 blocks east of the player, that goes east and is 5/9 deep at 4
+    private void putACurrent() throws Exception {
+        for (int x = 2; x <= 7; x++) {
+            for (int z = -3; z <= 3; z++) {
+                this.put(this.feet.add(x, 0, z), this.water(x - 1));
+            }
+        }
     }
 
     // The server leads a horse 0.2 to +x or to +z in each input and puts the player on it. The client starts where it drew the horse last and drops the rest of its way, with W held or no key (measured on a real client).
@@ -9192,11 +9233,7 @@ class BoarFlightTest extends BoarSessionBase {
     void stopsAHorseInACurrentThatTheServerMoves(boolean teleported) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 at = this.standing().add(4, 0, 0);
-        for (int x = 2; x <= 7; x++) {
-            for (int z = -3; z <= 3; z++) {
-                this.put(this.feet.add(x, 0, z), this.water(x - 1));
-            }
-        }
+        this.putACurrent();
         this.addHorse(at, 0, SADDLED);
         this.assertDrives(() -> {
             this.mountTheHorse();
