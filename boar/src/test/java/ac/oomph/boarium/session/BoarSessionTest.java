@@ -315,6 +315,17 @@ class BoarSessionTest extends BoarSessionBase {
     @interface EveryCheckedVersion {
     }
 
+    // The clients of these tests go to their own place in their first input, so Boar does not predict it.
+    @Override
+    Session finishSpawn() throws Exception {
+        Session session = super.finishSpawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        if (player != null) {
+            onLoop(session, () -> player.lostStateInput = true);
+        }
+        return session;
+    }
+
     @Test
     void startsWithTheReferencesFilled() {
         assertTrue(Blocks.AIR.find().isPresent());
@@ -5233,7 +5244,8 @@ class BoarSessionTest extends BoarSessionBase {
             if (i == 1) {
                 input.setDelta(Vector3f.from(0, PlayerData.JUMP_HEIGHT, 0));
             }
-            onLoop(session, () -> player.sinceLoadingScreen = 3);
+            int unchecked = 3 + i;
+            onLoop(session, () -> player.tick = unchecked);
             this.toServer(input, new ArrayList<>());
             speeds.add(onLoop(session, () -> player.judged().velocity().y));
         }
@@ -5342,7 +5354,7 @@ class BoarSessionTest extends BoarSessionBase {
         assertEquals(0.546F, speed, 0.001F);
         PlayerAuthInputPacket fast = horseInputWithNoKeys(horseAt.add(4, 0, 0), 12);
         fast.setDelta(Vector3f.from(3, -0.0784F, 0));
-        onLoop(session, () -> player.sinceLoadingScreen = 3);
+        onLoop(session, () -> player.tick = 3);
         this.toServer(fast, new ArrayList<>());
         assertEquals(speed + 0.5F, onLoop(session, () -> player.judged().velocity().x), 0.001F, onLoop(session, () -> player.getMovementTrace().dump("")));
         this.assertNothingFailed();
@@ -9218,11 +9230,9 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // As above, but the freeze starts in the first inputs after a dimension change (sinceLoadingScreen 0), as a minigame that changes dimension and freezes its players
-    // for the countdown does. Boar takes those inputs on its exempt path, which comes before the immobile one, but the frozen client still does not move. So its box
-    // still comes from the teleport, and its walk after the freeze leaves the ground. Boar flags nothing and corrects nothing.
+    // As above, but the freeze starts with an input that Boar does not predict. The frozen client does not move there either, so its box still comes from the teleport, and its walk after the freeze leaves the ground. Boar flags nothing and corrects nothing.
     @Test
-    void walksInTheAirAfterAFreezeThatStartsRightAfterATeleportAndADimensionChange() throws Exception {
+    void walksInTheAirAfterAFreezeThatStartsWithAnInputBoarDoesNotPredict() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         List<BedrockPacket> toClient = new ArrayList<>();
@@ -9233,7 +9243,7 @@ class BoarSessionTest extends BoarSessionBase {
             this.serverFlags(true, false);
             awaitOnLoop(session, player::isImmobile);
             onLoop(session, () -> {
-                player.sinceLoadingScreen = 0;
+                player.lostStateInput = true;
                 return null;
             });
             for (int tick = 7; tick < 14; tick++) {
@@ -9442,7 +9452,7 @@ class BoarSessionTest extends BoarSessionBase {
         float x = eyes.getX();
         for (float y : new float[]{0.1F, 0}) {
             onLoop(session, () -> {
-                player.sinceLoadingScreen = 0;
+                player.lostStateInput = true;
                 return null;
             });
             x += 0.2158F;
@@ -14076,7 +14086,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // With mitigations off, the player on a stone floor moves 0.3 east with a velocity of 0.1638 at an input Boar does not flag, 3 inputs after a loading screen, and then
+    // With mitigations off, the player on a stone floor moves 0.3 east with a velocity of 0.1638 at one of the player's first 10 inputs, which Boar does not flag, and then
     // 0.1638 east with a velocity of 0.0894. Boar took the claimed velocity at the input it does not flag, so the next move passes.
     @Test
     void passesAMoveAfterAnUncheckedOneWithMitigationsOff() throws Exception {
@@ -14088,9 +14098,9 @@ class BoarSessionTest extends BoarSessionBase {
         });
         Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 12);
         List<String> violations = this.violationsWhile(player, () -> {
-            onLoop(session, () -> player.sinceLoadingScreen = 3);
+            onLoop(session, () -> player.tick = 3);
             this.claimEast(session, feet, 0.3F, 0.1638F, 13);
-            onLoop(session, () -> player.sinceLoadingScreen = 10);
+            onLoop(session, () -> player.tick = 13);
             this.claimEast(session, feet, 0.3F + 0.1638F, 0.0894F, 14);
             return null;
         });
@@ -15186,7 +15196,7 @@ class BoarSessionTest extends BoarSessionBase {
     // One input of a player on foot that Boar does not predict
     private void waitsOnFoot(Session session, BoarPlayer player, long tick, List<BedrockPacket> toClient) throws Exception {
         Vec3 eyes = onLoop(session, () -> {
-            player.sinceLoadingScreen = 0;
+            player.lostStateInput = true;
             return player.stateVector.position.up(player.getPlayerYOffset());
         });
         this.toServer(heldForwardAt(eyes.toVector3f(), Vector3f.ZERO, tick), toClient);
