@@ -5644,6 +5644,92 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player's speed changes between an input that Boar corrects and the client's answer: the player stops its sprint, its Speed II runs out, or the server sends a speed or an effect or takes the effect away. The client plays its ticks again from the corrected one. The end of the sprint and of the effect's time happen again there, but what the server sent is lost, and the client has it again after one more correction (Actor::applySnapshot 108cec684). Not flagged.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"speed, 0.2", "Speed II, 0.14", "no Speed, 0.1", "end of Speed II, 0.1", "end of the sprint, 0.1"})
+    void endsAtTheSpeedThatChangedWhileACorrectionWasOnItsWay(String change, float after) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean sprints = change.equals("end of the sprint"), runsOut = change.equals("end of Speed II"), hadSpeed = runsOut || change.equals("no Speed");
+        if (hadSpeed) {
+            this.effect(1, 1, runsOut ? 6 : 600, MobEffectPacket.Event.ADD);
+        }
+        Mover mover = new Mover(this.standing());
+        mover.speed = hadSpeed ? 0.14F : 0.1F;
+        for (int i = 0; i < 5; i++) {
+            PlayerAuthInputPacket input = mover.step(false, false, true, sprints, false);
+            if (sprints && i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            this.send(input);
+        }
+
+        List<BedrockPacket> unanswered = new ArrayList<>();
+        if (change.equals("speed")) {
+            UpdateAttributesPacket speed = new UpdateAttributesPacket();
+            speed.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            speed.setAttributes(List.of(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F, 0, Float.MAX_VALUE, 0.2F, List.of())));
+            this.server.send(speed);
+        } else if (!sprints && !runsOut) {
+            MobEffectPacket effect = new MobEffectPacket();
+            effect.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            effect.setEvent(change.equals("Speed II") ? MobEffectPacket.Event.ADD : MobEffectPacket.Event.REMOVE);
+            effect.setEffectId(1);
+            effect.setAmplifier(1);
+            effect.setDuration(600);
+            this.server.send(effect);
+        }
+        this.server.send(new Flush());
+        if (!sprints && !runsOut) {
+            unanswered.addAll(this.latencyAfter(change.equals("speed") ? UpdateAttributesPacket.class : MobEffectPacket.class));
+        }
+        PlayerAuthInputPacket wrong = mover.step(false, false, true, sprints, false);
+        wrong.setPosition(wrong.getPosition().add(0, 0, 1));
+        this.sendHolding(wrong);
+        unanswered.addAll(this.toClientUntilAFence());
+        assertTrue(unanswered.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), unanswered.toString());
+        if (sprints || runsOut) {
+            mover.speed = after;
+            PlayerAuthInputPacket ended = mover.step(false, false, true, false, false);
+            if (sprints) {
+                ended.getInputData().add(PlayerAuthInputData.STOP_SPRINTING);
+            }
+            this.sendHolding(ended);
+        }
+
+        List<BedrockPacket> corrections = new ArrayList<>();
+        List<String> flags = this.flagsWhile(() -> {
+            this.answerAll(unanswered);
+            for (int i = 0; i < 12; i++) {
+                this.sendHolding(mover.step(false, false, true, false, false));
+                List<BedrockPacket> packets = this.toClientUntilAFence();
+                this.answerAll(packets);
+                for (BedrockPacket packet : packets) {
+                    if (packet instanceof UpdateAttributesPacket speed) {
+                        mover.speed = speed.getAttributes().getFirst().getValue();
+                    } else if (packet instanceof CorrectPlayerMovePredictionPacket correction) {
+                        mover.feet = new Vec3(correction.getPosition()).down(EYES + 0.001F);
+                        mover.velocity = new Vec3(correction.getDelta());
+                        corrections.add(correction);
+                    }
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(sprints || runsOut ? 0 : 1, corrections.size());
+        assertEquals(after, mover.speed);
+        this.assertNothingFailed();
+    }
+
+    // The client answers each latency among these packets.
+    private void answerAll(List<BedrockPacket> packets) throws Exception {
+        for (BedrockPacket packet : packets) {
+            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                this.answer(latency);
+            }
+        }
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
@@ -6785,11 +6871,7 @@ class BoarFlightTest extends BoarSessionBase {
         assertEquals(Set.of(border - 1), blockColumns(corrected));
 
         unanswered.addAll(corrected);
-        for (BedrockPacket packet : unanswered) {
-            if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
-                this.answer(latency);
-            }
-        }
+        this.answerAll(unanswered);
         this.sendHolding(this.at(edge, rest));
         assertEquals(Set.of(border, border + 1), blockColumns(this.toClientUntilAFence()));
         this.assertNothingFailed();
