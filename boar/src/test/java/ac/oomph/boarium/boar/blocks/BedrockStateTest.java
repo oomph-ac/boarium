@@ -132,6 +132,25 @@ class BedrockStateTest {
         return SharedIds.own(state(index).with(BedrockProperties.INSTANCE.get(key), value).intermediaryId());
     }
 
+    // A client system that asks a block for one box gets the box around its parts, but for a hopper with its spout to a side, a piston arm and a brewing stand.
+    @Test
+    void aBlockOfSeveralBoxesHasOneCollisionShape() {
+        BedrockBlockTable union = BedrockBlockUnion.get().table();
+        Map<String, List<Integer>> states = new HashMap<>();
+        for (int i = 0; i < union.paletteSize(); i++) {
+            if (BedrockState.FACTORY.create(i, null, 0).getCollisionBoxes().size() > 1) {
+                states.computeIfAbsent(union.name(i), name -> new ArrayList<>()).add(i);
+            }
+        }
+        Map<String, Box> shapes = Map.of("minecraft:hopper", new Box(8, 64, 8, 9, 65, 9), "minecraft:piston_arm_collision", new Box(8, 64, 8, 9, 65, 9), "minecraft:sticky_piston_arm_collision", new Box(8, 64, 8, 9, 65, 9),
+                "minecraft:brewing_stand", new Box(8.125F, 64, 8.125F, 8.875F, 64.875F, 8.875F), "minecraft:composter", new Box(8, 64, 8, 9, 65, 9));
+        shapes.forEach((name, shape) -> {
+            for (int state : states.get(name)) {
+                assertTrue(shape.equals(BedrockState.FACTORY.create(state, POS, 0).collisionShape(null, POS)), union.name(state) + union.states(state));
+            }
+        });
+    }
+
     @Test
     void everyPropertyReadsAndChangesItsBlock() {
         int bamboo = find("minecraft:bamboo", "bamboo_stalk_thickness", "thin", "age_bit", (byte) 0, "bamboo_leaf_size", "no_leaves");
