@@ -5309,6 +5309,43 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // ---- the walking speed ----
+
+    // The server sends these packets to a player that walks, and the player walks at this speed for the 8 ticks of the effects, and then at that one, with no other word from the server. "speed 0.14 of 0.1" is the speed attribute with its base, and "with" the name of its modifier for Speed II. The client takes away only the modifier with its own name. Not flagged.
+    @ParameterizedTest(name = "{0}, sprints {1}: {2}, then {3}")
+    @CsvSource({"Speed II, false, 0.14, 0.1", "Speed II, true, 0.14, 0.1", "Slowness I, false, 0.085, 0.1", "Speed II + Slowness I, false, 0.119, 0.1", "speed 0.14 of 0.1 + Speed II, false, 0.14, 0.1",
+            "Speed II + speed 0.2 of 0.1, false, 0.2, 0.1", "Speed II + speed 0.14 of 0.14, false, 0.14, 0.14", "Speed II + speed 0.14 of 0.14 + Speed II, false, 0.14, 0.14", "Speed II + Speed I, false, 0.14, 0.1",
+            "Speed I + Speed II, true, 0.14, 0.1", "Speed II + no Speed, false, 0.1, 0.1", "speed 0.2 of 0.1 + no Speed, false, 0.2, 0.2", "Speed II + speed 0.14 of 0.1 with MovementSpeed, false, 0.14, 0.1",
+            "Speed II + speed 0.14 of 0.1 with MovementSpeed + no Speed + Speed II, false, 0.14, 0.1", "Speed II + speed 0.14 of 0.1 with effect.moveSpeed, false, 0.14, 0.14"})
+    void walksAtTheSpeedTheClientGivesItself(String packets, boolean sprints, float during, float after) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 16; i++) {
+                if (i == 3) {
+                    for (String packet : packets.split(" \\+ ")) {
+                        String[] words = packet.split(" ");
+                        switch (words[0]) {
+                            case "speed" -> this.attributes(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, Float.parseFloat(words[1]), 0, Float.MAX_VALUE, Float.parseFloat(words[3]), words.length < 6 ? List.of()
+                                    : List.of(new AttributeModifierData("91aeaa56-376b-4498-935b-2f7f68070635", words[5], 0.4F, AttributeOperation.MULTIPLY_TOTAL, 2, false))));
+                            case "no" -> this.effect(1, 0, 0, MobEffectPacket.Event.REMOVE);
+                            default -> this.effect(words[0].equals("Speed") ? 1 : 2, words[1].length() - 1, 8, MobEffectPacket.Event.ADD);
+                        }
+                    }
+                }
+                mover.speed = i < 3 ? 0.1F : i < 11 ? during : after;
+                PlayerAuthInputPacket input = mover.step(false, false, true, sprints, false);
+                if (sprints && i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
