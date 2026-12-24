@@ -259,7 +259,7 @@ class FollowerEnvelopeTest {
                 continue;
             }
             if (now == 5000 * MS) {
-                envelope.resumeRemoteTick(lower, now, new float[]{0, 64, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
+                envelope.resumeRemoteTick(lower, now, new float[]{0, 64, 0, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
             } else {
                 envelope.tick(lower, now);
             }
@@ -334,7 +334,7 @@ class FollowerEnvelopeTest {
                 continue;
             }
             if (now == 5000 * MS) {
-                envelope.resumeRemoteTick(answered, now, new float[]{0, 64, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
+                envelope.resumeRemoteTick(answered, now, new float[]{0, 64, 0, 0}, new float[]{0, 64, 0, 0}, false, null, 0);
             } else {
                 envelope.tick(answered, now);
             }
