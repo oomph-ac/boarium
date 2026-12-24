@@ -5816,7 +5816,7 @@ class BoarSessionTest extends BoarSessionBase {
     }
 
     // The player drives a saddled donkey without moving it, while the server moves the donkey half a block east. Then the donkey dies and the server takes its saddle. The client
-    // leaves the donkey from where it drove it, which Boar accepted, and not from where the server has it.
+    // stays on for two more inputs and leaves the donkey from where it drove it, and not from where the server has it.
     @Test
     void leavesADyingDonkeyFromWhereTheClientDroveIt() throws Exception {
         Session session = this.spawn();
@@ -5863,6 +5863,9 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(unsaddle);
         this.server.send(new Flush());
         got.addAll(this.latencyAfter(SetEntityDataPacket.class));
+        for (int i = 0; i < 2; i++) {
+            sentNs = this.answerWithInput(session, player, got, riderInput(new Vec3(at).add(0, 2.4F, 0), tick++), sentNs);
+        }
         PlayerAuthInputPacket leave = authInput();
         leave.setPosition(eyes(feet));
         leave.setDelta(Vector3f.from(0, -0.0784F, 0));
@@ -5879,8 +5882,8 @@ class BoarSessionTest extends BoarSessionBase {
     }
 
     // The player drives a saddled horse on the floor without moving it. Either it asks to leave and sends its next input on foot, so the client leaves on its own before
-    // the server answers, onto the floor a block north of the seat; or the horse dies and the client leaves it where the horse stands. Boar puts the player there, 0.001
-    // over the floor, from where it holds the horse.
+    // the server answers, onto the floor a block north of the seat; or the horse dies while a push moves it east, and the client drives it for two more inputs and leaves it
+    // where it is then (measured on a real client). Boar puts the player there, 0.001 over the floor, from where it holds the horse.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void leavesAStillDrivenHorse(boolean dies) throws Exception {
@@ -5889,13 +5892,22 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f at = this.driveAHorseWhereItStands(session, player);
         Vector3i feet = at.toInt();
         assertTrue(onLoop(session, () -> player.getVehicleData().boarSimulatesRide));
+        List<BedrockPacket> toClient = new ArrayList<>();
+        long tick = 10;
         if (dies) {
+            SetEntityMotionPacket push = new SetEntityMotionPacket();
+            push.setRuntimeEntityId(HORSE_RUNTIME_ID);
+            push.setMotion(Vector3f.from(0.6F, 0, 0));
+            this.server.send(push);
             EntityEventPacket death = new EntityEventPacket();
             death.setRuntimeEntityId(HORSE_RUNTIME_ID);
             death.setType(EntityEventType.DEATH);
             this.server.send(death);
             this.server.send(new Flush());
-            this.answerUntil(session, () -> player.getVehicleData().horseDeathAuthorized);
+            this.answerLatencyAfter(EntityEventPacket.class);
+            for (; tick < 12; tick++) {
+                this.toServer(this.horseInput(session, player, feet, tick, false, 0), toClient);
+            }
         } else {
             InteractPacket leave = new InteractPacket();
             leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
@@ -5903,20 +5915,23 @@ class BoarSessionTest extends BoarSessionBase {
             leave.setMousePosition(Vector3f.ZERO);
             this.client.session.get().sendPacket(leave);
         }
-        Vector3i exit = dies ? feet : feet.add(0, 0, -1);
+        Vec3 horse = onLoop(session, () -> player.getVehicleData() == null ? new Vec3(player.stateVector.position.x, at.getY(), at.getZ()) : player.mover().position().clone());
+        assertTrue(!dies || horse.x > at.getX() + 0.6F, horse.toString());
+        Vec3 exitFeet = new Vec3(horse.x, 1.0009998F, dies ? at.getZ() : at.getZ() - 1);
         PlayerAuthInputPacket onFoot = authInput();
-        onFoot.setPosition(eyes(exit));
+        Vector3f exitEyes = Vector3f.from(exitFeet.x, 1.0009998F + 1.62001F, exitFeet.z);
+        onFoot.setPosition(exitEyes);
         onFoot.setDelta(Vector3f.from(0, -0.0784F, 0));
-        onFoot.setTick(10);
-        this.toServer(onFoot, new ArrayList<>());
+        onFoot.setTick(tick);
+        this.toServer(onFoot, toClient);
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertNull(onLoop(session, player::getVehicleData), trace);
-        assertTrue(dies ? trace.matches("(?s).*horse death: [^\\n]* decision result=left .*") : trace.contains("the client left it on its own before the server answered"), trace);
-        Vec3 exitFeet = new Vec3(at.getX(), 1.0009998F, exit.getZ() + 0.5F);
+        assertTrue(dies || trace.contains("the client left it on its own before the server answered"), trace);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
         assertEquals(exitFeet.toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
         assertEquals(exitFeet.y + onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.nativeOriginY), trace);
         assertEquals(onLoop(session, () -> player.dimensions.getBoxAt(exitFeet).toString()), onLoop(session, () -> player.aabbShape.boundingBox.toString()), trace);
-        assertEquals(onLoop(session, () -> new Vec3(eyes(exit).down(player.getPlayerYOffset())).toString()), onLoop(session, () -> player.claim.position().toString()), trace);
+        assertEquals(onLoop(session, () -> new Vec3(exitEyes).down(player.getPlayerYOffset()).toString()), onLoop(session, () -> player.claim.position().toString()), trace);
         this.assertNothingFailed();
     }
 
