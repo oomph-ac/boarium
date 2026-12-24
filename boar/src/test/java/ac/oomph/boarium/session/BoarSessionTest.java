@@ -8126,6 +8126,36 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The client gets no use of stone. So a START_USING_ITEM, which Boar refuses, does not hold back the sprint that the client starts again by itself after the server stopped it.
+    @Test
+    void sprintsAgainInTheInputOfARefusedUseStart() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        this.inputs(session, 1, 1);
+        PlayerAuthInputPacket sprint = this.forward(2, 1);
+        sprint.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+        long before = RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count();
+        this.client.session.get().sendPacket(sprint);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() > before);
+        this.giveAndAcknowledge(session, player, 0, ItemData.builder().definition(STONE).count(1).build());
+
+        SetEntityDataPacket stop = new SetEntityDataPacket();
+        stop.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        stop.getMetadata().setFlag(EntityFlag.SPRINTING, false);
+        this.server.send(stop);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+        awaitOnLoop(session, () -> player.serverClearedSprint);
+        this.client.session.get().sendPacket(this.forward(3, 1));
+        Thread.sleep(50);
+        PlayerAuthInputPacket use = this.forward(4, 1);
+        use.getInputData().add(PlayerAuthInputData.START_USING_ITEM);
+        this.client.session.get().sendPacket(use);
+        awaitOnLoop(session, () -> RECORDER.received.stream().filter(PlayerAuthInputPacket.class::equals).count() >= before + 3);
+        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.SPRINTING)));
+        this.assertNothingFailed();
+    }
+
     // The server gives a survival player 6 food, and then 7. The client starts no sprint with 6 food or less without MayFly (SprintTriggerSystem::doSetRequestTick), so Boar keeps
     // the sprint off and the server does not get the start. With 7 food the start goes through.
     @Test
