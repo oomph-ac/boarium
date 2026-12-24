@@ -44,6 +44,7 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.ItemSt
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
+import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
@@ -79,6 +80,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -218,6 +220,22 @@ abstract class BoarSessionBase {
         equipment.setInventorySlot(slot);
         equipment.setHotbarSlot(slot);
         return equipment;
+    }
+
+    AddPlayerPacket anotherPlayer() {
+        AddPlayerPacket add = new AddPlayerPacket();
+        add.setUuid(UUID.randomUUID());
+        add.setUsername("Other");
+        add.setPlatformChatId("");
+        add.setDeviceId("");
+        add.setGameType(GameType.SURVIVAL);
+        add.setUniqueEntityId(-30);
+        add.setRuntimeEntityId(30);
+        add.setPosition(this.startGame.getPlayerPosition());
+        add.setMotion(Vector3f.ZERO);
+        add.setRotation(Vector3f.ZERO);
+        add.setHand(ItemData.AIR);
+        return add;
     }
 
     AddEntityPacket addEntity(long runtimeId, long uniqueId, String identifier) {
