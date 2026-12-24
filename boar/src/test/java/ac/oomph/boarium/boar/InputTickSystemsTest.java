@@ -41,7 +41,8 @@ class InputTickSystemsTest {
                 "LocalPlayer::aiStep, the stop of a flight that landed",
                 "Boar: Prediction.onPredictedInput",
                 "Boar: chunks after the move",
-                "TickMovementEffectsSystem, then Boar: the judge",
+                "TickMovementEffectsSystem",
+                "Boar: MovementJudge.judge",
                 "TickMobEffectsSystem"), systems.names());
         assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "EntityInsideSystem", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "BlockPosNotificationSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
     }
