@@ -7,7 +7,6 @@ import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.player.data.VehicleType;
 import ac.boar.anticheat.util.math.Vec3;
-import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
@@ -2281,13 +2280,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
 
     // The server puts the first state of the first custom block here, which the client gets.
     private Vector3i putFirstCustomBlock(Vector3i position) throws Exception {
-        int runtimeId = onLoop(this.session, () -> {
-            for (int id = 0; ; id++) {
-                if (this.player.gameContent.blocks().toIntermediary().applyAsInt(id) >= BedrockBlockUnion.get().table().paletteSize()) {
-                    return id;
-                }
-            }
-        });
+        int runtimeId = firstCustomBlock(this.session, this.player);
         UpdateBlockPacket update = new UpdateBlockPacket();
         update.setBlockPosition(position);
         update.setDataLayer(0);

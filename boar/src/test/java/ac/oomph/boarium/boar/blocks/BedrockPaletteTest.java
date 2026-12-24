@@ -174,10 +174,10 @@ class BedrockPaletteTest {
                 assertEquals(entry.vanillaIndex(), id);
                 assertTrue(info.isKnownRawId(runtimeId));
             } else {
-                // A custom state has a custom ID, is a full cube, and is not known.
+                // A custom state has a custom ID, and is a full cube.
                 assertTrue(id >= BedrockPalette.FIRST_CUSTOM_ID, entry.name());
                 assertFullCube(id);
-                assertFalse(info.isKnownRawId(runtimeId));
+                assertTrue(info.isKnownRawId(runtimeId));
                 assertEquals(FallingFlowMaterial.CUSTOM, info.fallingFlowMaterial().apply(runtimeId));
                 assertEquals(HorseJumpMaterial.NONE, info.horseJumpMaterial().apply(runtimeId));
                 // A custom block's states have consecutive IDs, in the client's order.
@@ -316,11 +316,12 @@ class BedrockPaletteTest {
     void unknownBlocksAreFullCubes() throws IOException {
         NbtMap northLit = NbtMap.builder().putString("facing", "north").putByte("lit", (byte) 1).build();
         int hashedPipe = referenceHash("cubecraft:pipe", northLit);
-        int sortedPipe = customRuntimeIds(BedrockPalette.mappingInfo(startGame(false, pipe()))).getFirst();
+        int sortedPipe = customRuntimeIds(BedrockPalette.mappingInfo(startGame(false, unreadPipe()))).getFirst();
         int unknownHash = unknownHash(0);
         Map<BlockMappingInfo, Integer> blocks = Map.of(
-                BedrockPalette.mappingInfo(startGame(false, pipe())), sortedPipe,
-                BedrockPalette.mappingInfo(startGame(true, pipe())), hashedPipe,
+                // A custom block that Boar cannot read whole
+                BedrockPalette.mappingInfo(startGame(false, unreadPipe())), sortedPipe,
+                BedrockPalette.mappingInfo(startGame(true, unreadPipe())), hashedPipe,
                 BedrockPalette.mappingInfo(startGame(true)), unknownHash,
                 // A sorted ID past the palette
                 BedrockPalette.mappingInfo(startGame(false)), table.paletteSize() + 5);
@@ -521,7 +522,7 @@ class BedrockPaletteTest {
         int custom = referenceHash("cubecraft:pipe", northLit);
         assertTrue(toId(info, custom) >= BedrockPalette.FIRST_CUSTOM_ID);
         assertEquals(custom, fromId(info, toId(info, custom)));
-        assertFalse(info.isKnownRawId(custom));
+        assertTrue(info.isKnownRawId(custom));
         assertEquals(FallingFlowMaterial.CUSTOM, info.fallingFlowMaterial().apply(custom));
         assertEquals(HorseJumpMaterial.NONE, info.horseJumpMaterial().apply(custom));
         // Without the pipe, its hash is an unknown full cube.
@@ -1064,7 +1065,7 @@ class BedrockPaletteTest {
         assertEquals(sculk, toId(info, sculkHash + 1));
         assertEquals(sculkHash + 1, fromId(info, sculk));
         assertTrue(info.isKnownRawId(sculkHash + 1));
-        assertFalse(info.isKnownRawId(sculkHash));
+        assertTrue(info.isKnownRawId(sculkHash));
         // chiseled_bookshelf comes before the lamp, which moves to the next ID.
         assertEquals(bookshelf, toId(info, bookshelfHash));
         assertEquals(bookshelfHash, fromId(info, bookshelf));
