@@ -5015,6 +5015,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.answerLatencyAfter(UpdateAttributesPacket.class);
     }
 
+    // The server sends the player's size, and the client answers.
+    private void size(float width, float height) throws Exception {
+        SetEntityDataPacket data = new SetEntityDataPacket();
+        data.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        data.getMetadata().put(EntityDataTypes.WIDTH, width);
+        data.getMetadata().put(EntityDataTypes.HEIGHT, height);
+        this.server.send(data);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityDataPacket.class);
+    }
+
     // The server sets the player's health, by a SetHealthPacket or by its attribute, and the client answers.
     private void health(int health, boolean setHealth) throws Exception {
         if (!setHealth) {
@@ -5899,6 +5910,72 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server sends a health of 0 to a player that has sent no input yet. Its box is 0.2 wide and high.
+    @Test
+    void hasASmallBoxWhenItJoinsDead() throws Exception {
+        this.session = this.spawn();
+        this.player = this.inSurvival(this.session);
+        this.health(0, false);
+        awaitOnLoop(this.session, () -> this.player.isDead());
+        assertEquals(0.2F, onLoop(this.session, () -> this.player.dimensions.height()));
+        this.assertNothingFailed();
+    }
+
+    // A player dies, by an attribute or by a SetHealthPacket. Its box is 0.2 wide and high from then on, also in its next life, until the server sends a size. A size in the same tick as the death wins too. A second SetHealthPacket of 0 makes the box small again. The player walks into a wall. Not flagged.
+    @ParameterizedTest(name = "the server sends a size: {0}, SetHealthPacket {1}")
+    @CsvSource({"no, false, 0.1", "no, true, 0.1", "a tick before the death, false, 0.1", "right before the death, false, 0.3", "right before the death, true, 0.3", "after the death, false, 0.3", "between two deaths, true, 0.1", "between two deaths, false, 0.3", "in the next life, false, 0.3"})
+    void hasASmallBoxAfterItDied(String size, boolean setHealth, float halfWidth) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y < 2; y++) {
+            this.put(this.feet.add(2, y, 0));
+        }
+        Mover mover = new Mover(this.standing());
+        mover.wall = this.feet.getX() + 2;
+        mover.wallTakesSpeed = true;
+        mover.halfWidth = halfWidth;
+        List<String> flags = this.flagsWhile(() -> {
+            if (size.equals("a tick before the death")) {
+                this.size(0.6F, 1.8F);
+            }
+            this.send(mover.step(false, false, false, false, false));
+            if (size.equals("right before the death")) {
+                this.size(0.6F, 1.8F);
+            }
+            this.health(0, setHealth);
+            if (size.equals("after the death")) {
+                this.size(0.6F, 1.8F);
+            }
+            if (size.equals("between two deaths")) {
+                this.size(0.6F, 1.8F);
+                this.health(0, setHealth);
+            }
+            this.server.send(respawn(mover.feet));
+            this.health(20, false);
+            for (int i = 0; i < 20; i++) {
+                if (i == 3 && size.equals("in the next life")) {
+                    this.size(0.6F, 1.8F);
+                }
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertEquals(mover.wall - halfWidth, mover.feet.x);
+        this.assertNothingFailed();
+    }
+
+    // A player that dies with the size of a swim has its eyes at 1.62 again.
+    @Test
+    void hasItsEyesUpAfterItDiedInASwim() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.size(0.6F, 0.6F);
+        this.send(this.at(this.standing(), Vec3.ZERO));
+        this.health(0, false);
+        awaitOnLoop(this.session, () -> this.player.isDead());
+        assertEquals(1.62F, onLoop(this.session, () -> this.player.dimensions.eyeHeight()));
+        this.assertNothingFailed();
+    }
+
     // A player with Speed II dies, and its client takes the effect and its speed away at the respawn. Not flagged.
     @Test
     void walksWithoutItsSpeedAfterItDied() throws Exception {
@@ -6386,6 +6463,19 @@ class BoarFlightTest extends BoarSessionBase {
             return null;
         });
         assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A player dies in its bed, and the server sends the size of a dead player right before the health. The player keeps that size.
+    @Test
+    void keepsTheSizeThatCameWithItsDeathInBed() throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        this.send(this.at(inBed(head), Vec3.ZERO));
+        this.size(0.2F, 0.2F);
+        this.health(0, false);
+        awaitOnLoop(this.session, () -> this.player.isDead());
+        assertEquals(0.2F, onLoop(this.session, () -> this.player.dimensions.height()));
         this.assertNothingFailed();
     }
 
@@ -7538,6 +7628,7 @@ class BoarFlightTest extends BoarSessionBase {
         private Vec3 feet;
         private Vec3 velocity = new Vec3(0, -0.0784F, 0);
         private boolean onGround = true;
+        private float halfWidth = 0.3F;
         private float flySpeed = 0.05F, verticalFlySpeed = 1.0F, jumpPower = 0.42F;
         // The friction of the floor, and the speed attribute without the sprint
         private float slip = 0.6F, speed = 0.1F;
@@ -7768,15 +7859,15 @@ class BoarFlightTest extends BoarSessionBase {
                 x = this.feet.x;
                 this.velocity = new Vec3(0, this.velocity.y, this.velocity.z);
             }
-            if (x > this.wall - 0.3F) {
-                x = this.wall - 0.3F;
+            if (x > this.wall - this.halfWidth) {
+                x = this.wall - this.halfWidth;
                 if (this.wallTakesSpeed) {
                     this.velocity = new Vec3(0 - this.velocity.x * this.bounciness, this.velocity.y, this.velocity.z);
                 }
             }
             float z = this.feet.z + this.velocity.z;
-            if (z > this.southWall - 0.3F) {
-                z = this.southWall - 0.3F;
+            if (z > this.southWall - this.halfWidth) {
+                z = this.southWall - this.halfWidth;
                 this.velocity = new Vec3(this.velocity.x, this.velocity.y, 0 - this.velocity.z * this.bounciness);
             }
             this.feet = new Vec3(x, y, z);
