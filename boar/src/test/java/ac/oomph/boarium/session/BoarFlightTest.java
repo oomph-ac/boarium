@@ -8228,6 +8228,50 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server knocks the player during a ride and ends the ride without a teleport this many inputs later. A tick of the ride uses the knock-back up. One that comes together with the end of the ride, before or after it, moves the player whole
+    // (measured on a real client).
+    @ParameterizedTest(name = "{0} inputs later, knock first {1}")
+    @CsvSource({"5, true", "1, true", "0, true", "0, false"})
+    void keepsAKnockBackFromTheEndOfARideOnly(int inputsLater, boolean knockFirst) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES, 0));
+        this.server.send(seat);
+        Vec3 at = this.standing().add(0, 0.375F, 0);
+        this.mountABoat(at.toVector3f());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.drive(at.toVector3f()));
+            }
+            Vector3f knock = Vector3f.from(0.4F, 0.4F, 0);
+            if (inputsLater > 0) {
+                this.knock(knock);
+                for (int i = 0; i < inputsLater; i++) {
+                    this.send(this.drive(at.toVector3f()));
+                }
+            }
+            List<BedrockPacket> end = inputsLater > 0 ? List.of(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE))
+                    : knockFirst ? List.of(motion(knock), link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE)) : List.of(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE), motion(knock));
+            for (BedrockPacket packet : end) {
+                this.server.send(packet);
+            }
+            this.server.send(new Flush());
+            this.answerLatencyAfter(end.getLast().getClass());
+            Mover mover = new Mover(at);
+            mover.velocity = inputsLater > 0 ? Vec3.ZERO : new Vec3(knock);
+            // The rider keeps the ground flag from before the ride.
+            mover.onGround = true;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The server takes the player off a boat that it drives, or off a pig that the server moves, and the vehicle moves by this much in its last ticks or stands. The client looks for a free place from where the vehicle is after its last tick
     // (measured on a real client): with the rider-initiated bit a block to the right of the move, or to the north of a vehicle that stands, or to the south when a stone is there. With the immediate bit, or when the vehicle is removed, it is that very place.
     // It is 0.001 over the floor. Without a floor the player goes to the middle of its own body, 0.901 up.
