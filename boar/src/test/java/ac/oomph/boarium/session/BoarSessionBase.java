@@ -10,6 +10,7 @@ import ac.boar.protocol.BoarPacketHook;
 import ac.oomph.boarium.boar.NoFaults;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.boar.blocks.BedrockBlockTable;
+import ac.oomph.boarium.boar.blocks.BedrockBlockUnion;
 import ac.oomph.boarium.client.ClientListener;
 import ac.oomph.boarium.client.ClientLogin;
 import ac.oomph.boarium.client.TestClient;
@@ -142,6 +143,17 @@ abstract class BoarSessionBase {
 
     BedrockBlockTable table() {
         return BedrockBlockTable.forProtocol(this.codec().getProtocolVersion());
+    }
+
+    // The runtime ID of the first state of the first custom block that the player's session has.
+    static int firstCustomBlock(Session session, BoarPlayer player) throws Exception {
+        return onLoop(session, () -> {
+            for (int id = 0; ; id++) {
+                if (player.gameContent.blocks().toIntermediary().applyAsInt(id) >= BedrockBlockUnion.get().table().paletteSize()) {
+                    return id;
+                }
+            }
+        });
     }
 
     // Once for all the test classes, so that the recorder does not see each packet twice.
