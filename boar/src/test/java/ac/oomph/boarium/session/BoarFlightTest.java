@@ -8040,6 +8040,87 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server teleports the player on a loading screen into a chunk that the client gets only after the screen. The first tick of the client is a whole one, as after any loading screen. Not flagged and not corrected.
+    @Test
+    void movesInItsFirstTickWhenTheChunkArrivesAfterTheLoadingScreen() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.enterDimension(new Mover(this.standing()), this.standing().add(0, 1, 0), 3);
+        Vec3 at = this.standing().add(64, 3, 0);
+        Mover mover = new Mover(at);
+        mover.velocity = Vec3.ZERO;
+        PlayerAuthInputData[] keys = {PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN};
+        List<String> flags = this.flagsWhile(() -> {
+            this.teleport(at);
+            this.endLoadingScreen();
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.input());
+            }
+            LevelChunkPacket chunk = chunk(GenericMath.floor(at.x) >> 4, GenericMath.floor(at.z) >> 4, stoneFloor(this.table().defaultIndex("minecraft:water"), this.stoneRuntimeId));
+            chunk.setDimension(1);
+            this.server.send(chunk);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(LevelChunkPacket.class);
+            float velocity = 0;
+            for (int i = 0; i < 4; i++) {
+                velocity += 0.04F;
+                mover.feet = mover.feet.add(0, velocity, 0);
+                velocity = velocity * 0.8F - 0.005F;
+                PlayerAuthInputPacket input = mover.input(keys);
+                input.setDelta(Vector3f.from(0, velocity, 0));
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server teleports the player into a chunk that the client does not have, into water with the jump key held, or onto the floor with W held, and sends the chunk some inputs later. The client stands still until it has the chunk, and then has the
+    // tick of the teleport, in which it takes the jump key but does not move. It moves from the next one on (measured on a real client). Not flagged and not corrected.
+    @ParameterizedTest(name = "into water: {0}")
+    @ValueSource(booleans = {true, false})
+    void movesOnceTheChunkOfItsTeleportArrives(boolean water) throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        int chunkX = this.missingChunk();
+        Vec3 at = new Vec3(chunkX + 3.5F, this.feet.getY() + (water ? 3 : 0), this.feet.getZ() + 0.5F);
+        PlayerAuthInputData[] keys = water ? new PlayerAuthInputData[]{PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN} : new PlayerAuthInputData[0];
+        List<String> flags = this.flagsWhile(() -> {
+            this.teleport(at, keys);
+            Mover mover = new Mover(at);
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.input(keys));
+            }
+            this.server.send(chunk(chunkX >> 4, this.feet.getZ() >> 4, stoneFloor(water ? this.table().defaultIndex("minecraft:water") : this.airRuntimeId, this.stoneRuntimeId)));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(LevelChunkPacket.class);
+            float velocity = water ? 0.04F : 0;
+            PlayerAuthInputPacket first = mover.input(keys);
+            first.setDelta(Vector3f.from(0, velocity, 0));
+            this.send(first);
+            if (water) {
+                for (int i = 0; i < 4; i++) {
+                    velocity += 0.04F;
+                    mover.feet = mover.feet.add(0, velocity, 0);
+                    velocity = velocity * 0.8F - 0.005F;
+                    PlayerAuthInputPacket input = mover.input(keys);
+                    input.setDelta(Vector3f.from(0, velocity, 0));
+                    this.send(input);
+                }
+            } else {
+                for (int i = 0; i < 6; i++) {
+                    this.send(mover.step(false, false, true, false, false));
+                }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player walks east on a stone floor when the server sends its chunk again, as air or without its sections. It walks on until the client answers. Then it falls, or hangs where it is, as the client moves the player only while it has the section with its eyes. Not flagged.
     @ParameterizedTest(name = "without its sections: {0}")
     @ValueSource(booleans = {false, true})
