@@ -31,6 +31,7 @@ class InputTickSystemsTest {
                 "EntityInsideSystem",
                 "MoveTowardsClosestSpaceSystem",
                 "BlockClimberSystem",
+                "BlockPosNotificationSystem",
                 "Boar: prediction result",
                 "Boar: SpinHitRetry",
                 "Boar: DolphinBoost.retry",
@@ -42,7 +43,7 @@ class InputTickSystemsTest {
                 "Boar: chunks after the move",
                 "TickMovementEffectsSystem, then Boar: the judge",
                 "TickMobEffectsSystem"), systems.names());
-        assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "EntityInsideSystem", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
+        assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "EntityInsideSystem", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "BlockPosNotificationSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
     }
 
     private static TickSystems<?> systems() throws ReflectiveOperationException {
