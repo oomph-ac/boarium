@@ -5406,10 +5406,16 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData() == null);
         // The middle of the rider's body is half its height over its feet.
+        float eyes = before.y + 2.4F + 0.9F + 0.001F + 0.5F * (horse.y - before.y);
+        PlayerAuthInputPacket onFoot = authInput();
+        onFoot.setPosition(Vector3f.from(horse.x, eyes, horse.z));
+        onFoot.setDelta(Vector3f.from(0, -0.0784F, 0));
+        onFoot.setTick(12);
+        this.toServer(onFoot, toClient);
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
         assertEquals(List.of(horse.x, horse.z), onLoop(session, () -> List.of(player.stateVector.position.x, player.stateVector.position.z)), trace);
-        assertEquals(before.y + 2.4F + 0.9F + 0.001F, onLoop(session, () -> player.nativeOriginY), 1.0E-5F, trace);
-        assertEquals(horse.y - before.y, onLoop(session, () -> player.drawnMove.y), 1.0E-5F, trace);
+        assertEquals(eyes, onLoop(session, () -> player.nativeOriginY), 1.0E-5F, trace);
         this.assertNothingFailed();
     }
 
@@ -5915,7 +5921,7 @@ class BoarSessionTest extends BoarSessionBase {
             leave.setMousePosition(Vector3f.ZERO);
             this.client.session.get().sendPacket(leave);
         }
-        Vec3 horse = onLoop(session, () -> player.getVehicleData() == null ? new Vec3(player.stateVector.position.x, at.getY(), at.getZ()) : player.mover().position().clone());
+        Vec3 horse = onLoop(session, () -> player.getVehicleData() == null ? new Vec3(player.stateVector.position.x + player.drawnMove.x, at.getY(), at.getZ()) : player.mover().position().clone());
         assertTrue(!dies || horse.x > at.getX() + 0.6F, horse.toString());
         Vec3 exitFeet = new Vec3(horse.x, 1.0009998F, dies ? at.getZ() : at.getZ() - 1);
         PlayerAuthInputPacket onFoot = authInput();
@@ -6032,11 +6038,18 @@ class BoarSessionTest extends BoarSessionBase {
         }
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData() == null);
-        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         Vec3 exit = new Vec3(body.x, 1.0009998F, body.z);
+        PlayerAuthInputPacket onFoot = authInput();
+        onFoot.setPosition(Vector3f.from(exit.x, 1.0009998F + 1.62001F, exit.z));
+        onFoot.setDelta(Vector3f.from(0, -0.0784F, 0));
+        onFoot.setTick(20);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        this.toServer(onFoot, toClient);
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
         assertEquals(exit.toString(), onLoop(session, () -> player.stateVector.position.toString()), trace);
         assertEquals(onLoop(session, () -> player.dimensions.getBoxAt(exit).toString()), onLoop(session, () -> player.aabbShape.boundingBox.toString()), trace);
-        assertEquals(Vec3.ZERO.toString(), onLoop(session, () -> player.stateVector.velocity.toString()), trace);
+        assertEquals(new Vec3(0, -0.0784F, 0).toString(), onLoop(session, () -> player.stateVector.velocity.toString()), trace);
         assertEquals(exit.y + onLoop(session, player::getPlayerYOffset), onLoop(session, () -> player.nativeOriginY), trace);
         this.assertNothingFailed();
     }
