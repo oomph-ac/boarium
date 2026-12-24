@@ -3949,6 +3949,120 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A gliding player with Levitation dies in the air, and its client sends no input until the server's RespawnPacket puts it back into the world. With the health still at 0 then, the client takes away its effects and its glide, and the player falls. With the health up before it keeps them, and rises. Not flagged.
+    @ParameterizedTest(name = "the health comes before the RespawnPacket: {0}")
+    @ValueSource(booleans = {false, true})
+    void respawnsWithTheEffectsTheClientKeeps(boolean healthFirst) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            if (!healthFirst) {
+                this.send(mover.glide(0, 0.08F, PlayerAuthInputData.START_GLIDING));
+                for (int i = 0; i < 4; i++) {
+                    this.send(mover.glide(0, 0.08F));
+                }
+            }
+            this.effect(24, 0);
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            awaitOnLoop(this.session, this.player::isDead);
+            UpdateAttributesPacket health = new UpdateAttributesPacket();
+            health.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            health.setAttributes(List.of(new AttributeData("minecraft:health", 0, 20, 20, 20)));
+            RespawnPacket respawn = new RespawnPacket();
+            respawn.setState(RespawnPacket.State.SERVER_READY);
+            respawn.setPosition(Vector3f.from(top.x, top.y + EYES, top.z));
+            if (healthFirst) {
+                this.server.send(health);
+            }
+            this.server.send(respawn);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(RespawnPacket.class);
+            awaitOnLoop(this.session, () -> !this.player.isDead());
+            Vec3 feet = top;
+            float velocity = 0;
+            for (int i = 0; i < 8; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = (healthFirst ? velocity + (0.05F - velocity) * 0.2F : velocity - 0.08F) * 0.98F;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends a walking player a RespawnPacket for a place on the floor or 10 blocks up, alone or with a MovePlayerPacket of the mode RESPAWN behind it as Geyser does. The client is there at once and walks on from rest, on the ground as before unless the MovePlayerPacket says otherwise. The distances are a real client's. Not flagged.
+    @ParameterizedTest(name = "{0} blocks up, with a MovePlayerPacket: {1}")
+    @CsvSource({"0, false, 0.1372 0.3493 0.6023 0.8777", "10, false, 0.1372 0.3493 0.4847 0.6276", "0, true, 0.0196 0.0570 0.2283 0.4590", "10, true, 0.0196 0.0570 0.1107 0.1791"})
+    void walksOnFromWhereARespawnPacketPutsIt(int up, boolean move, String distances) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.attributes(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.14F, 0, Float.MAX_VALUE, 0.14F, List.of()));
+        Mover mover = new Mover(this.standing());
+        mover.speed = 0.14F;
+        Vec3 place = this.standing().add(0, up, 0);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            RespawnPacket respawn = new RespawnPacket();
+            respawn.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            respawn.setState(RespawnPacket.State.SERVER_READY);
+            respawn.setPosition(Vector3f.from(place.x, place.y + EYES, place.z));
+            this.server.send(respawn);
+            if (move) {
+                MovePlayerPacket same = new MovePlayerPacket();
+                same.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                same.setMode(MovePlayerPacket.Mode.RESPAWN);
+                same.setPosition(respawn.getPosition());
+                same.setRotation(Vector3f.ZERO);
+                this.server.send(same);
+                mover.onGround = false;
+            }
+            this.server.send(new Flush());
+            if (move) {
+                this.answerLatencyAfter(MovePlayerPacket.class);
+            } else {
+                this.answerLatencyAfter(RespawnPacket.class);
+            }
+            awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
+            mover.feet = place;
+            mover.velocity = Vec3.ZERO;
+            for (String distance : distances.split(" ")) {
+                this.send(mover.step(false, false, true, false, false));
+                assertEquals(Float.parseFloat(distance), mover.feet.x - place.x, 1.0E-4F);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // A dead player's client sends no input. A player that sends some all the same may only claim to stand still, also after a knock-back.
+    @Test
+    void doesNotMoveWhileDead() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        List<String> flags = this.flagsWhile(() -> {
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            for (int i = 0; i < 6; i++) {
+                if (i == 3) {
+                    this.knock(Vector3f.from(0.4F, 0.4F, 0));
+                }
+                this.send(this.at(top, Vec3.ZERO));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
     // ---- mitigations off ----
 
     // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
