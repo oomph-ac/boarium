@@ -3348,20 +3348,9 @@ class BoarFlightTest extends BoarSessionBase {
             this.put(this.feet.add(3, y, 0), this.table().defaultIndex("minecraft:web"));
         }
         Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
-        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
-        boat.setPosition(boatAt);
-        this.server.send(boat);
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        this.mountABoat(boatAt);
         for (int i = 0; i < 3; i++) {
-            PlayerAuthInputPacket drive = this.at(this.standing(), Vec3.ZERO);
-            drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
-            drive.setPredictedVehicle(BOAT_UNIQUE_ID);
-            drive.setVehicleRotation(Vector2f.ZERO);
-            drive.setPosition(boatAt);
-            this.send(drive);
+            this.send(this.drive(boatAt));
         }
         Mover mover = new Mover(this.standing().add(3, 4, 0));
         MovePlayerPacket teleport = new MovePlayerPacket();
@@ -3386,6 +3375,41 @@ class BoarFlightTest extends BoarSessionBase {
                 if (i == 0) {
                     assertTrue(onLoop(this.session, () -> this.player.getMovementTrace().dump("")).contains("ran that tick, now moving normally"));
                 }
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player sits in a boat or on a seat, in a block that slows it. The block goes away during the ride, or stays. Then the server ends the ride and teleports the player onto a free floor, where it holds forward: its first step still has the block's slowdown. Not flagged.
+    @ParameterizedTest(name = "a ride of a {0} in {1}, which goes away {2}")
+    @CsvSource({"boat, web, false, 0.25", "boat, web, true, 0.25", "seat, web, true, 0.25", "boat, sweet_berry_bush, true, 0.8", "boat, powder_snow, true, 0.9"})
+    void isSlowedOnceAfterARideInABlock(String ride, String block, boolean goesAway, float slowdown) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:" + block));
+        Mover mover = new Mover(this.standing().add(5, 0, 0));
+        List<String> flags = this.flagsWhile(() -> {
+            Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
+            if (ride.equals("boat")) {
+                this.mountABoat(boatAt);
+            } else {
+                this.seat(this.standing());
+            }
+            for (int i = 0; i < 4; i++) {
+                if (goesAway && i == 2) {
+                    this.put(this.feet, this.table().defaultIndex("minecraft:air"));
+                }
+                this.send(ride.equals("boat") ? this.drive(boatAt) : this.at(this.standing(), Vec3.ZERO));
+            }
+            this.server.send(link(ride.equals("boat") ? BOAT_UNIQUE_ID : -SEAT_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+            this.teleport(mover.feet);
+            mover.feet = mover.feet.add(0.98F * 0.02F * slowdown, 0, 0);
+            this.send(holdingForward(mover));
+            mover.velocity = new Vec3(0, -0.0784F, 0);
+            mover.onGround = false;
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, false));
             }
             return null;
         });
@@ -7752,6 +7776,27 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateBlockPacket.class);
         awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), layer) == runtimeId);
+    }
+
+    // The server puts a boat with the player in it here, and the client answers.
+    private void mountABoat(Vector3f boatAt) throws Exception {
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+    }
+
+    // The input of a player that steers its boat with no key held, and the boat stands here.
+    private PlayerAuthInputPacket drive(Vector3f boatAt) {
+        PlayerAuthInputPacket drive = this.at(this.standing(), Vec3.ZERO);
+        drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        drive.setPredictedVehicle(BOAT_UNIQUE_ID);
+        drive.setVehicleRotation(Vector2f.ZERO);
+        drive.setPosition(boatAt);
+        return drive;
     }
 
     // The server puts a static seat with the player on it here, and the client answers.
