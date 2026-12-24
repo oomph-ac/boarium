@@ -3159,6 +3159,92 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player flies and hovers, and the server puts a bubble column around it. The column does not push a player that flies (EntityInsideSystemImpl::EntityInside 1051884b8), so it goes on hovering and then flies out. Boar may not predict the first inputs in the column. Not flagged.
+    @ParameterizedTest(name = "drags down {0}, {1} inputs not predicted")
+    @CsvSource({"false, 0", "true, 0", "false, 2", "true, 2"})
+    void hoversInABubbleColumn(boolean drag, int exempt) throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.INSTABUILD), Set.of(Ability.MAY_FLY, Ability.INSTABUILD)));
+        Mover mover = new Mover(this.standing());
+        mover.creative = true;
+        this.takeOff(mover);
+        int column = this.table().index("minecraft:bubble_column", this.table().states(this.table().defaultIndex("minecraft:bubble_column")).toBuilder().putBoolean("drag_down", drag).build());
+        for (int y = 0; y < 5; y++) {
+            this.put(this.feet.add(0, y, 0), column);
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"), 1);
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 6; i++) {
+                boolean skipped = i < exempt;
+                onLoop(this.session, () -> this.player.lostStateInput |= skipped);
+                this.send(mover.fly(false, false));
+            }
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player walks through water with its side in the block of a row of honey, and sinks. The client leaves honey out in water (EntityInsideSystemImpl::EntityInside 1051884b8), so only the water slows it. Not flagged.
+    @Test
+    void isNotSlowedByHoneyInWater() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 1; x < 9; x++) {
+            for (int z = -2; z < 3; z++) {
+                for (int y = 0; y < 5; y++) {
+                    this.put(this.feet.add(x, y, z), this.table().defaultIndex(z == -1 ? "minecraft:honey_block" : "minecraft:water"));
+                }
+            }
+        }
+        Vec3 start = this.standing().add(4, 2, -0.25F);
+        this.teleport(start);
+        List<String> flags = this.flagsWhile(() -> {
+            Vec3 feet = start, velocity = Vec3.ZERO;
+            for (int i = 0; i < 12; i++) {
+                Vec3 move = velocity.add(0.02F * 0.98F, 0, 0);
+                feet = feet.add(move.x, move.y, 0);
+                velocity = new Vec3(move.x * 0.8F, move.y * 0.8F - 0.005F, 0);
+                PlayerAuthInputPacket input = this.at(feet, velocity);
+                input.setMotion(Vector2f.from(0, 1));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                input.getInputData().add(PlayerAuthInputData.UP);
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A spectator flies through a wall of honey, which does not slow it (EntityInsideSystem::tickSpectatorSkipEntityInside 10514b31c). Not flagged.
+    @Test
+    void fliesThroughHoneyAsASpectator() throws Exception {
+        this.stand(GameType.SPECTATOR);
+        Vec3 start = this.standing().add(0, 1, 0);
+        this.teleport(start);
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING, Ability.NO_CLIP), Set.of(Ability.MAY_FLY, Ability.FLYING)), layer(AbilityLayer.Type.SPECTATOR, Set.of(Ability.FLYING, Ability.NO_CLIP), Set.of(Ability.FLYING, Ability.NO_CLIP), 0.05F, 1.0F));
+        for (int y = 0; y < 4; y++) {
+            this.put(this.feet.add(3, y, 0), this.table().defaultIndex("minecraft:honey_block"));
+        }
+        Mover mover = new Mover(start);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 16; i++) {
+                this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(mover.feet.x > this.feet.getX() + 4, mover.feet.toString());
+        this.assertNothingFailed();
+    }
+
     // The server freezes the player (NO_AI) in a bubble column that pushes up and lets it go after 5 inputs. The client zeroes the velocity in each frozen tick, and the column pushes after that, so the first free move goes up by the last push. Not flagged.
     @Test
     void risesInABubbleColumnRightAfterAFreeze() throws Exception {
