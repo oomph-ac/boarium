@@ -113,10 +113,11 @@ final class TransferScreen {
         spawn(send);
     }
 
-    private static void changeDimension(Consumer<BedrockPacket> send, int dimension, Vector3f position) {
+    private static void changeDimension(Consumer<BedrockPacket> send, int dimension, Vector3f eyes) {
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(dimension);
-        change.setPosition(position);
+        // The client puts its feet at the position of a ChangeDimensionPacket.
+        change.setPosition(eyes.sub(0, 1.62F, 0));
         send.accept(change);
         StopSoundPacket sound = new StopSoundPacket();
         sound.setSoundName("");
