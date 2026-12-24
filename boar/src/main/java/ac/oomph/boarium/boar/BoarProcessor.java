@@ -148,8 +148,7 @@ final class BoarProcessor implements Processor {
     public void spawned(Session session) {
         BoarPlayer player = this.players.get(session);
         if (player != null && player.inLoadingScreen && player.currentLoadingScreen == null) {
-            player.inLoadingScreen = false;
-            player.sinceLoadingScreen = 0;
+            player.endLoadingScreen();
         }
     }
 
