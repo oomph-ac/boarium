@@ -8494,6 +8494,121 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player leaves a boat that it drives through the air, or a pig that the server moves there. The client finds no place with a floor, or gets no exit bit and looks for none, and puts the player where its last frame drew it: at any
+    // share of the vehicle's last move (measured on a real client). After a search it is in the middle of its own body there, 0.901 up.
+    @ParameterizedTest(name = "{0}, {1}: at {2} of the last move, taken: {3}")
+    @CsvSource({"boat, sneak, 0, true", "boat, sneak, 0.4, true", "boat, sneak, 1, true", "boat, sneak, 1.5, false", "boat, sneak, -0.5, false", "boat, rider, 0.6, true", "boat, immediate, 0.6, true", "boat, removed, 0.6, true",
+            "boat, none, 0.6, true", "boat, none, 1.5, false",
+            "pig, sneak, 0, true", "pig, sneak, 0.4, true", "pig, sneak, 1, true", "pig, sneak, 1.5, false", "pig, rider, 0.6, true", "pig, removed, 0.6, true", "pig, none, 0.9, true", "pig, none, 1.5, false"})
+    void standsWhereTheLastFrameDrewItWithNoFloorBesideTheVehicle(String vehicle, String end, float share, boolean taken) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES, 0));
+        this.server.send(seat);
+        boolean boat = vehicle.equals("boat");
+        Vec3 at = this.standing().add(0, 12, 0);
+        long id = boat ? BOAT_UNIQUE_ID : -PIG_RUNTIME_ID;
+        if (boat) {
+            this.mountABoat(at.toVector3f());
+        } else {
+            this.entity(PIG_RUNTIME_ID, "minecraft:pig", at);
+            this.server.send(link(id, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        }
+        Vec3 from, move;
+        if (boat) {
+            SetEntityMotionPacket push = new SetEntityMotionPacket();
+            push.setRuntimeEntityId(BOAT_RUNTIME_ID);
+            push.setMotion(Vector3f.from(0.3F, 0, 0.1F));
+            this.server.send(push);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityMotionPacket.class);
+            from = at;
+            move = new Vec3(0.3F, 0, 0.1F);
+            this.send(this.drive(from.add(move).toVector3f()));
+            for (int i = 0; i < 4; i++) {
+                from = from.add(move);
+                move = new Vec3(move.x, (move.y - 0.04F) * 0.98F, move.z);
+                this.send(this.drive(from.add(move).toVector3f()));
+            }
+        } else {
+            FollowerHistory pig = onLoop(this.session, () -> this.player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getFollowerHistory());
+            for (int i = 1; i <= 40 && onLoop(this.session, () -> pig.renderStep().x == 0); i++) {
+                this.moveEntity(PIG_RUNTIME_ID, at.add(i * 0.4F, 0, 0));
+                this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                this.send(this.at(at, Vec3.ZERO));
+            }
+            from = onLoop(this.session, () -> new Vec3(pig.renderX(), at.y, at.z));
+            move = onLoop(this.session, () -> new Vec3(pig.x() - pig.renderX(), 0, 0));
+            assertTrue(move.x > 0.1F, move.toString());
+        }
+        if (end.equals("sneak")) {
+            this.getOff(boat ? BOAT_RUNTIME_ID : PIG_RUNTIME_ID);
+        } else {
+            RemoveEntityPacket remove = new RemoveEntityPacket();
+            remove.setUniqueEntityId(id);
+            SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+            unlink.setEntityLink(new EntityLinkData(id, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, end.equals("immediate"), end.equals("rider")));
+            BedrockPacket last = end.equals("removed") ? remove : unlink;
+            this.server.send(last);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(last.getClass());
+        }
+        Mover mover = new Mover(from.add(move.multiply(share)).add(0, end.equals("none") ? 0 : 0.901F, 0));
+        mover.velocity = Vec3.ZERO;
+        // The rider keeps the ground flag from before the ride.
+        mover.onGround = true;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, i < 3, false, false));
+            }
+            return null;
+        });
+        assertEquals(taken, flags.isEmpty(), flags.toString());
+        assertEquals(taken, this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player's seat on a pig is so low that its feet are in the floor, and the server ends the ride without an exit bit. The client leaves the player there and pushes it up out of the floor in its first input on foot, in which it walks
+    // as on the ground. In the second it walks as in the air (measured on a real client).
+    @Test
+    void walksOutOfTheFloorAtTheEndOfARideWithNoExit() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1, 0));
+        this.server.send(seat);
+        Vec3 at = this.standing();
+        this.entity(PIG_RUNTIME_ID, "minecraft:pig", at);
+        this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.at(at.add(0, 1 - EYES, 0), Vec3.ZERO));
+            }
+            this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            Mover mover = new Mover(at);
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = true;
+            this.send(mover.step(false, false, true, false, false));
+            mover.onGround = false;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player gets off a boat that is turned by this yaw with Sneak, from a seat that is not in the boat's middle. It lands a block to the north of its seat, which turns with the boat (measured on a real client).
     @ParameterizedTest
     @CsvSource({"0, 0.3, -1.2", "90, 0.2, -0.7"})
