@@ -3,7 +3,9 @@ package ac.oomph.boarium.session;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.compensated.world.base.CompensatedWorld;
 import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
+import ac.boar.anticheat.entity.component.WasInWaterFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.geyser.BoarChunk;
@@ -4992,13 +4994,16 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The player has fallen 4 blocks and moves down by 0.3. Air and a spin without a hit leave the fall distance. A hit, water, a climb and the start of a flight end it before the move, lava halves it and a slow glide sets it to 1. A flight, scaffolding and Slow Falling end it after the move.
     @ParameterizedTest(name = "{0}")
-    @CsvSource({"air,4,true", "spin,4,true", "spin with two hits,0,true", "minecraft:water,0,true", "minecraft:lava,2,true", "glide,1,true", "flight,0,false", "start of a flight,0,true", "stop of a flight,0,false", "minecraft:vine,0,true", "minecraft:scaffolding,0,false", "Slow Falling,0,false"})
+    @CsvSource({"air,4,true", "spin,4,true", "spin with two hits,0,true", "minecraft:water,0,true", "minecraft:lava,2,true", "lava beside water,2,true", "glide,1,true", "flight,0,false", "start of a flight,0,true", "stop of a flight,0,false", "minecraft:vine,0,true", "minecraft:scaffolding,0,false", "Slow Falling,0,false"})
     void endsAFall(String place, float before, boolean movesAfter) throws Exception {
         this.stand(GameType.SURVIVAL);
-        Vec3 feet = this.standing().add(0, 10.5F, 0);
-        if (place.startsWith("minecraft:")) {
-            for (int y = 9; y < 13; y++) {
+        Vec3 feet = this.standing().add(0, 10.5F, place.equals("lava beside water") ? 0.5F : 0);
+        for (int y = 9; y < 13; y++) {
+            if (place.startsWith("minecraft:")) {
                 this.put(this.feet.add(0, y, 0), this.table().defaultIndex(place));
+            } else if (place.equals("lava beside water")) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:lava"));
+                this.put(this.feet.add(0, y, 1), this.table().defaultIndex("minecraft:water"));
             }
         }
         switch (place) {
@@ -5171,17 +5176,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player sneaks east on the floor of a lava pool, or a water pool. Lava does not lift the slowdown, and water does. Not flagged.
-    @ParameterizedTest(name = "in {0}")
-    @CsvSource({"minecraft:lava, 0.3, 0.5", "minecraft:water, 1, 0.8"})
-    void sneaksInALiquid(String liquid, float slowdown, float kept) throws Exception {
+    // The player sneaks east on the floor of a lava pool, a water pool, or a pool with lava on one side of it and water on the other. Lava does not lift the slowdown, and water does, but not with lava beside it. Not flagged.
+    @ParameterizedTest(name = "in {0} and {1}")
+    @CsvSource({"minecraft:lava, minecraft:lava, 0.3, 0.5", "minecraft:water, minecraft:water, 1, 0.8", "minecraft:lava, minecraft:water, 0.3, 0.5"})
+    void sneaksInALiquid(String north, String south, float slowdown, float kept) throws Exception {
         this.stand(GameType.SURVIVAL);
         for (int x = -1; x < 4; x++) {
-            for (int z = -1; z < 2; z++) {
-                this.put(this.feet.add(x, 0, z), this.table().defaultIndex(liquid));
+            for (int z = -1; z < 3; z++) {
+                this.put(this.feet.add(x, 0, z), this.table().defaultIndex(z < 1 ? north : south));
             }
         }
-        Vec3 start = this.standing();
+        Vec3 start = this.standing().add(0, 0, 0.5F);
         this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
             Vec3 feet = start;
@@ -5202,6 +5207,23 @@ class BoarFlightTest extends BoarSessionBase {
             }
             return null;
         });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player stands in lava with its head in water. It is not in water, but its eyes are under it.
+    @Test
+    void standsInLavaWithItsHeadInWater() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:lava"));
+        this.put(this.feet.add(0, 1, 0), this.table().defaultIndex("minecraft:water"));
+        this.teleport(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(this.standing(), new Vec3(0, -0.02F, 0)));
+            return null;
+        });
+        assertFalse(onLoop(this.session, () -> this.player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE)));
+        assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)));
         assertEquals(List.of(), flags);
         this.assertNothingFailed();
     }
