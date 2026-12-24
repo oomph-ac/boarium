@@ -22,7 +22,7 @@ class InputTickSystemsTest {
                 "InitialTickFilterSystem::ValidChunkFilter",
                 "Boar: MovementTrace.begin",
                 "Boar: Reach.validatePending",
-                "Boar: BoarPlayer.tick, with TickMobEffectsSystem",
+                "Boar: BoarPlayer.tick, with DolphinBoostSystem",
                 "VehicleManagementSystems",
                 "Boar: follower histories",
                 "Boar: path of the input",
@@ -39,7 +39,8 @@ class InputTickSystemsTest {
                 "LocalPlayer::aiStep, the stop of a flight that landed",
                 "Boar: Prediction.onPredictedInput",
                 "Boar: chunks after the move",
-                "TickMovementEffectsSystem, then Boar: the judge"), systems.names());
+                "TickMovementEffectsSystem, then Boar: the judge",
+                "TickMobEffectsSystem"), systems.names());
         assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
     }
 
