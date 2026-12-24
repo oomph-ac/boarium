@@ -6241,6 +6241,102 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player glides, and the server gives it this level of Levitation. The client glides on, and the levitation moves the velocity after each tick of the glide (measured on a real client). From the second input on it looks up at this pitch. Boar predicts each input, or none. Not flagged.
+    @ParameterizedTest(name = "level {0}, pitch {1}, not predicted {2}")
+    @CsvSource({"1, 0, false", "10, 0, false", "1, 0, true", "10, 0, true", "100, -15, true"})
+    void glidesOnWithLevitation(int level, float pitch, boolean exempt) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(0, 0.08F, PlayerAuthInputData.START_GLIDING));
+        for (int i = 0; i < 20; i++) {
+            this.send(mover.glide(0, 0.08F));
+        }
+        this.levitate(level);
+        mover.levitation = level;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 30; i++) {
+                onLoop(this.session, () -> this.player.lostStateInput = exempt);
+                this.send(mover.glide(i == 0 ? 0 : pitch, 0.08F));
+                assertEquals(mover.velocity.toString(), onLoop(this.session, () -> this.player.stateVector.velocity.toString()));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player glides with Levitation X, in the air or in water, and claims to rise 100 in each input that Boar does not predict. Boar keeps at most the speed that the client's own glide settles at.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void boundsTheClaimedRiseOfAGlideWithLevitation(boolean water) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        for (int i = 0; i < 3; i++) {
+            this.send(mover.fall());
+        }
+        this.send(mover.glide(0, 0.08F, PlayerAuthInputData.START_GLIDING));
+        for (int y = 36; water && y <= 42; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        this.levitate(10);
+        for (int i = 0; i < 40; i++) {
+            onLoop(this.session, () -> this.player.lostStateInput = true);
+            PlayerAuthInputPacket input = mover.input();
+            input.setDelta(Vector3f.from(0, 100, 0));
+            this.send(input);
+            assertTrue(onLoop(this.session, () -> this.player.stateVector.velocity.y) < 0.3905F, "at input " + i);
+        }
+        this.assertNothingFailed();
+    }
+
+    // The player glides straight down onto a slime block in a run of exempt inputs, also with a firework or with water on the slime, and the block turns the whole fall of the landing's tick back up, with the glide's pull and the firework's push in it. Boar takes the velocity that the client claims.
+    @ParameterizedTest(name = "from {0} blocks up, firework: {1}, water: {2}")
+    @CsvSource({"10, false, false", "2, true, false", "13.15, false, true"})
+    void takesTheBounceOfAGlideInAnExemptInput(float height, boolean firework, boolean water) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, -1, 0), this.table().defaultIndex("minecraft:slime"));
+        if (water) {
+            this.put(this.feet, this.table().defaultIndex("minecraft:water"));
+        }
+        this.elytra();
+        Vec3 top = this.standing().add(0, height, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        mover.blockBounciness = 1;
+        this.send(mover.fall());
+        this.send(mover.glide(90, 0.08F, PlayerAuthInputData.START_GLIDING));
+        for (int i = 0; mover.velocity.y < 0; i++) {
+            if (firework && i == 3) {
+                onLoop(this.session, () -> this.player.movementEffects.glideBoostTicks = 30);
+                mover.firework = true;
+            }
+            onLoop(this.session, () -> this.player.lostStateInput = true);
+            PlayerAuthInputPacket input = mover.glide(90, 0.08F);
+            if (mover.velocity.y > 0) {
+                input.getInputData().add(PlayerAuthInputData.VERTICAL_COLLISION);
+            }
+            this.send(input);
+        }
+        assertEquals(mover.velocity.y, onLoop(this.session, () -> this.player.stateVector.velocity.y));
+        this.assertNothingFailed();
+    }
+
     // The server gives the player Levitation II.
     private void levitate() throws Exception {
         this.levitate(2);
@@ -8412,6 +8508,8 @@ class BoarFlightTest extends BoarSessionBase {
         private Vector3i sulfur;
         private int water, geyserTicks;
         private boolean creative;
+        // The level of Levitation in a glide
+        private int levitation;
         // A firework boosts the glide
         private boolean firework;
         // The highest the feet go under the ceiling
@@ -8556,7 +8654,7 @@ class BoarFlightTest extends BoarSessionBase {
             return this.input(keys);
         }
 
-        // A tick of an elytra glide facing east at this pitch, with this gravity, as GlidingPredictionEngine moves it, without a firework.
+        // A tick of an elytra glide facing east at this pitch, with this gravity, as GlidingPredictionEngine moves it.
         private PlayerAuthInputPacket glide(float pitch, float gravity, PlayerAuthInputData... keys) {
             Vec3 look = MathUtil.getRotationVector(pitch, -90);
             float lean = pitch * MathUtil.DEGREE_TO_RAD;
@@ -8576,8 +8674,15 @@ class BoarFlightTest extends BoarSessionBase {
             if (lookHorizontal > 0.0) {
                 movement = movement.add((look.x / lookHorizontal * horizontal - movement.x) * 0.1F, 0, (look.z / lookHorizontal * horizontal - movement.z) * 0.1F);
             }
+            if (this.firework) {
+                movement = movement.add(look.x * 0.1F + (look.x * 1.5F - movement.x) * 0.5F, look.y * 0.1F + (look.y * 1.5F - movement.y) * 0.5F, look.z * 0.1F + (look.z * 1.5F - movement.z) * 0.5F);
+            }
             this.velocity = movement.multiply(0.99F, 0.98F, 0.99F);
             this.move(false);
+            if (this.levitation > 0) {
+                // MobMovementLevitate::tickApplyLevitate (105b867b8)
+                this.velocity.y = this.velocity.y * 0.8F + this.levitation * 0.01F;
+            }
             PlayerAuthInputPacket input = this.input(keys);
             input.setRotation(Vector3f.from(pitch, -90, -90));
             return input;
