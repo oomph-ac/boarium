@@ -34,6 +34,7 @@ import ac.boar.anticheat.player.data.MovingBody;
 import ac.boar.anticheat.player.data.PlayerData;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
 import ac.boar.anticheat.prediction.vehicle.PositionPassenger;
 import ac.boar.anticheat.util.LatencyUtil;
 import ac.boar.anticheat.util.MathUtil;
@@ -5919,6 +5920,75 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player drives a saddled horse, which a push moves east, while the server's own horse stands. The server takes the saddle and names the place of its horse, in front of the new flags or behind them. The client ignores that place, and the horse stops where the client drove it, with the player on it (measured on a real client).
+    // Then it goes to the place that the server names next. Not corrected.
+    @ParameterizedTest(name = "names its place behind the flags: {0}")
+    @ValueSource(booleans = {false, true})
+    void stopsAnUnsaddledHorseWhereItsRiderDroveIt(boolean behind) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3i feet = this.standOnAFloor(session, this.airRuntimeId, this.stoneRuntimeId, 5);
+        Vector3f at = Vector3f.from(feet.getX() + 0.5F, feet.getY(), feet.getZ() + 0.5F);
+        this.rideASaddledHorse(session, player, at);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        for (long tick = 6; tick < 14; tick++) {
+            if (tick == 8) {
+                SetEntityMotionPacket push = new SetEntityMotionPacket();
+                push.setRuntimeEntityId(HORSE_RUNTIME_ID);
+                push.setMotion(Vector3f.from(0.6F, 0, 0));
+                this.server.send(push);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityMotionPacket.class);
+            }
+            this.toServer(this.horseInput(session, player, feet, tick, false, 0), toClient);
+        }
+        Vec3 horse = onLoop(session, () -> player.mover().position().clone());
+        assertTrue(horse.x > at.getX() + 0.5F, horse.toString());
+        SetEntityDataPacket unsaddle = new SetEntityDataPacket();
+        unsaddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        unsaddle.getMetadata().setFlag(EntityFlag.SADDLED, false);
+        unsaddle.getMetadata().setFlag(EntityFlag.WASD_CONTROLLED, false);
+        for (BedrockPacket packet : behind ? List.of(unsaddle, horseMove(at)) : List.of(horseMove(at), unsaddle)) {
+            this.server.send(packet);
+        }
+        this.server.send(new Flush());
+        this.answerUntil(session, () -> !player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).isTamedAndSaddled());
+        Vec3 seat = horse.add(0, 2.4F, 0);
+        for (long tick = 14; tick < 17; tick++) {
+            this.toServer(riderInput(seat, tick), toClient);
+            assertEquals(seat.toString(), onLoop(session, () -> player.getVehicleData().riderSeat.toString()));
+        }
+        this.server.send(horseMove(at.add(2, 0, 0)));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+        FollowerHistory shown = onLoop(session, () -> player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getFollowerHistory());
+        for (long tick = 17; tick < 27; tick++) {
+            this.toServer(riderInput(onLoop(session, () -> new Vec3(shown.x(), shown.y() + 2.4F, shown.z())), tick), toClient);
+        }
+        assertEquals(at.getX() + 2, onLoop(session, () -> player.getVehicleData().riderSeat.x));
+        toClient.addAll(this.client.received);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), toClient.toString());
+        this.assertNothingFailed();
+    }
+
+    private static MoveEntityAbsolutePacket horseMove(Vector3f feet) {
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        move.setPosition(feet);
+        move.setRotation(Vector3f.from(0, -90, -90));
+        move.setOnGround(true);
+        return move;
+    }
+
+    // An input of a rider that does not steer, with its origin here
+    private static PlayerAuthInputPacket riderInput(Vec3 origin, long tick) {
+        PlayerAuthInputPacket input = authInput();
+        input.setPosition(origin.toVector3f());
+        input.setDelta(Vector3f.ZERO);
+        input.setTick(tick);
+        return input;
+    }
+
     // The player drives a boat or a saddled horse without moving it, and the server unlinks it with the immediate bit and no teleport, or removes it. Boar ends the ride 0.001 over the vehicle's feet, and puts the player's box there.
     @ParameterizedTest(name = "boat {0}, removed {1}")
     @CsvSource({"false, false", "false, true", "true, false", "true, true"})
@@ -6387,8 +6457,8 @@ class BoarSessionTest extends BoarSessionBase {
         return this.toServer(input, toClient).getPosition().getY();
     }
 
-    // The server takes the saddle off the horse the player steers, and moves the horse from then on. Boar holds the rider as on foot, its feet the player's Y offset under the
-    // seat and its native Y at the seat, and forwards the seat.
+    // The server takes the saddle off the horse the player steers, and moves the horse from then on, which first stays as the player turned it. Boar holds the rider as on foot, its feet the
+    // player's Y offset under the seat and its native Y at the seat, and forwards the seat.
     @Test
     void holdsTheRiderUnderTheSeatOfAHorseUnsaddledDuringTheRide() throws Exception {
         Session session = this.spawn();
@@ -6411,7 +6481,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(unsaddle);
         this.server.send(new Flush());
         this.answerUntil(session, () -> !player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).isTamedAndSaddled());
-        Vector3f seat = onLoop(session, () -> MathUtil.seatPosition(player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getServerPosition(), 0, seatOffset).toVector3f());
+        Vector3f seat = onLoop(session, () -> MathUtil.seatPosition(player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getServerPosition(), player.getVehicleData().actorRotation.yaw, seatOffset).toVector3f());
         List<Vector3f> sent = new ArrayList<>();
         List<String> held = new ArrayList<>();
         for (long tick = 11; tick < 13; tick++) {
