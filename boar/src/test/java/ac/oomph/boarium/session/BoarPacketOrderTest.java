@@ -837,19 +837,19 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // Boar sends the movement speed with each of two corrections in a row.
+    // Boar sends the movement speed with each of two corrections in a row. Its own attribute stays the server's.
     @Test
-    void keepsTheTickOfItsOwnAttributesAndAppliesThemAsTheServers() throws Exception {
+    void keepsTheTickOfItsOwnAttributesAndDoesNotApplyThem() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         onLoop(session, () -> {
-            player.getConnection().sendPacket(speed(0.1F));
+            player.getConnection().sendPacket(speed(0.15F));
             player.getConnection().sendPacket(speed(0.2F));
             return null;
         });
         assertEquals(List.of(42L, 42L), this.ticksUntilLatency(UpdateAttributesPacket.class, UpdateAttributesPacket::getTick));
-        awaitOnLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue() == 0.2F);
-        assertEquals(0.2F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
+        this.answerTheBatchesSoFar();
+        assertEquals(0.1F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
 
         this.server.send(speed(0.3F));
         this.server.send(new Flush());
