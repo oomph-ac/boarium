@@ -27,7 +27,7 @@ import org.cloudburstmc.protocol.bedrock.packet.StopSoundPacket;
 import java.util.function.Consumer;
 
 /**
- * What the client is sent around a transfer, as spectrum-internal's Session.TransferContext and its Dimension animation send it.
+ * What the client is sent around a transfer, as spectrum-internal's Session.TransferContext and its Dimension animation send it, except that a dimension change names the player's feet.
  * The player is frozen while the next server connects, then sees a dimension change screen while it spawns there, with the old world cleared away and that server's world settings sent.
  */
 final class TransferScreen {
@@ -113,10 +113,11 @@ final class TransferScreen {
         spawn(send);
     }
 
-    private static void changeDimension(Consumer<BedrockPacket> send, int dimension, Vector3f position) {
+    private static void changeDimension(Consumer<BedrockPacket> send, int dimension, Vector3f eyes) {
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(dimension);
-        change.setPosition(position);
+        // The client puts its feet at the position of a ChangeDimensionPacket.
+        change.setPosition(eyes.sub(0, 1.62F, 0));
         send.accept(change);
         StopSoundPacket sound = new StopSoundPacket();
         sound.setSoundName("");
