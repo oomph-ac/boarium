@@ -85,6 +85,7 @@ import org.cloudburstmc.protocol.bedrock.data.AttributeData;
 import org.cloudburstmc.protocol.bedrock.data.BlockPropertyData;
 import org.cloudburstmc.protocol.bedrock.data.BuildPlatform;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
+import org.cloudburstmc.protocol.bedrock.data.InputMode;
 import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
 import org.cloudburstmc.protocol.bedrock.data.MovementEffectType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
@@ -6680,6 +6681,52 @@ class BoarSessionTest extends BoarSessionBase {
         ride.setPosition(position);
         ride.setTick(tick);
         return ride;
+    }
+
+    // The client leaves its boat in the input that takes the dismount teleport into a column of scaffolding, whose answer comes only with the next input. There it goes down with the touch button for that held, 0.15 in each input. Not flagged.
+    @Test
+    void goesDownScaffoldingAfterALateDismountTeleport() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        Vector3f boatAt = this.driveABoat(session, player, new ArrayList<>());
+        Vector3i column = boatAt.toInt().add(2, 0, 0);
+        for (int y = 0; y < 3; y++) {
+            this.putBlock(session, player, column.up(y), this.table().defaultIndex("minecraft:scaffolding"));
+        }
+        Vector3f eyes = Vector3f.from(column.getX() + 0.5F, column.getY() + 2.5F + 1.62001F, column.getZ() + 0.5F);
+        MovePlayerPacket teleport = new MovePlayerPacket();
+        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        teleport.setPosition(eyes);
+        teleport.setRotation(Vector3f.from(0, 30, 30));
+        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        this.server.send(teleport);
+        this.server.send(new Flush());
+        this.client.await(MovePlayerPacket.class);
+        List<BedrockPacket> toClient = new ArrayList<>();
+        List<String> flags = this.violationsWhile(player, () -> {
+            for (int i = 0; i < 6; i++) {
+                PlayerAuthInputPacket input = authInput();
+                input.setPosition(eyes.sub(0, 0.15F * i, 0));
+                input.setDelta(i == 0 ? Vector3f.ZERO : Vector3f.from(0, -0.147F, 0));
+                input.setInputMode(InputMode.TOUCH);
+                input.getInputData().add(i == 0 ? PlayerAuthInputData.HANDLE_TELEPORT : PlayerAuthInputData.DESCEND_BLOCK);
+                input.setTick(9 + i);
+                if (i > 0) {
+                    this.toServer(input, toClient);
+                } else {
+                    this.client.session.get().sendPacket(input);
+                    awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: vehicle, left it before the dismount teleport arrived, held"));
+                    this.answerUntil(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
+                }
+            }
+            return null;
+        });
+        String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
+        assertTrue(trace.contains("the client handled the dismount teleport on the held input"), trace);
+        assertEquals(List.of(), flags, trace);
+        assertTrue(toClient.stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance), trace);
+        this.assertNothingFailed();
     }
 
     // The player drives a boat that rests on scaffolding, without moving it, with its flag for the way down through scaffolding still set. The scaffolding holds the boat's own box, so Boar keeps the boat on top and sends no correction.
