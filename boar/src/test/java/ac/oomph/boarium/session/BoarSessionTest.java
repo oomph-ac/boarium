@@ -9705,8 +9705,8 @@ class BoarSessionTest extends BoarSessionBase {
         }
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> player.compensatedInventory.getBundleCache().get(BUNDLE_ID) != null
-                && !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[63].isEmpty());
+        awaitOnLoop(session, () -> player.compensatedInventory.getBundles().get(BUNDLE_ID) != null
+                && !player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()[63].isEmpty());
 
         assertEquals(List.of(263), onLoop(session, () -> bundleNetIds(player)));
         this.assertNothingFailed();
@@ -9808,19 +9808,51 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(slot(BUNDLE_CONTAINER, 1, stones(3, 201), bundle()));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[1].isEmpty());
+        awaitOnLoop(session, () -> !player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()[1].isEmpty());
         assertEquals(8, onLoop(session, () -> bundleCounts(player).getFirst()));
 
         this.server.send(slot(BUNDLE_CONTAINER, 1, ItemData.AIR, bundle()));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[1].isEmpty());
+        awaitOnLoop(session, () -> player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()[1].isEmpty());
         assertEquals(5, onLoop(session, () -> bundleCounts(player).getFirst()));
 
         onLoop(session, () -> {
             player.setDisableMitigations(true);
             return null;
         });
+        List<String> violations = this.violationsWhile(player, () -> {
+            this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 0))));
+            this.client.session.get().sendPacket(hold(0));
+            while (!(this.server.await() instanceof MobEquipmentPacket)) {
+                // The request.
+            }
+            return null;
+        });
+        assertEquals(List.of(), violations);
+        assertEquals(List.of(0, 0, 5), onLoop(session, () -> bundleCounts(player)));
+        this.assertNothingFailed();
+    }
+
+    // The server sends that a bundle holds 5 stone, and after it the bundle for slot 1, as Geyser does. The client takes the 5 stone into inventory slot 2, with mitigations off.
+    @Test
+    void takesTheContentsOfABundleBeforeTheBundle() throws Exception {
+        this.server.items = withBundle();
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.readItemsOnTheClient();
+        InventoryContentPacket contents = new InventoryContentPacket();
+        contents.setContainerId(BUNDLE_CONTAINER);
+        contents.setContents(List.of(stones(5, 200), ItemData.AIR));
+        contents.setContainerNameData(new FullContainerName(ContainerSlotType.DYNAMIC_CONTAINER, BUNDLE_ID));
+        contents.setStorageItem(bundle());
+        this.server.send(contents);
+        this.openTheInventoryWithABundle(session, player);
+        onLoop(session, () -> {
+            player.setDisableMitigations(true);
+            return null;
+        });
+
         List<String> violations = this.violationsWhile(player, () -> {
             this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 0))));
             this.client.session.get().sendPacket(hold(0));
@@ -9876,7 +9908,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(slot(BUNDLE_CONTAINER, 0, stones(5, 200), bundle()));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].isEmpty());
+        awaitOnLoop(session, () -> !player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()[0].isEmpty());
 
         this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 0))));
         this.client.session.get().sendPacket(hold(0));
@@ -9911,7 +9943,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(slot(ContainerId.INVENTORY, 2, stones(3, 300), ItemData.AIR));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty() && !player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].isEmpty());
+        awaitOnLoop(session, () -> !player.compensatedInventory.inventoryContainer.get(2).isEmpty() && !player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()[0].isEmpty());
 
         this.client.session.get().sendPacket(request(-11, new TakeAction(5, bundleSlot(0, 200), slotData(2, 300))));
         this.client.session.get().sendPacket(hold(0));
@@ -9933,13 +9965,13 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(slot(ContainerId.INVENTORY, 1, bundle(), ItemData.AIR));
         this.server.send(new Flush());
         this.answerLatencyAfter(InventorySlotPacket.class);
-        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && player.compensatedInventory.getBundleCache().get(BUNDLE_ID) != null);
+        awaitOnLoop(session, () -> player.compensatedInventory.openContainer != null && player.compensatedInventory.getBundles().get(BUNDLE_ID) != null);
     }
 
     // Boar's count of the items in the bundle, and the counts of bundle slot 0 and inventory slot 2.
     private static List<Integer> bundleCounts(BoarPlayer player) {
         CompensatedInventory inventory = player.compensatedInventory;
-        return List.of(inventory.getBundleCache().get(BUNDLE_ID).getBundle().count(), inventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()[0].count(), inventory.inventoryContainer.get(2).count());
+        return List.of(inventory.getBundles().get(BUNDLE_ID).count(), inventory.getBundles().get(BUNDLE_ID).getContents()[0].count(), inventory.inventoryContainer.get(2).count());
     }
 
     // The fake server's items with a bundle.
@@ -9980,7 +10012,7 @@ class BoarSessionTest extends BoarSessionBase {
 
     // The net IDs of the stacks in the bundle.
     private static List<Integer> bundleNetIds(BoarPlayer player) {
-        return Arrays.stream(player.compensatedInventory.getBundleCache().get(BUNDLE_ID).getBundle().getContents()).filter(item -> !item.isEmpty()).map(item -> item.getData().getNetId()).toList();
+        return Arrays.stream(player.compensatedInventory.getBundles().get(BUNDLE_ID).getContents()).filter(item -> !item.isEmpty()).map(item -> item.getData().getNetId()).toList();
     }
 
     // The bundle, the trade's slots of the UI container and inventory slot 2.
