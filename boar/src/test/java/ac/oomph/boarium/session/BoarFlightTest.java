@@ -8804,6 +8804,39 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player gets off a boat with Sneak, with a block of several boxes to its north. The client takes the whole block for it, so the player lands a block to the south. A brewing stand's box is lower, and there it lands on top. Not flagged and not corrected.
+    @ParameterizedTest
+    @ValueSource(strings = {"hopper", "cauldron", "composter", "oak_stairs", "piston_arm_collision", "brewing_stand"})
+    void getsOffBesideABlockOfSeveralBoxes(String block) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(0, 0, -1), this.table().defaultIndex("minecraft:" + block));
+        boolean onTop = block.equals("brewing_stand");
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
+        this.server.send(seat);
+        Vec3 at = this.standing().add(0, 0.375F, 0.35F);
+        this.mountABoat(at.toVector3f());
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.drive(at.toVector3f()));
+            }
+            this.leaveTheBoat();
+            float floor = onTop ? 0.875F : 0;
+            Mover mover = new Mover(this.standing().add(0, floor + 0.001F, onTop ? -0.65F : 1.35F));
+            mover.floor = x -> this.standing().y + floor;
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player gets off a boat that is turned by this yaw with Sneak, from a seat that is not in the boat's middle. It lands a block to the north of its seat, which turns with the boat (measured on a real client).
     @ParameterizedTest
     @CsvSource({"0, 0.3, -1.2", "90, 0.2, -0.7"})
