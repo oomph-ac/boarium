@@ -8681,7 +8681,7 @@ class BoarFlightTest extends BoarSessionBase {
     @CsvSource({"pig, health0, 2, 0, 0", "pig, event, 2, 0, 0", "pig, health0+event, 2, 0, 0", "pig, event+health0, 2, 0, 0", "pig, health0//event, 2, 0, 0", "camel, event, 2, 0, 0", "llama, health0, 2, 0, 0", "skeleton_horse, event, 2, 0, 0",
             "pig, health0+link10, 0, 0, 0", "pig, health0/link10, 1, 0, 0", "pig, health0//link10, 2, 0, 0", "pig, health0/removed, 1, 0, 0", "pig, health0//removed, 2, 0, 0", "pig, health0+link01, 0, 0, -1", "pig, health0/link01, 1, 0, -1", "pig, health0//link01, 2, 0, 0",
             "pig, health0/sneak, 1, 0, -1", "pig, health0+health20, all, 0, 0", "pig, event/health20, all, 0, 0", "pig, health0//health20, 2, 0, 0", "minecart, health0+event, all, 0, 0", "boat, event, all, 0, 0",
-            "pig, health0+move0.4, 2, 0.4, 0", "pig, move0.4+event, 2, 0.4, 0", "pig, event/move0.4, 2, 0.4, 0", "pig, event//move0.4, 2, 0, 0", "pig, event/move0.2/move0.4/move0.6, 2, 0.2, 0", "pig, event+push/move0.2/move0.4, 2, 0, 0", "pig, event+push+move0.4, 2, 0, 0"})
+            "pig, health0+move0.4, 2, 0.4, 0", "pig, move0.4+event, 2, 0.4, 0", "pig, event/move0.4, 2, 0.4, 0", "pig, event//move0.4, 2, 0, 0", "pig, event/move0.2/move0.4/move0.6, 2, 0.2, 0", "pig, event+push/move0.2/move0.4, 2, 0, 0", "pig, event+push+move0.4, 2, 0, 0", "pig, event+move0.4+push, 2, 0.4, 0"})
     void leavesADyingMountAfterTwoInputs(String kind, String packets, String rides, float x, float z) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
@@ -8887,6 +8887,138 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.step(false, false, true, false, false));
             mover.onGround = false;
             for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server takes the player off a boat that stands still, in one batch with these packets. The client looks for the player's place in its next tick, with all of them, and a teleport wins.
+    // The boat's removal takes the player off at once, whatever the link's removal in front of it says (measured on a real client).
+    // A stone that comes behind it then pushes the player out by the shortest way. All four sides are as near, so the rounding of the coordinates picks one: the south on the real client at 2.5 20.5, and the east here.
+    @ParameterizedTest
+    @CsvSource({"unlink, 0, 0, -1", "unlink stone, 0, 0, 1", "stone unlink, 0, 0, 1", "unlink teleport, 5, 0, 0", "teleport unlink, 5, 0, 0", "link unlink, 0, 0, -1", "link immediate, 0, 0, 0",
+            "remove, 0, 0, 0", "unlink remove, 0, 0, 0", "immediate remove, 0, 0, 0", "plain remove, 0, 0, 0", "stoneOver remove, 0, 1, 0", "remove stoneOver, 0.8, 0, 0"})
+    void looksForItsPlaceAfterTheWholeBatch(String batch, float x, float y, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
+        this.server.send(seat);
+        boolean onFoot = batch.startsWith("link");
+        Vec3 floor = this.standing().add(onFoot ? -3 : 0, 0, 0);
+        Vec3 at = floor.add(0, 0.375F, 0);
+        if (onFoot) {
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(at.toVector3f());
+            this.server.send(boat);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(AddEntityPacket.class);
+        } else {
+            this.mountABoat(at.toVector3f());
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(onFoot ? this.at(this.standing(), new Vec3(0, -0.0784F, 0)) : this.drive(at.toVector3f()));
+            }
+            BedrockPacket last = null;
+            for (String name : batch.split(" ")) {
+                last = switch (name) {
+                    case "remove" -> {
+                        RemoveEntityPacket remove = new RemoveEntityPacket();
+                        remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+                        yield remove;
+                    }
+                    case "stone", "stoneOver" -> {
+                        UpdateBlockPacket stone = new UpdateBlockPacket();
+                        stone.setBlockPosition(name.equals("stone") ? this.feet.add(0, 0, -1) : this.feet);
+                        stone.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+                        yield stone;
+                    }
+                    case "teleport" -> {
+                        MovePlayerPacket teleport = new MovePlayerPacket();
+                        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                        teleport.setPosition(floor.add(x, EYES, z).toVector3f());
+                        teleport.setRotation(Vector3f.ZERO);
+                        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+                        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+                        yield teleport;
+                    }
+                    default -> {
+                        SetEntityLinkPacket link = new SetEntityLinkPacket();
+                        link.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, name.equals("link") ? EntityLinkData.Type.RIDER : EntityLinkData.Type.REMOVE, name.equals("immediate"), name.equals("unlink")));
+                        yield link;
+                    }
+                };
+                this.server.send(last);
+            }
+            this.server.send(new Flush());
+            this.answerLatencyAfter(last.getClass());
+            boolean teleported = batch.contains("teleport");
+            Mover mover = new Mover(floor.add(x, teleported ? 0 : y + 0.001F, z));
+            mover.floor = place -> floor.y + y;
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            if (teleported) {
+                PlayerAuthInputPacket handle = this.at(mover.feet, Vec3.ZERO);
+                handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+                this.send(handle);
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server ends a ride in a boat that stands still, by the boat's removal or by the link's, and the player walks in its next input, or sneaks. The client takes the rider of a removed boat off at once, so it stands at the boat's place and sneaks on foot.
+    // A removed link waits for the client's next tick, and there a player that sneaks gets off by itself first, one block north. Until then it is on its seat, for a hit too.
+    // After the removal of a link without a bit the client asks to leave without a sneak too, and names its seat (measured on a real client).
+    @ParameterizedTest
+    @CsvSource({"removed, true, 0", "immediate, true, -1", "by the rider, true, -1", "plain, true, -1", "plain, false, 0"})
+    void sneaksInTheInputAfterTheServerEndedTheRide(String end, boolean sneaks, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
+        this.server.send(seat);
+        Vec3 at = this.standing().add(0, 0.375F, 0);
+        this.mountABoat(at.toVector3f());
+        boolean removed = end.equals("removed");
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.drive(at.toVector3f()));
+            }
+            Vec3 seated = onLoop(this.session, () -> this.player.stateVector.position.clone());
+            BedrockPacket last;
+            if (removed) {
+                RemoveEntityPacket remove = new RemoveEntityPacket();
+                remove.setUniqueEntityId(BOAT_UNIQUE_ID);
+                last = remove;
+            } else {
+                SetEntityLinkPacket link = new SetEntityLinkPacket();
+                link.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, end.equals("immediate"), end.equals("by the rider")));
+                last = link;
+            }
+            this.server.send(last);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(last.getClass());
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() == null);
+            Vec3 exit = this.standing().add(0, sneaks ? 0.001F : 0, z);
+            assertEquals(removed ? exit.y : seated.y, onLoop(this.session, () -> this.player.stateVector.position.y), 1.0E-5F);
+            Mover mover = new Mover(exit);
+            mover.velocity = Vec3.ZERO;
+            if (removed) {
+                mover.speed *= 0.3F;
+                this.send(mover.step(false, false, true, false, false, PlayerAuthInputData.SNEAK_DOWN, PlayerAuthInputData.START_SNEAKING));
+            } else {
+                this.getOff(BOAT_RUNTIME_ID, (sneaks ? exit : seated).add(0, EYES, 0));
                 this.send(mover.step(false, false, true, false, false));
             }
             return null;
@@ -9140,10 +9272,14 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     private void getOff(long runtimeId) throws Exception {
+        this.getOff(runtimeId, Vec3.ZERO);
+    }
+
+    private void getOff(long runtimeId, Vec3 place) throws Exception {
         InteractPacket leave = new InteractPacket();
         leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
         leave.setRuntimeEntityId(runtimeId);
-        leave.setMousePosition(Vector3f.ZERO);
+        leave.setMousePosition(place.toVector3f());
         this.client.session.get().sendPacket(leave);
     }
 
