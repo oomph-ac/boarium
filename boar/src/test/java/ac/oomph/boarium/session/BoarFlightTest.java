@@ -9,6 +9,7 @@ import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.entity.component.WasInWaterFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
+import ac.boar.anticheat.prediction.vehicle.PositionPassenger;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Box;
@@ -8870,6 +8871,183 @@ class BoarFlightTest extends BoarSessionBase {
             return null;
         });
         assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player gets on a saddled horse that the server never moved, or whose last move had the ground flag or not, with W held or no key, on the floor or 3 blocks over it. The rows are the horse's places after each input, less the place where it stood
+    // (measured on a real client, speed 0.225, the player looks along +z). Not flagged and not corrected.
+    @ParameterizedTest
+    @CsvSource({
+            "none, false, 0, 0, 0 0 0 | 0 0 0 | 0 0 0 | 0 0 0",
+            "ground, false, 0, 0, 0 0 0 | 0 0 0 | 0 0 0 | 0 0 0",
+            "air, false, 0, 0, 0 0 0 | 0 0 0 | 0 0 0 | 0 0 0",
+            "none, true, 0, 0, 0 0 .2205 | 0 0 .5659 | 0 0 .9795 | 0 0 1.4303 | 0 0 1.9014",
+            "ground, true, 0, 0, 0 0 .2205 | 0 0 .5659 | 0 0 .9795 | 0 0 1.4303 | 0 0 1.9014",
+            "air, true, 0, 0, 0 0 0 | 0 0 .0225 | 0 0 .268 | 0 0 .627 | 0 0 1.048",
+            "none, true, 0, 90, -.2162 0 .0434 | -.5439 0 .1486 | -.9179 0 .3183 | -1.3006 0 .5478 | -1.6712 0 .8297",
+            "none, false, 3, 0, 0 0 0 | 0 -.0784 0 | 0 -.2336 0 | 0 -.4642 0 | 0 -.7685 0",
+            "none, true, 3, 0, 0 0 .2205 | 0 -.0784 .5659 | 0 -.2336 .777 | 0 -.4642 .9916 | 0 -.7685 1.2093",
+            "air, true, 3, 0, 0 0 0 | 0 -.0784 .0225 | 0 -.2336 .0655 | 0 -.4642 .1271 | 0 -.7685 .2056"})
+    void drivesAHorseByTheClientsPlacesFromItsFirstInput(String lastMove, boolean forward, int over, float yaw, String places) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(2, over, 0);
+        this.addHorse(at, yaw, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY);
+        if (!lastMove.equals("none")) {
+            this.moveHorse(at, yaw, lastMove.equals("ground"));
+        }
+        this.assertDrives(() -> {
+            for (int i = 0; i < 4; i++) {
+                this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+            }
+            this.mountTheHorse();
+            for (String place : places.split("\\|")) {
+                String[] parts = place.trim().split(" ");
+                this.send(driveHorse(at.add(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), Float.parseFloat(parts[2])), yaw, forward));
+            }
+            return null;
+        });
+    }
+
+    // The server leads a horse 0.2 to +x in each input and puts the player on it. The client starts where it drew the horse last and drops the rest of its way, with W held or no key (measured on a real client).
+    // Boar does not know when the client got each move, so the horse can also be at either end of the places where the client can have drawn it. Not flagged and not corrected.
+    @ParameterizedTest
+    @CsvSource({"false, true, drawn", "true, true, drawn", "true, false, drawn", "false, true, first", "true, true, first", "false, true, last", "true, true, last"})
+    void startsALedHorseWhereTheClientDrewIt(boolean forward, boolean onGround, String place) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 from = this.standing().add(1, 0, 0);
+        this.addHorse(from, 0, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY);
+        this.assertDrives(() -> {
+            for (int i = 1; i <= 10; i++) {
+                this.moveHorse(from.add(0.2F * i, 0, 0), 0, onGround);
+                Thread.sleep(50);
+                this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+            }
+            this.mountTheHorse();
+            float x = onLoop(this.session, () -> {
+                FollowerHistory history = this.player.compensatedWorld.getEntity(HORSE_RUNTIME_ID).getFollowerHistory();
+                return switch (place) {
+                    case "first" -> history.envelope().shownSet().minX();
+                    case "last" -> history.envelope().shownSet().maxX();
+                    default -> history.x();
+                };
+            });
+            assertTrue(x > from.x + 0.5F && x < from.x + 2, "x " + (x - from.x));
+            float[] walked = onGround ? new float[]{.2205F, .5659F, .9795F, 1.4303F} : new float[]{0, .0225F, .268F, .627F};
+            for (int i = 0; i < 4; i++) {
+                this.send(driveHorse(new Vec3(x, from.y, from.z + (forward ? walked[i] : 0)), 0, forward));
+            }
+            return null;
+        });
+    }
+
+    // The server sends the horse a motion before the player gets on it, or in the same batch behind the link. The horse still starts at rest (measured on a real client). Not flagged and not corrected.
+    @ParameterizedTest
+    @ValueSource(strings = {"before", "behind"})
+    void startsAHorseAtRestThatTheServerPushes(String motion) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(2, 0, 0);
+        this.addHorse(at, 0, EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY);
+        SetEntityMotionPacket push = new SetEntityMotionPacket();
+        push.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        push.setMotion(Vector3f.from(0.4F, 0.4F, 0));
+        this.assertDrives(() -> {
+            List<BedrockPacket> batch = new ArrayList<>(List.of(push, link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER)));
+            if (motion.equals("behind")) {
+                Collections.reverse(batch);
+            }
+            for (BedrockPacket packet : batch) {
+                this.server.send(packet);
+            }
+            this.server.send(new Flush());
+            this.answerLatencyAfter(batch.getLast().getClass());
+            for (int i = 0; i < 4; i++) {
+                this.send(driveHorse(at, 0, false));
+            }
+            return null;
+        });
+    }
+
+    // The player sits on a horse without a saddle, and the server saddles it. The client drives it by a whole tick from its next input on, and W then counts in full (measured on a real client, speed 0.225). Not flagged and not corrected.
+    @ParameterizedTest(name = "with W held: {0}")
+    @ValueSource(booleans = {false, true})
+    void drivesAHorseThatTheServerSaddlesDuringTheRide(boolean forward) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(2, 0, 0);
+        this.addHorse(at, 0, EntityFlag.TAMED, EntityFlag.HAS_GRAVITY);
+        this.moveHorse(at, 0, true);
+        this.assertDrives(() -> {
+            this.mountTheHorse();
+            for (int i = 0; i < 7; i++) {
+                this.send(this.at(onLoop(this.session, () -> this.player.getVehicleData().riderSeat == null ? at : PositionPassenger.feet(this.player)), Vec3.ZERO));
+            }
+            SetEntityDataPacket saddle = new SetEntityDataPacket();
+            saddle.setRuntimeEntityId(HORSE_RUNTIME_ID);
+            for (EntityFlag flag : List.of(EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY)) {
+                saddle.getMetadata().setFlag(flag, true);
+            }
+            this.server.send(saddle);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityDataPacket.class);
+            float[] walked = {.225F, .5729F, .9878F};
+            for (float z : walked) {
+                this.send(driveHorse(at.add(0, 0, forward ? z : 0), 0, forward));
+            }
+            return null;
+        });
+    }
+
+    private void addHorse(Vec3 at, float yaw, EntityFlag... flags) throws Exception {
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        horse.setPosition(at.toVector3f());
+        horse.setRotation(Vector2f.from(0, yaw));
+        for (EntityFlag flag : flags) {
+            horse.getMetadata().setFlag(flag, true);
+        }
+        horse.getAttributes().add(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.225F));
+        horse.getAttributes().add(new AttributeData("minecraft:horse.jump_strength", 0, 2, 0.7F));
+        this.server.send(horse);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(AddEntityPacket.class);
+    }
+
+    private void moveHorse(Vec3 to, float yaw, boolean onGround) throws Exception {
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(HORSE_RUNTIME_ID);
+        move.setPosition(to.toVector3f());
+        move.setRotation(Vector3f.from(0, yaw, yaw));
+        move.setOnGround(onGround);
+        this.server.send(move);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+    }
+
+    private void mountTheHorse() throws Exception {
+        this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+    }
+
+    // The input of a player that looks along +z and drives the horse here, with W held or no key.
+    private PlayerAuthInputPacket driveHorse(Vec3 at, float yaw, boolean forward) {
+        PlayerAuthInputPacket input = this.at(this.standing(), new Vec3(0, -0.0784F, 0));
+        input.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        input.setPredictedVehicle(HORSE_UNIQUE_ID);
+        input.setVehicleRotation(Vector2f.from(0, yaw));
+        input.setRotation(Vector3f.ZERO);
+        input.setPosition(at.toVector3f());
+        if (forward) {
+            input.getInputData().add(PlayerAuthInputData.UP);
+            input.setMotion(Vector2f.from(0, 1));
+            input.setRawMoveVector(Vector2f.from(0, 1));
+            input.setAnalogMoveVector(Vector2f.from(0, 1));
+        }
+        return input;
+    }
+
+    private void assertDrives(Callable<?> drive) throws Exception {
+        assertEquals(List.of(), this.flagsWhile(drive));
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
         this.assertNothingFailed();
     }
