@@ -2690,7 +2690,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // The server links the player to the boat as its rider, and then removes the link. The client answers each batch.
     // Boar adds the player to the boat's riders before it starts the ride, so the ride starts with the player as driver and no switch of driver.
-    // It takes the player off the boat's riders before it ends the ride, so the ride it ends has lost its driver.
+    // The removed link ends the ride with the state of its last tick, which the exit reads, so the ride it ends still has its driver.
     @Test
     void appliesTheRecordsOfALinkInTheirOrder() throws Exception {
         Session session = this.spawn();
@@ -2719,7 +2719,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.answer(packet);
         }
         awaitOnLoop(session, () -> player.getVehicleData() == null);
-        assertFalse(onLoop(session, () -> ride.driver));
+        assertTrue(onLoop(session, () -> ride.driver));
         this.assertNothingFailed();
     }
 
