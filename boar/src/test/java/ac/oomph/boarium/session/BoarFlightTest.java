@@ -3246,6 +3246,75 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player walks along the edge of a row of honey or slime, its centre over a row of lower blocks, or of scaffolding or powder snow, which have no shape for the client here, or over the honey while it stands on the edge of a row of carpets. The client stands on the highest shape under the whole box, 0.2 below the feet, and of equal ones on the one nearest to it (BlockPosTrackerSystemImpl::_tickBlockPosTrackerComponent 1050d57c8), so it is slowed. Not flagged.
+    @ParameterizedTest(name = "{0} next to {1}")
+    @CsvSource({"honey_block, oak_slab", "slime, oak_slab", "honey_block, grass_path", "honey_block, white_carpet", "honey_block, scaffolding", "honey_block, powder_snow"})
+    void walksAlongTheEdgeOfHoney(String slows, String other) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.wearLeatherBoots();
+        boolean carpet = other.equals("white_carpet");
+        for (int x = 0; x < 9; x++) {
+            this.put(this.feet.add(x, -1, -1), this.table().defaultIndex("minecraft:" + slows));
+            this.put(this.feet.add(x, carpet ? 0 : -1, 0), this.table().defaultIndex("minecraft:" + other));
+        }
+        Mover mover = new Mover(new Vec3(this.feet.getX() + 1.5F, carpet ? 1.0625F : 1, this.feet.getZ() + (carpet ? -0.05F : 0.15F)));
+        mover.floor = x -> carpet ? 1.0625F : 1;
+        mover.slip = carpet ? 0.8F : 0.6F;
+        this.teleport(mover.feet);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.fall());
+            for (int i = 0; i < 12; i++) {
+                this.send(this.walkOnHoney(mover, true));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player walks on honey while the client lacks the chunk on this side. It is not slowed when that is the chunk to the east or south, which counts as the highest block (BlockSource::getTallestCollisionShape 109740560). Not flagged.
+    @ParameterizedTest(name = "missing chunk: {0}, {1}")
+    @CsvSource({"1, 0", "0, 1", "1, 1", "-1, 0", "0, -1"})
+    void walksOnHoneyNextToAMissingChunk(int missingX, int missingZ) throws Exception {
+        this.stand(GameType.SURVIVAL, 0);
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                if ((x != 0 || z != 0) && (x != missingX || z != missingZ)) {
+                    this.sendChunk((this.feet.getX() >> 4) + x, (this.feet.getZ() >> 4) + z, stoneFloor(this.airRuntimeId, this.stoneRuntimeId));
+                }
+            }
+        }
+        boolean slowed = missingX < 0 || missingZ < 0;
+        for (int x = 0; x < 8; x++) {
+            this.put(this.feet.add(x, -1, 0), this.table().defaultIndex("minecraft:honey_block"));
+        }
+        Mover mover = new Mover(this.standing().add(1, 0, 0));
+        mover.slip = 0.8F;
+        this.teleport(mover.feet);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(mover.fall());
+            for (int i = 0; i < 12; i++) {
+                this.send(this.walkOnHoney(mover, slowed));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A step on the ground with forward held, on a block that slows the player as honey does (HoneyBlock::onStandOn 109cdd3e8) or not
+    private PlayerAuthInputPacket walkOnHoney(Mover mover, boolean slows) {
+        PlayerAuthInputPacket input = mover.step(false, false, true, false, false);
+        float kept = slows ? 0.4F + 0.2F * Math.abs(mover.velocity.y) : 1;
+        mover.velocity = mover.velocity.multiply(kept, 1, kept);
+        input.setDelta(Vector3f.from(mover.velocity.x, mover.velocity.y, mover.velocity.z));
+        return input;
+    }
+
     // The server freezes the player (NO_AI) in a bubble column that pushes up and lets it go after 5 inputs. The client zeroes the velocity in each frozen tick, and the column pushes after that, so the first free move goes up by the last push. Not flagged.
     @Test
     void risesInABubbleColumnRightAfterAFreeze() throws Exception {
