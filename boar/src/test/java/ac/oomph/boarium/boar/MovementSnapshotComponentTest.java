@@ -15,7 +15,6 @@ import ac.boar.anticheat.prediction.engine.data.VectorType;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
 import ac.boar.api.anticheat.model.NetworkSession;
-import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
@@ -43,7 +42,6 @@ class MovementSnapshotComponentTest {
     private static final Vector CERTAIN = new Vector(VectorType.VELOCITY, new Vec3(0.1F, 0.2F, 0.3F));
     private static final Vector BEST = new Vector(VectorType.NORMAL, new Vec3(0.4F, 0.5F, 0.6F));
     private static final BoarBlockState IN_BLOCK = blockState();
-    private static final Vector3i ON_POS = Vector3i.from(4, 63, 5);
     private static final ItemData TRIDENT = ItemData.builder().definition(new SimpleItemDefinition("minecraft:trident", 548, false)).count(1).build();
 
     @BeforeAll
@@ -104,7 +102,6 @@ class MovementSnapshotComponentTest {
         player.fluidHeight.put(Fluid.WATER, 0.4F);
 
         player.inBlockState = IN_BLOCK;
-        player.cachedOnPos = ON_POS;
 
         player.prevUsingItemFlag = true;
         player.lastItemUseStateChangeTick = 120;
@@ -149,7 +146,6 @@ class MovementSnapshotComponentTest {
         player.fluidHeight.put(Fluid.LAVA, 0.7F);
 
         player.inBlockState = null;
-        player.cachedOnPos = null;
 
         player.prevUsingItemFlag = false;
         player.lastItemUseStateChangeTick = 999;
@@ -197,7 +193,6 @@ class MovementSnapshotComponentTest {
         assertEquals(Map.of(Fluid.WATER, 0.4F), player.fluidHeight);
 
         assertSame(IN_BLOCK, player.inBlockState);
-        assertEquals(ON_POS, player.cachedOnPos);
 
         assertTrue(player.prevUsingItemFlag);
         assertEquals(120, player.lastItemUseStateChangeTick);
