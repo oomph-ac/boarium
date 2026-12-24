@@ -6018,6 +6018,38 @@ class BoarFlightTest extends BoarSessionBase {
         }
     }
 
+    // A creative player flies down onto the floor with the sneak key, then flies east along the floor for 15 ticks, with that key held or not, and lets go of forward. The distances are the ones of a real client: it is on the ground only in a tick that presses it onto the floor. Not flagged and not corrected.
+    @ParameterizedTest(name = "sneak held {0}: {1}")
+    @CsvSource({"false, 3.9996", "true, 1.4894"})
+    void fliesAlongTheFloorLikeTheClient(boolean sneaks, float distance) throws Exception {
+        this.stand(GameType.CREATIVE);
+        this.abilities(base(Set.of(Ability.MAY_FLY), Set.of(Ability.MAY_FLY)));
+        PlayerAuthInputData[] keys = sneaks ? new PlayerAuthInputData[]{PlayerAuthInputData.WANT_DOWN} : new PlayerAuthInputData[0];
+        Mover mover = new Mover(this.standing());
+        mover.creative = true;
+        List<String> flags = this.flagsWhile(() -> {
+            this.takeOff(mover);
+            while (!mover.onGround) {
+                this.send(mover.fly(false, false, PlayerAuthInputData.WANT_DOWN));
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.fly(false, false, keys));
+            }
+            float from = mover.feet.x;
+            for (int i = 0; i < 15; i++) {
+                this.send(mover.fly(true, false, keys));
+            }
+            assertEquals(distance, mover.feet.x - from, 0.001F);
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.fly(false, false, keys));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
@@ -7746,7 +7778,7 @@ class BoarFlightTest extends BoarSessionBase {
                     this.gravity = 0.08F * Math.signum(dy) * (1 - Math.abs(Math.abs(dy) - (float) Math.sqrt(dy * dy + 0.16F * moved)) / 0.08F);
                 }
             }
-            this.onGround = collided ? dy < 0 : this.onGround && Math.abs(dy) <= 1.0E-5F;
+            this.onGround = collided ? dy < 0 : this.onGround && dy == 0;
             float x = this.feet.x + this.velocity.x;
             float top = (float) this.floor.applyAsDouble(x);
             if (y < top && (this.onGround || flying)) {
