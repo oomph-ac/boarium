@@ -187,6 +187,8 @@ class CheckedVersionsTest {
         };
         Boar.getInstance().getViolationRegistry().register(violationListener);
         Vector3f eyes;
+        // The client goes to its own place in its first input, so Boar does not predict it.
+        onLoop(session, () -> player.lostStateInput = true);
         try {
             // Standing on the floor, then walking east as the client does on a block of friction 0.6: its input times 0.98 at speed 0.1 a tick, and velocity times 0.546 after each tick.
             float x = origin.getX() + 3.5F;
