@@ -5378,7 +5378,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server takes the saddle of a driven horse that has moved, and removes the horse before the next input. The client finds no floor in the cells of the horse, which falls, and puts the player at the rider's body point, on the horse where its last tick left it.
+    // The server takes the saddle of a driven horse that has moved, and removes the horse before the next input. The client finds no floor in the cells of the horse, which falls, and puts the player at the middle of the rider's body, anywhere on the horse's last move.
     @Test
     void putsTheDriverOfAnUnsaddledAndRemovedHorseAtItsSeat() throws Exception {
         Session session = this.spawn();
@@ -5387,7 +5387,9 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f horseAt = Vector3f.from(feet.getX() + 0.5F, feet.getY() + 8, feet.getZ() + 0.5F);
         this.rideASaddledHorse(session, player, horseAt);
         List<BedrockPacket> toClient = new ArrayList<>();
+        Vec3 before = null;
         for (long tick = 6; tick < 12; tick++) {
+            before = onLoop(session, () -> player.mover().position().clone());
             this.toServer(this.horseInput(session, player, feet, tick, false, 0), toClient);
         }
         Vec3 horse = onLoop(session, () -> player.mover().position());
@@ -5402,10 +5404,11 @@ class BoarSessionTest extends BoarSessionBase {
         this.server.send(remove);
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData() == null);
-        // The rider's body point is half its height over its feet.
+        // The middle of the rider's body is half its height over its feet.
         String trace = onLoop(session, () -> player.getMovementTrace().dump(""));
         assertEquals(List.of(horse.x, horse.z), onLoop(session, () -> List.of(player.stateVector.position.x, player.stateVector.position.z)), trace);
-        assertEquals(horse.y + 2.4F + 0.9F + 0.001F, onLoop(session, () -> player.nativeOriginY), 1.0E-5F, trace);
+        assertEquals(before.y + 2.4F + 0.9F + 0.001F, onLoop(session, () -> player.nativeOriginY), 1.0E-5F, trace);
+        assertEquals(horse.y - before.y, onLoop(session, () -> player.drawnMove.y), 1.0E-5F, trace);
         this.assertNothingFailed();
     }
 
