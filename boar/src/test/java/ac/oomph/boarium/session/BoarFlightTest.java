@@ -9,6 +9,7 @@ import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.geyser.BoarChunk;
 import ac.boar.anticheat.util.math.Box;
 import ac.boar.anticheat.util.math.Vec3;
+import ac.boar.anticheat.util.reach.PositionInterpolator;
 import ac.oomph.boarium.boar.TestBoar;
 import ac.oomph.boarium.protocol.Definitions;
 import ac.oomph.boarium.server.packet.Flush;
@@ -60,6 +61,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetHealthPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateAbilitiesPacket;
@@ -3977,6 +3979,170 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A player with Levitation dies in the air, and its client sends no input until the server's RespawnPacket puts it back into the world. With the health still at 0 then, the client takes away its effects and ends its glide, and the player falls. With the health up before the RespawnPacket it keeps the effects, and rises. Not flagged.
+    @ParameterizedTest(name = "the health comes before the RespawnPacket: {0}")
+    @ValueSource(booleans = {false, true})
+    void respawnsWithTheEffectsTheClientKeeps(boolean healthFirst) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            if (!healthFirst) {
+                this.send(mover.glide(0, 0.08F, PlayerAuthInputData.START_GLIDING));
+                for (int i = 0; i < 4; i++) {
+                    this.send(mover.glide(0, 0.08F));
+                }
+            }
+            this.effect(24, 0);
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            awaitOnLoop(this.session, this.player::isDead);
+            UpdateAttributesPacket health = new UpdateAttributesPacket();
+            health.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            health.setAttributes(List.of(new AttributeData("minecraft:health", 0, 20, 20, 20)));
+            if (healthFirst) {
+                this.server.send(health);
+            }
+            this.server.send(respawn(top));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(RespawnPacket.class);
+            awaitOnLoop(this.session, () -> !this.player.isDead());
+            Vec3 feet = top;
+            float velocity = 0;
+            for (int i = 0; i < 8; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = (healthFirst ? velocity + (0.05F - velocity) * 0.2F : velocity - 0.08F) * 0.98F;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server sends a walking or jumping player a RespawnPacket for a place on the floor or 10 blocks up, alone or with a MovePlayerPacket of the mode RESPAWN behind it as Geyser does. The client is there at once and walks on from rest, on the ground or in the air as before unless the MovePlayerPacket says otherwise. The distances are a real client's, but for the jump, which nobody measured. Not flagged.
+    @ParameterizedTest(name = "{0} blocks up, with a MovePlayerPacket: {1}, in a jump: {2}")
+    @CsvSource({"0, false, false, 0.1372 0.3493 0.6023 0.8777", "10, false, false, 0.1372 0.3493 0.4847 0.6276", "0, true, false, 0.0196 0.0570 0.2283 0.4590", "10, true, false, 0.0196 0.0570 0.1107 0.1791", "10, false, true, 0.0196 0.0570 0.1107 0.1791"})
+    void walksOnFromWhereARespawnPacketPutsIt(int up, boolean move, boolean jump, String distances) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.attributes(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.14F, 0, Float.MAX_VALUE, 0.14F, List.of()));
+        Mover mover = new Mover(this.standing());
+        mover.speed = 0.14F;
+        Vec3 place = this.standing().add(0, up, 0);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, jump && i == 0));
+            }
+            RespawnPacket respawn = respawn(place);
+            this.server.send(respawn);
+            if (move) {
+                MovePlayerPacket same = new MovePlayerPacket();
+                same.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                same.setMode(MovePlayerPacket.Mode.RESPAWN);
+                same.setPosition(respawn.getPosition());
+                same.setRotation(Vector3f.ZERO);
+                this.server.send(same);
+                mover.onGround = false;
+            }
+            this.server.send(new Flush());
+            if (move) {
+                this.answerLatencyAfter(MovePlayerPacket.class);
+            } else {
+                this.answerLatencyAfter(RespawnPacket.class);
+            }
+            awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
+            mover.feet = place;
+            mover.velocity = Vec3.ZERO;
+            for (String distance : distances.split(" ")) {
+                this.send(mover.step(false, false, true, false, false));
+                assertEquals(Float.parseFloat(distance), mover.feet.x - place.x, 1.0E-4F);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server puts the player into the world at these feet.
+    private static RespawnPacket respawn(Vec3 feet) {
+        RespawnPacket respawn = new RespawnPacket();
+        respawn.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        respawn.setState(RespawnPacket.State.SERVER_READY);
+        respawn.setPosition(Vector3f.from(feet.x, feet.y + EYES, feet.z));
+        return respawn;
+    }
+
+    // The player starves to death. Its client starts over with full food, so it can sprint. Not flagged.
+    @Test
+    void sprintsAfterItStarved() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Mover mover = new Mover(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.attributes(new AttributeData("minecraft:player.hunger", 0, 20, 0, 20), new AttributeData("minecraft:health", 0, 20, 0, 20));
+            this.server.send(respawn(mover.feet));
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 20, 20));
+            for (int i = 0; i < 8; i++) {
+                PlayerAuthInputPacket input = mover.step(false, false, true, true, false);
+                if (i == 0) {
+                    input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+                }
+                this.send(input);
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player dies while it swims, and the server puts it back into the same water. Its client no longer swims, so it sinks. Not flagged.
+    @Test
+    void sinksAfterItDiedInASwim() throws Exception {
+        Vec3 start = this.swimInALane(0).feet;
+        List<String> flags = this.flagsWhile(() -> {
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            this.server.send(respawn(start));
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 20, 20));
+            Vec3 feet = start;
+            float velocity = 0;
+            for (int i = 0; i < 10; i++) {
+                feet = feet.add(0, velocity, 0);
+                velocity = velocity * 0.8F - 0.005F;
+                this.send(this.at(feet, new Vec3(0, velocity, 0)));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A dead player's client sends no input. A player that sends some all the same may only claim to stand still, also after a knock-back.
+    @Test
+    void doesNotMoveWhileDead() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 top = this.standing().add(0, 10, 0);
+        this.teleport(top);
+        List<String> flags = this.flagsWhile(() -> {
+            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            for (int i = 0; i < 6; i++) {
+                if (i == 3) {
+                    this.knock(Vector3f.from(0.4F, 0.4F, 0));
+                }
+                this.send(this.at(top, Vec3.ZERO));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertFalse(this.flagsWhile(() -> {
+            this.send(this.at(top.add(0.3F, 0, 0), Vec3.ZERO));
+            return null;
+        }).isEmpty());
+        this.assertNothingFailed();
+    }
+
     // ---- mitigations off ----
 
     // With mitigations off a player who may not fly claims a velocity of 1 block east on the floor, and moves by it each tick. Boar takes the claimed velocity only up to its own, so the moves are flagged, and Boar's velocity stays its own.
@@ -4569,6 +4735,19 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(packet);
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateAttributesPacket.class);
+    }
+
+    // The server sets the player's health, by a SetHealthPacket or by its attribute, and the client answers.
+    private void health(int health, boolean setHealth) throws Exception {
+        if (!setHealth) {
+            this.attributes(new AttributeData("minecraft:health", 0, 20, health, 20));
+            return;
+        }
+        SetHealthPacket packet = new SetHealthPacket();
+        packet.setHealth(health);
+        this.server.send(packet);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetHealthPacket.class);
     }
 
     private void walkJumpAndFly(Mover mover) throws Exception {
@@ -5511,23 +5690,133 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The respawn of a player that died in its bed gets it up at once, also when the server's data does not say so.
-    @Test
-    void getsUpAtItsRespawn() throws Exception {
+    // A player presses W some ticks after it gets up beside its bed. One tick after, it steps as on the ground, two ticks after as in the air, and later as on the ground. Not flagged.
+    @ParameterizedTest(name = "{0} ticks after")
+    @ValueSource(ints = {1, 2, 3})
+    void walksFromBesideItsBed(int first) throws Exception {
         Vector3i head = this.bedOnTheFloor();
         this.sleep((byte) 2, head);
         List<String> flags = this.flagsWhile(() -> {
             this.send(this.at(inBed(head), Vec3.ZERO));
-            this.attributes(new AttributeData("minecraft:health", 0, 20, 0, 20));
+            this.sleep((byte) 0, null);
+            Mover mover = this.gotUp(head.add(-1, 0, 0));
+            mover.wall = head.getX();
+            mover.wallTakesSpeed = true;
+            this.send(mover.fall());
+            mover.onGround = true;
+            for (int i = 1; i < 8; i++) {
+                this.send(mover.step(false, false, i >= first, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server moves a living player from its bed to the floor over 3 ticks. It sleeps on there. Not flagged.
+    @ParameterizedTest(name = "{0} blocks away")
+    @ValueSource(ints = {2, 3})
+    void sleepsOnWhileTheServerMovesIt(int z) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
             this.send(this.at(inBed(head), Vec3.ZERO));
+            Vec3 to = new Vec3(head.getX() + 0.5F, head.getY() + 0.01F, head.getZ() + z + 0.5F);
+            this.server.send(move(to, MovePlayerPacket.Mode.NORMAL));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovePlayerPacket.class);
+            Vec3 feet = inBed(head);
+            for (int steps = 3; steps > 0; steps--) {
+                feet = PositionInterpolator.step(feet, to, steps);
+                this.send(this.at(feet, Vec3.ZERO));
+            }
+            for (int i = 0; i < 4; i++) {
+                this.send(this.at(to, Vec3.ZERO));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(onLoop(this.session, () -> this.player.sleep.isAsleep()));
+        this.assertNothingFailed();
+    }
+
+    // A living player sleeps on where a RespawnPacket puts it, on the floor beside its bed or away from it, and gets up beside its bed.
+    @ParameterizedTest(name = "{0} {1} from its bed")
+    @CsvSource({"0, 3", "0, 2", "-1, 1", "2, 0"})
+    void sleepsOnAtARespawnPacketWhileItLives(int x, int z) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(inBed(head), Vec3.ZERO));
+            Vec3 to = new Vec3(head.getX() + x + 0.5F, head.getY() + 0.01F, head.getZ() + z + 0.5F);
+            this.server.send(respawn(to));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(RespawnPacket.class);
+            for (int i = 0; i < 5; i++) {
+                this.send(this.at(to, Vec3.ZERO));
+            }
+            assertTrue(onLoop(this.session, () -> this.player.sleep.isAsleep()));
+            this.sleep((byte) 0, null);
+            Mover mover = this.gotUp(head.add(-1, 0, 0));
+            this.send(mover.fall());
+            for (int k = 0; k < 5; k++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The server ends the sleep of a living player and sends a RespawnPacket in one batch. The client gets up in its next tick, so it ends beside its bed and not where the packet put it.
+    @ParameterizedTest(name = "the end of the sleep comes first: {0}")
+    @ValueSource(booleans = {false, true})
+    void getsUpBesideItsBedAfterARespawnPacket(boolean endFirst) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(inBed(head), Vec3.ZERO));
+            BedrockPacket respawn = respawn(inBed(head).add(0, 0, 3));
+            if (endFirst) {
+                this.server.send(playerFlags((byte) 0));
+                this.server.send(respawn);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(RespawnPacket.class);
+            } else {
+                this.server.send(respawn);
+                this.sleep((byte) 0, null);
+            }
+            Mover mover = this.gotUp(head.add(-1, 0, 0));
+            this.send(mover.fall());
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // A player dies in its bed. The client gets it up at once, whatever the server's data says. It goes on from where the RespawnPacket puts it, also when its health comes back before that packet.
+    @ParameterizedTest(name = "the health comes before the RespawnPacket: {0}, in a SetHealthPacket: {1}")
+    @CsvSource({"false, false", "true, false", "true, true"})
+    void getsUpAtItsRespawn(boolean healthFirst, boolean setHealth) throws Exception {
+        Vector3i head = this.bedOnTheFloor();
+        this.sleep((byte) 2, head);
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(inBed(head), Vec3.ZERO));
+            this.health(0, setHealth);
             Mover mover = new Mover(new Vec3(head.getX() + 0.5F, head.getY(), head.getZ() + 2.5F));
             mover.velocity = Vec3.ZERO;
-            RespawnPacket respawn = new RespawnPacket();
-            respawn.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-            respawn.setPosition(Vector3f.from(mover.feet.x, mover.feet.y + EYES, mover.feet.z));
-            respawn.setState(RespawnPacket.State.SERVER_READY);
-            this.server.send(respawn);
-            this.attributes(new AttributeData("minecraft:health", 0, 20, 20, 20));
+            if (healthFirst) {
+                this.health(20, setHealth);
+                this.server.send(respawn(mover.feet));
+                this.server.send(new Flush());
+                this.answerLatencyAfter(RespawnPacket.class);
+            } else {
+                this.server.send(respawn(mover.feet));
+                this.health(20, setHealth);
+            }
             for (int i = 0; i < 8; i++) {
                 this.send(mover.step(false, false, i > 2, false, false));
             }
