@@ -5345,6 +5345,72 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player's speed changes between an input that Boar corrects and the client's answer: the server sends a speed or an effect, or the player stops its sprint. Boar sends the old speed with the correction, and the client keeps its new one, since it had the old one at that tick. Not flagged or corrected again.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"speed, 0.2", "Speed II, 0.14", "end of Speed II, 0.1", "end of the sprint, 0.1"})
+    void keepsASpeedThatChangesWhileACorrectionIsOnItsWay(String change, float after) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean sprints = change.equals("end of the sprint");
+        if (change.equals("end of Speed II")) {
+            this.effect(1, 1);
+        }
+        Mover mover = new Mover(this.standing());
+        mover.speed = change.equals("end of Speed II") ? 0.14F : 0.1F;
+        for (int i = 0; i < 5; i++) {
+            PlayerAuthInputPacket input = mover.step(false, false, true, sprints, false);
+            if (sprints && i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            this.send(input);
+        }
+
+        List<BedrockPacket> unanswered = new ArrayList<>();
+        if (change.equals("speed")) {
+            UpdateAttributesPacket speed = new UpdateAttributesPacket();
+            speed.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            speed.setAttributes(List.of(new AttributeData("minecraft:movement", 0, Float.MAX_VALUE, 0.2F, 0, Float.MAX_VALUE, 0.2F, List.of())));
+            this.server.send(speed);
+        } else if (!sprints) {
+            MobEffectPacket effect = new MobEffectPacket();
+            effect.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+            effect.setEvent(change.equals("Speed II") ? MobEffectPacket.Event.ADD : MobEffectPacket.Event.REMOVE);
+            effect.setEffectId(1);
+            effect.setAmplifier(1);
+            effect.setDuration(600);
+            this.server.send(effect);
+        }
+        this.server.send(new Flush());
+        if (!sprints) {
+            unanswered.addAll(this.latencyAfter(change.equals("speed") ? UpdateAttributesPacket.class : MobEffectPacket.class));
+        }
+        PlayerAuthInputPacket wrong = mover.step(false, false, true, sprints, false);
+        wrong.setPosition(wrong.getPosition().add(0, 0, 1));
+        this.sendHolding(wrong);
+        unanswered.addAll(this.toClientUntilAFence());
+        assertTrue(unanswered.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), unanswered.toString());
+        if (sprints) {
+            PlayerAuthInputPacket stop = mover.step(false, false, true, false, false);
+            stop.getInputData().add(PlayerAuthInputData.STOP_SPRINTING);
+            this.sendHolding(stop);
+        }
+
+        List<String> flags = this.flagsWhile(() -> {
+            for (BedrockPacket packet : unanswered) {
+                if (packet instanceof NetworkStackLatencyPacket latency && latency.isFromServer()) {
+                    this.answer(latency);
+                }
+            }
+            mover.speed = after;
+            for (int i = 0; i < 10; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // ---- no gravity ----
 
     // The server turns the player's gravity off. The player walks, jumps and rises by the same height in every input, and falls once the server turns the gravity on again. Not flagged.
