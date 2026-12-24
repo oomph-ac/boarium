@@ -3,6 +3,7 @@ package ac.oomph.boarium.session;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.compensated.world.base.CompensatedWorld;
 import ac.boar.anticheat.data.effect.Effect;
+import ac.boar.anticheat.data.inventory.UnknownItem;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
@@ -593,6 +594,68 @@ class BoarFlightTest extends BoarSessionBase {
             this.send(mover.toggle(true, false, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.JUMPING, PlayerAuthInputData.JUMP_DOWN, PlayerAuthInputData.STOP_GLIDING));
             for (int i = 0; i < 6; i++) {
                 this.send(mover.fly(true, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player glides, and the server changes its elytra. The client stops the glide by itself when it is gone or broken. A client that glides on then is corrected, but not when Boar does not know the item.
+    @ParameterizedTest(name = "{0}, stops {1}")
+    @CsvSource({"gone, true", "gone, false", "broken, true", "broken, false", "nearly broken, false", "unknown, false"})
+    void glidesOnlyWithAnElytraThatIsNotBroken(String elytra, boolean stops) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.glide());
+            }
+            this.wear(ItemData.AIR, elytra.equals("gone") ? ItemData.AIR : ItemData.builder().definition(ELYTRA).count(1).tag(NbtMap.builder().putInt("Damage", elytra.equals("broken") ? 431 : 430).build()).build(), ItemData.AIR, ItemData.AIR);
+            if (elytra.equals("unknown")) {
+                onLoop(this.session, () -> {
+                    this.player.compensatedInventory.armorContainer.set(1, UnknownItem.of(1));
+                    return null;
+                });
+            }
+            for (int i = 0; i < 3; i++) {
+                this.send(!stops ? mover.glide() : i == 0 ? mover.step(false, false, false, false, false, PlayerAuthInputData.STOP_GLIDING) : mover.fall());
+            }
+            return null;
+        });
+        assertEquals(stops || elytra.equals("nearly broken") || elytra.equals("unknown"), flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
+    // The server gives a falling player the GLIDING flag. With an elytra on it glides, though its client names no START_GLIDING. Without one the client stops the glide in its next input, before the move (measured on a real client).
+    @ParameterizedTest(name = "elytra {0}")
+    @ValueSource(booleans = {true, false})
+    void glidesWhenTheServerSaysSoOnlyWithAnElytra(boolean elytra) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        if (elytra) {
+            this.elytra();
+        }
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION, EntityFlag.GLIDING);
+            for (int i = 0; i < 6; i++) {
+                this.send(elytra ? mover.glide() : i == 0 ? mover.step(false, false, false, false, false, PlayerAuthInputData.STOP_GLIDING) : mover.fall());
             }
             return null;
         });
@@ -4896,6 +4959,7 @@ class BoarFlightTest extends BoarSessionBase {
             }
         }
         switch (place) {
+            case "glide" -> this.elytra();
             case "Slow Falling" -> this.effect(27, 0);
             case "start of a flight" -> this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
             case "flight", "stop of a flight" -> this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY, Ability.FLYING)));
@@ -7976,12 +8040,7 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The server puts an elytra in the player's armour, and the client answers.
     private void elytra() throws Exception {
-        InventoryContentPacket armor = new InventoryContentPacket();
-        armor.setContainerId(ContainerId.ARMOR);
-        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
-        this.server.send(armor);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.wear(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR);
     }
 
     // The server gives the player this effect, and the client answers.
