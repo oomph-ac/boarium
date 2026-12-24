@@ -38,6 +38,7 @@ import org.cloudburstmc.protocol.bedrock.data.SubChunkRequestResult;
 import org.cloudburstmc.protocol.bedrock.data.command.CommandPermission;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
 import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataType;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
@@ -78,6 +79,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -5917,6 +5919,46 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         assertEquals(mover.wall - halfWidth, mover.feet.x);
+        this.assertNothingFailed();
+    }
+
+    // The server makes the player small, and the client has that before Boar's correction of an earlier input. The client plays its ticks again from the corrected one, and is small after it only when Boar's packet for that tick names the size too. The player walks under a block over the floor that only the small box fits under. Not corrected again.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"HEIGHT, 0.6, 0.3", "SCALE, 0.5, 0.15"})
+    void staysSmallWhenACorrectionWasOnItsWay(String name, float value, float halfWidth) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.actorFlags(EntityFlag.HAS_GRAVITY, EntityFlag.HAS_COLLISION);
+        this.put(this.feet.add(2, 1, 0));
+        Mover mover = new Mover(this.standing());
+        this.send(mover.step(false, false, false, false, false));
+
+        EntityDataType<Float> type = name.equals("SCALE") ? EntityDataTypes.SCALE : EntityDataTypes.HEIGHT;
+        SetEntityDataPacket small = new SetEntityDataPacket();
+        small.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        small.getMetadata().putType(type, value);
+        this.server.send(small);
+        this.server.send(new Flush());
+        List<BedrockPacket> unanswered = new ArrayList<>(this.latencyAfter(SetEntityDataPacket.class));
+        PlayerAuthInputPacket wrong = mover.step(false, false, false, false, false);
+        wrong.setPosition(wrong.getPosition().add(0, 0, 1));
+        this.sendHolding(wrong);
+        List<BedrockPacket> corrected = this.toClientUntilAFence();
+        assertTrue(corrected.stream().anyMatch(CorrectPlayerMovePredictionPacket.class::isInstance), corrected.toString());
+        unanswered.addAll(corrected);
+        this.answerLatencies(unanswered);
+
+        if (corrected.stream().anyMatch(packet -> packet instanceof SetEntityDataPacket data && Objects.equals(data.getMetadata().get(type), value))) {
+            mover.halfWidth = halfWidth;
+        } else {
+            mover.wall = this.feet.getX() + 2;
+            mover.wallTakesSpeed = true;
+        }
+        this.toClient();
+        for (int i = 0; i < 25; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        assertTrue(mover.feet.x > this.feet.getX() + 3, mover.feet.toString());
         this.assertNothingFailed();
     }
 
