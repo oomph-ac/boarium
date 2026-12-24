@@ -4,7 +4,9 @@ import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.compensated.world.base.CompensatedWorld;
 import ac.boar.anticheat.data.effect.Effect;
 import ac.boar.anticheat.data.inventory.UnknownItem;
+import ac.boar.anticheat.entity.component.ActorHeadInWaterFlagComponent;
 import ac.boar.anticheat.entity.component.OnGroundFlagComponent;
+import ac.boar.anticheat.entity.component.WasInWaterFlagComponent;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.util.MathUtil;
 import ac.boar.anticheat.util.geyser.BoarChunk;
@@ -2211,6 +2213,58 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player swims east into lava. In the first tick that its box touches the lava it stops its swim, and moves on as in lava (measured on a real client). Not flagged and not corrected.
+    @Test
+    void stopsItsSwimInLava() throws Exception {
+        Swimmer swimmer = this.swimInALane(0);
+        swimmer.lava = GenericMath.floor(swimmer.feet.x) + 3;
+        for (int x = 0; x < 6; x++) {
+            for (int y = -1; y <= 2; y++) {
+                this.put(Vector3f.from(swimmer.lava + x, swimmer.feet.y + y, swimmer.feet.z).toInt(), this.table().defaultIndex("minecraft:lava"));
+            }
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 40; i++) {
+                this.send(swimmer.swim(false));
+            }
+            return null;
+        });
+        assertTrue(swimmer.feet.x > swimmer.lava);
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player sinks in lava with its head in the water over it, and holds forward and the sprint. The client sends START_SWIMMING again and again, since its head is in water, moves as in lava also in that input, and stops the swim in the next one (measured on a real client). Not flagged and not corrected.
+    @Test
+    void startsNoSwimOutOfLava() throws Exception {
+        Swimmer swimmer = this.swimInALane(0);
+        for (int x = -1; x < 5; x++) {
+            for (int y = 0; y < 2; y++) {
+                for (int z = -1; z < 2; z++) {
+                    this.put(this.feet.add(x, y, z), this.table().defaultIndex("minecraft:lava"));
+                }
+            }
+        }
+        this.size(0.6F, 1.8F);
+        swimmer.feet = this.standing().add(0, 1.2F, 0);
+        swimmer.lava = swimmer.feet.x - 1;
+        swimmer.swims = false;
+        this.teleport(swimmer.feet, PlayerAuthInputData.STOP_SWIMMING);
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 4; i++) {
+                this.send(swimmer.swim(false));
+                this.send(swimmer.swim(false, PlayerAuthInputData.START_SWIMMING));
+                this.send(swimmer.swim(false, PlayerAuthInputData.STOP_SPRINTING, PlayerAuthInputData.STOP_SWIMMING));
+                swimmer.sprints = false;
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player in a lane of still water to the east, in boots with this level of Depth Strider or without for 0, where it sprints and starts to swim
     private Swimmer swimInALane(int depthStrider) throws Exception {
         this.stand(GameType.SURVIVAL);
@@ -2251,6 +2305,8 @@ class BoarFlightTest extends BoarSessionBase {
         private final int depthStrider;
         private float velocity, fall;
         private boolean sprints, swims = true;
+        // Lava is from this X on
+        private float lava = Float.MAX_VALUE;
 
         private Swimmer(Vec3 feet, int depthStrider) {
             this.feet = feet;
@@ -2261,17 +2317,22 @@ class BoarFlightTest extends BoarSessionBase {
         private PlayerAuthInputPacket swim(boolean boost, PlayerAuthInputData... keys) {
             float level = this.depthStrider * 0.5F;
             float push = boost ? 0.02F * 2 * (this.depthStrider / 3F * 0.3F + 0.7F) : 0.02F + (0.13F - 0.02F) * level / 3;
+            boolean inLava = this.feet.x + 0.2F >= this.lava, stops = inLava && this.swims;
             this.velocity += 0.98F * push;
             this.feet = this.feet.add(this.velocity, this.fall, 0);
-            this.swims &= !List.of(keys).contains(PlayerAuthInputData.STOP_SWIMMING);
-            this.fall = this.swims ? 0 : this.fall * 0.8F - 0.005F;
-            this.velocity *= boost ? 0.9F : 0.9F + (0.54600006F - 0.9F) * (level / 3);
+            this.swims &= !inLava && !List.of(keys).contains(PlayerAuthInputData.STOP_SWIMMING);
+            this.fall = inLava ? this.fall * 0.5F - 0.02F : this.swims ? 0 : this.fall * 0.8F - 0.005F;
+            this.velocity *= inLava ? 0.5F : boost ? 0.9F : 0.9F + (0.54600006F - 0.9F) * (level / 3);
             PlayerAuthInputPacket input = BoarFlightTest.this.at(this.feet, new Vec3(this.velocity, this.fall, 0));
             input.getInputData().addAll(List.of(PlayerAuthInputData.UP, PlayerAuthInputData.SPRINTING, PlayerAuthInputData.SPRINT_DOWN));
             input.getInputData().addAll(List.of(keys));
             if (!this.sprints) {
                 this.sprints = true;
                 input.getInputData().add(PlayerAuthInputData.START_SPRINTING);
+            }
+            if (stops) {
+                this.sprints = false;
+                input.getInputData().addAll(List.of(PlayerAuthInputData.STOP_SPRINTING, PlayerAuthInputData.STOP_SWIMMING));
             }
             input.setMotion(Vector2f.from(0, 1));
             input.setRawMoveVector(Vector2f.from(0, 1));
@@ -5172,15 +5233,18 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player has fallen 4 blocks and moves down by 0.3. Air and a spin without a hit leave the fall distance. A hit, water, a climb and the start of a flight end it before the move, lava halves it and a slow glide sets it to 1. A flight, scaffolding and Slow Falling end it after the move.
+    // The player has fallen 4 blocks and moves down by 0.3. Air and a spin without a hit leave the fall distance. A hit, water, a climb and the start of a flight end it before the move, lava halves it, also with water beside it, and a slow glide sets it to 1. A flight, scaffolding and Slow Falling end it after the move.
     @ParameterizedTest(name = "{0}")
-    @CsvSource({"air,4,true", "spin,4,true", "spin with two hits,0,true", "minecraft:water,0,true", "minecraft:lava,2,true", "glide,1,true", "flight,0,false", "start of a flight,0,true", "stop of a flight,0,false", "minecraft:vine,0,true", "minecraft:scaffolding,0,false", "Slow Falling,0,false"})
+    @CsvSource({"air,4,true", "spin,4,true", "spin with two hits,0,true", "minecraft:water,0,true", "minecraft:lava,2,true", "lava beside water,2,true", "glide,1,true", "flight,0,false", "start of a flight,0,true", "stop of a flight,0,false", "minecraft:vine,0,true", "minecraft:scaffolding,0,false", "Slow Falling,0,false"})
     void endsAFall(String place, float before, boolean movesAfter) throws Exception {
         this.stand(GameType.SURVIVAL);
-        Vec3 feet = this.standing().add(0, 10.5F, 0);
-        if (place.startsWith("minecraft:")) {
-            for (int y = 9; y < 13; y++) {
+        Vec3 feet = this.standing().add(0, 10.5F, place.equals("lava beside water") ? 0.5F : 0);
+        for (int y = 9; y < 13; y++) {
+            if (place.startsWith("minecraft:")) {
                 this.put(this.feet.add(0, y, 0), this.table().defaultIndex(place));
+            } else if (place.equals("lava beside water")) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:lava"));
+                this.put(this.feet.add(0, y, 1), this.table().defaultIndex("minecraft:water"));
             }
         }
         switch (place) {
@@ -5353,17 +5417,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player sneaks east on the floor of a lava pool, or a water pool. Lava does not lift the slowdown, and water does. Not flagged.
-    @ParameterizedTest(name = "in {0}")
-    @CsvSource({"minecraft:lava, 0.3, 0.5", "minecraft:water, 1, 0.8"})
-    void sneaksInALiquid(String liquid, float slowdown, float kept) throws Exception {
+    // The player sneaks east on the floor of a lava pool, a water pool, or a pool with lava on one side of it and water on the other. Lava does not lift the slowdown, and water does, but not with lava beside it. Not flagged.
+    @ParameterizedTest(name = "in {0} and {1}")
+    @CsvSource({"minecraft:lava, minecraft:lava, 0.3, 0.5", "minecraft:water, minecraft:water, 1, 0.8", "minecraft:lava, minecraft:water, 0.3, 0.5"})
+    void sneaksInALiquid(String north, String south, float slowdown, float kept) throws Exception {
         this.stand(GameType.SURVIVAL);
         for (int x = -1; x < 4; x++) {
-            for (int z = -1; z < 2; z++) {
-                this.put(this.feet.add(x, 0, z), this.table().defaultIndex(liquid));
+            for (int z = -1; z < 3; z++) {
+                this.put(this.feet.add(x, 0, z), this.table().defaultIndex(z < 1 ? north : south));
             }
         }
-        Vec3 start = this.standing();
+        Vec3 start = this.standing().add(0, 0, 0.5F);
         this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
             Vec3 feet = start;
@@ -5384,6 +5448,23 @@ class BoarFlightTest extends BoarSessionBase {
             }
             return null;
         });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player stands in lava with its head in water. It is not in water, but its eyes are under it.
+    @Test
+    void standsInLavaWithItsHeadInWater() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:lava"));
+        this.put(this.feet.add(0, 1, 0), this.table().defaultIndex("minecraft:water"));
+        this.teleport(this.standing());
+        List<String> flags = this.flagsWhile(() -> {
+            this.send(this.at(this.standing(), new Vec3(0, -0.02F, 0)));
+            return null;
+        });
+        assertFalse(onLoop(this.session, () -> this.player.entityContext.hasComponent(WasInWaterFlagComponent.TYPE)));
+        assertTrue(onLoop(this.session, () -> this.player.entityContext.hasComponent(ActorHeadInWaterFlagComponent.TYPE)));
         assertEquals(List.of(), flags);
         this.assertNothingFailed();
     }
