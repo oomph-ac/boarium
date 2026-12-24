@@ -2049,14 +2049,15 @@ class BoarSessionTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    @Test
-    void glidesWithTheElytraTheServerGives() throws Exception {
+    @ParameterizedTest(name = "damage {0}")
+    @ValueSource(ints = {0, 430, 431})
+    void glidesWithTheElytraTheServerGivesUntilItIsBroken(int damage) throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.readItemsOnTheClient();
         InventoryContentPacket armor = new InventoryContentPacket();
         armor.setContainerId(ContainerId.ARMOR);
-        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
+        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).tag(NbtMap.builder().putInt("Damage", damage).build()).build(), ItemData.AIR, ItemData.AIR));
         this.server.send(armor);
         this.server.send(new Flush());
         this.answerLatencyAfter(InventoryContentPacket.class);
@@ -2067,7 +2068,7 @@ class BoarSessionTest extends BoarSessionBase {
         input.getInputData().add(PlayerAuthInputData.START_GLIDING);
         this.client.session.get().sendPacket(input);
         awaitOnLoop(session, () -> RECORDER.received.contains(PlayerAuthInputPacket.class));
-        assertTrue(onLoop(session, () -> player.actorDataFlag.has(EntityFlag.GLIDING)));
+        assertEquals(damage < 431, onLoop(session, () -> player.actorDataFlag.has(EntityFlag.GLIDING)));
         this.assertNothingFailed();
     }
 
@@ -12605,6 +12606,31 @@ class BoarSessionTest extends BoarSessionBase {
         awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
         assertEquals(List.of("minecraft:elytra", true, true), onLoop(session, () -> List.of(player.compensatedInventory.inventoryContainer.get(6).getData().getDefinition().getIdentifier(),
                 player.compensatedInventory.armorContainer.get(1).isEmpty(), player.compensatedInventory.armorContainer.getBacking(1).isEmpty())));
+        this.assertNothingFailed();
+    }
+
+    // The player puts on an elytra, and the server's response names another damage than Boar's, as after a repair. The client takes it (SparseContainerClient::tryPushSlotPrediction 1093c1c64), so it can glide with an elytra that is not broken any more.
+    @ParameterizedTest(name = "damage {0}, then {1}")
+    @CsvSource({"431, 0", "0, 431"})
+    void glidesByTheDamageOfTheResponse(int had, int has) throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = this.inSurvival(session);
+        this.giveAndAcknowledge(session, player, 6, ItemData.builder().definition(ELYTRA).count(1).tag(NbtMap.builder().putInt("Damage", had).build()).usingNetId(true).netId(30).build());
+        this.openTheInventory(session, player);
+        this.client.session.get().sendPacket(request(-3, new PlaceAction(1, slotData(6, 30), containerSlot(ContainerSlotType.ARMOR, 1))));
+        this.client.session.get().sendPacket(hold(0));
+        while (!(this.server.await() instanceof MobEquipmentPacket)) {
+            // The request.
+        }
+        ItemStackResponsePacket accepted = new ItemStackResponsePacket();
+        accepted.getEntries().add(new ItemStackResponse(ItemStackResponseStatus.OK, -3, List.of(
+                new ItemStackResponseContainer(ContainerSlotType.HOTBAR, List.of(new ItemStackResponseSlot(6, 6, 0, 0, "", 0, "")), new FullContainerName(ContainerSlotType.HOTBAR, null)),
+                new ItemStackResponseContainer(ContainerSlotType.ARMOR, List.of(new ItemStackResponseSlot(1, 1, 1, 31, "", has, "")), new FullContainerName(ContainerSlotType.ARMOR, null)))));
+        this.server.send(accepted);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(ItemStackResponsePacket.class);
+        awaitOnLoop(session, () -> player.compensatedInventory.pendingRequests.isEmpty());
+        assertEquals(List.of(has, has < 431), onLoop(session, () -> List.of(player.compensatedInventory.armorContainer.get(1).getData().getTag().getInt("Damage"), player.canGlide())));
         this.assertNothingFailed();
     }
 
