@@ -578,6 +578,8 @@ class BedrockStateTest {
         assertBoxes(shelf.findCollision(player, POS, Box.EMPTY, false), 8, 64, 7, 9, 64.5F, 8);
         // At X 8 and Z 10 it is -0.25 and 0.05.
         assertBoxes(shelf.findCollision(player, Vector3i.from(8, 64, 10), Box.EMPTY, false), 7, 64, 10, 8, 64.5F, 11);
+        // The one box of the block moves by the offset itself.
+        assertBoxes(List.of(shelf.collisionShape(player, POS)), 8.116667F, 64, 7.9833336F, 9.116667F, 64.5F, 8.983333F);
         // A filter by the player's box looks at the moved box.
         assertTrue(shelf.findCollision(player, POS, new Box(8, 64, 8.5F, 9, 65, 9), true).isEmpty());
         assertBoxes(shelf.findCollision(player, POS, new Box(8, 64, 7.5F, 9, 65, 7.9F), true), 8, 64, 7, 9, 64.5F, 8);
