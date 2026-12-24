@@ -599,6 +599,35 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The player glides, and the server takes its elytra away or breaks it. The client stops the glide by itself. A client that glides on is corrected.
+    @ParameterizedTest(name = "damage {0}, stops {1}")
+    @CsvSource({"-1, true", "-1, false", "431, true", "431, false", "430, false"})
+    void glidesOnlyWithAnElytraThatIsNotBroken(int damage, boolean stops) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.elytra();
+        Vec3 top = this.standing().add(0, 40, 0);
+        this.teleport(top);
+        Mover mover = new Mover(top);
+        mover.velocity = Vec3.ZERO;
+        mover.onGround = false;
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.fall());
+            }
+            this.send(mover.glide(PlayerAuthInputData.START_GLIDING));
+            for (int i = 0; i < 3; i++) {
+                this.send(mover.glide());
+            }
+            this.wear(ItemData.AIR, damage < 0 ? ItemData.AIR : ItemData.builder().definition(ELYTRA).count(1).tag(NbtMap.builder().putInt("Damage", damage).build()).build(), ItemData.AIR, ItemData.AIR);
+            for (int i = 0; i < 3; i++) {
+                this.send(!stops ? mover.glide() : i == 0 ? mover.step(false, false, false, false, false, PlayerAuthInputData.STOP_GLIDING) : mover.fall());
+            }
+            return null;
+        });
+        assertEquals(stops || damage == 430, flags.isEmpty(), flags.toString());
+        this.assertNothingFailed();
+    }
+
     // The player flies east, then stops with forward held: the stop tick's travel is still the flight's, without the vertical control. Then it falls east. Not flagged.
     @Test
     void stopsWithForwardInTheClientsOrder() throws Exception {
@@ -7768,12 +7797,7 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The server puts an elytra in the player's armour, and the client answers.
     private void elytra() throws Exception {
-        InventoryContentPacket armor = new InventoryContentPacket();
-        armor.setContainerId(ContainerId.ARMOR);
-        armor.setContents(List.of(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR));
-        this.server.send(armor);
-        this.server.send(new Flush());
-        this.answerLatencyAfter(InventoryContentPacket.class);
+        this.wear(ItemData.AIR, ItemData.builder().definition(ELYTRA).count(1).build(), ItemData.AIR, ItemData.AIR);
     }
 
     // The server gives the player this effect, and the client answers.
