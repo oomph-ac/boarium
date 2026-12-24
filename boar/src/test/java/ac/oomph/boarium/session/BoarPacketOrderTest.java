@@ -857,7 +857,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
         this.server.send(speed(0.3F));
         this.server.send(new Flush());
-        assertEquals(0, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.answerLatencyAfter(UpdateAttributesPacket.class).getTick());
         awaitOnLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue() == 0.3F);
         assertEquals(0.3F, onLoop(session, () -> player.attributes.attributes.get("minecraft:movement").getValue()));
         this.assertNothingFailed();
@@ -2072,8 +2072,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         });
         assertTrue(context.cancelled());
         assertEquals(List.of(true), seenAfter);
-        assertEquals(0, motion.getTick());
-        assertEquals(List.of("SetEntityMotionPacket tick=0"), seen.seen);
+        assertEquals(Integer.MIN_VALUE, motion.getTick());
+        assertEquals(List.of("SetEntityMotionPacket tick=" + Integer.MIN_VALUE), seen.seen);
         String log = this.logged.toString(StandardCharsets.UTF_8).substring(start);
         assertTrue(log.lines().anyMatch(line -> line.contains("Tester: [packet-debug] cancelled SetEntityMotionPacket to the client step=hook " + BoarPacketOrderTest.class.getName() + "$")), log);
         this.assertNothingFailed();
@@ -2138,8 +2138,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         for (BedrockPacket packet : List.of(jumpBoost, metadata, speedWithModifiers(), glideBoost(), motion)) {
             toClient(session, player, packet);
         }
-        assertEquals(List.of("MobEffectPacket tick=0", "SetEntityDataPacket tick=0", "UpdateAttributesPacket modifiers=[multiplier]", "MovementEffectPacket tick=" + Integer.MIN_VALUE,
-                "SetEntityMotionPacket tick=0"), seen.seen);
+        assertEquals(List.of("MobEffectPacket tick=" + Integer.MIN_VALUE, "SetEntityDataPacket tick=0", "UpdateAttributesPacket modifiers=[multiplier]", "MovementEffectPacket tick=" + Integer.MIN_VALUE,
+                "SetEntityMotionPacket tick=" + Integer.MIN_VALUE), seen.seen);
         this.assertNothingFailed();
     }
 
@@ -5016,7 +5016,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     @Test
-    void sendsTheClientTheServersMobEffectAndMotionWithTickZero() throws Exception {
+    void sendsTheClientTheServersMobEffectAndMotionKeptByCorrections() throws Exception {
         this.spawn();
         MobEffectPacket jumpBoost = new MobEffectPacket();
         jumpBoost.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
@@ -5032,9 +5032,39 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(jumpBoost);
         this.server.send(motion);
         this.server.send(new Flush());
-        assertEquals(0, this.client.await(MobEffectPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.client.await(MobEffectPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.client.await(SetEntityMotionPacket.class).getTick());
+        this.assertNothingFailed();
+    }
+
+    // The client has a history of the boat the player drives, and of no other entity.
+    @Test
+    void sendsTheClientTheMotionAndSpeedOfItsVehicleKeptByCorrections() throws Exception {
+        this.spawn();
+        this.server.send(this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat"));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(motionOf(BOAT_RUNTIME_ID));
+        this.server.send(motionOf(BOAT_RUNTIME_ID + 1));
+        UpdateAttributesPacket speed = speedWithModifiers();
+        speed.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        speed.setTick(55);
+        this.server.send(speed);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
+        this.server.send(motionOf(BOAT_RUNTIME_ID));
+        this.server.send(new Flush());
+        assertEquals(Integer.MIN_VALUE, this.client.await(SetEntityMotionPacket.class).getTick());
+        assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.client.await(UpdateAttributesPacket.class).getTick());
         assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
         this.assertNothingFailed();
+    }
+
+    private static SetEntityMotionPacket motionOf(long runtimeId) {
+        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+        motion.setRuntimeEntityId(runtimeId);
+        motion.setMotion(Vector3f.from(0, 0.42, 0));
+        motion.setTick(55);
+        return motion;
     }
 
     // The server sends as bytes, not marked for decoding, a packet of each type whose route writes to it, except StartGame, which comes only at login. The client gets each with Boar's change.
@@ -5061,12 +5091,12 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.server.sendUndecoded(packet);
         }
         this.server.send(new Flush());
-        assertEquals(0, this.client.await(MobEffectPacket.class).getTick());
-        assertEquals(0, this.client.await(SetEntityMotionPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.client.await(MobEffectPacket.class).getTick());
+        assertEquals(Integer.MIN_VALUE, this.client.await(SetEntityMotionPacket.class).getTick());
         assertEquals(0, this.client.await(MovePlayerPacket.class).getTick());
         assertEquals(0, this.client.await(SetEntityDataPacket.class).getTick());
         UpdateAttributesPacket attributes = this.client.await(UpdateAttributesPacket.class);
-        assertEquals(0, attributes.getTick());
+        assertEquals(Integer.MIN_VALUE, attributes.getTick());
         assertEquals(0.1F + 0.05F, attributes.getAttributes().getFirst().getDefaultValue());
         assertEquals(Integer.MIN_VALUE, this.client.await(MovementEffectPacket.class).getTick());
         NetworkStackLatencyPacket latency = this.client.await(NetworkStackLatencyPacket.class);
