@@ -8884,6 +8884,78 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The server takes the player off a boat that stands still, in one batch with these packets. The client looks for the player's place in its next tick, with all of them, and a teleport wins (measured on a real client).
+    @ParameterizedTest
+    @CsvSource({"unlink, 0, -1", "unlink stone, 0, 1", "stone unlink, 0, 1", "unlink teleport, 5, 0", "teleport unlink, 5, 0", "link unlink, 0, -1", "link immediate, 0, 0"})
+    void looksForItsPlaceAfterTheWholeBatch(String batch, float x, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, 1.02F, 0));
+        this.server.send(seat);
+        boolean onFoot = batch.startsWith("link");
+        Vec3 floor = this.standing().add(onFoot ? -3 : 0, 0, 0);
+        Vec3 at = floor.add(0, 0.375F, 0);
+        if (onFoot) {
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(at.toVector3f());
+            this.server.send(boat);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(AddEntityPacket.class);
+        } else {
+            this.mountABoat(at.toVector3f());
+        }
+        List<String> flags = this.flagsWhile(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(onFoot ? this.at(this.standing(), new Vec3(0, -0.0784F, 0)) : this.drive(at.toVector3f()));
+            }
+            BedrockPacket last = null;
+            for (String name : batch.split(" ")) {
+                last = switch (name) {
+                    case "stone" -> {
+                        UpdateBlockPacket stone = new UpdateBlockPacket();
+                        stone.setBlockPosition(this.feet.add(0, 0, -1));
+                        stone.setDefinition(Definitions.ANY_BLOCK.getDefinition(this.stoneRuntimeId));
+                        yield stone;
+                    }
+                    case "teleport" -> {
+                        MovePlayerPacket teleport = new MovePlayerPacket();
+                        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                        teleport.setPosition(floor.add(x, EYES, z).toVector3f());
+                        teleport.setRotation(Vector3f.ZERO);
+                        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
+                        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+                        yield teleport;
+                    }
+                    default -> {
+                        SetEntityLinkPacket link = new SetEntityLinkPacket();
+                        link.setEntityLink(new EntityLinkData(BOAT_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, name.equals("link") ? EntityLinkData.Type.RIDER : EntityLinkData.Type.REMOVE, name.equals("immediate"), name.equals("unlink")));
+                        yield link;
+                    }
+                };
+                this.server.send(last);
+            }
+            this.server.send(new Flush());
+            this.answerLatencyAfter(last.getClass());
+            boolean teleported = batch.contains("teleport");
+            Mover mover = new Mover(floor.add(x, teleported ? 0 : 0.001F, z));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            if (teleported) {
+                PlayerAuthInputPacket handle = this.at(mover.feet, Vec3.ZERO);
+                handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
+                this.send(handle);
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
     // The player gets off a boat with Sneak, with a block of several boxes to its north. The client takes one box for the block, so the player lands to the south when that box is a full block high or more, and else (a brewing stand) on top of it. Not flagged and not corrected.
     @ParameterizedTest
     @CsvSource({"hopper, 0", "cauldron, 0", "composter, 0", "oak_stairs, 0", "piston_arm_collision, 0", "oak_fence, 0", "glass_pane, 0", "custom, 0", "brewing_stand, 0.875"})
