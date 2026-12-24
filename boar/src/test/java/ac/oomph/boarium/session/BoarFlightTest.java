@@ -47,6 +47,7 @@ import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CorrectPlayerMovePredictionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
@@ -756,13 +757,7 @@ class BoarFlightTest extends BoarSessionBase {
     void refusesAFlightStartInABoat() throws Exception {
         this.stand(GameType.SURVIVAL);
         this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
-        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
-        boat.setPosition(Vector3f.from(this.standing().x, 1, this.standing().z));
-        this.server.send(boat);
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        this.mountABoat(Vector3f.from(this.standing().x, 1, this.standing().z));
         PlayerAuthInputPacket start = this.at(this.standing(), Vec3.ZERO);
         start.getInputData().addAll(Set.of(PlayerAuthInputData.START_FLYING, PlayerAuthInputData.JUMP_DOWN));
         PlayerAuthInputPacket sent = this.send(start);
@@ -2062,7 +2057,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.entity(DOLPHIN_RUNTIME_ID, "minecraft:dolphin", swimmer.feet.add(0, 0, 3));
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i <= found + 60; i++) {
-                this.moveDolphin(swimmer.feet.add(0, 0, 3));
+                this.moveEntity(DOLPHIN_RUNTIME_ID, swimmer.feet.add(0, 0, 3));
                 this.send(swimmer.swim(i >= found));
             }
             this.removeDolphin();
@@ -2092,7 +2087,7 @@ class BoarFlightTest extends BoarSessionBase {
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < found + 70; i++) {
                 if (i < places.length) {
-                    this.moveDolphin(swimmer.feet.add(0, 0, places[i]));
+                    this.moveEntity(DOLPHIN_RUNTIME_ID, swimmer.feet.add(0, 0, places[i]));
                     this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
                 }
                 this.send(swimmer.swim(i >= found && i < found + 60));
@@ -2171,9 +2166,9 @@ class BoarFlightTest extends BoarSessionBase {
         return new Swimmer(start, depthStrider);
     }
 
-    private void moveDolphin(Vec3 feet) throws Exception {
+    private void moveEntity(long runtimeId, Vec3 feet) throws Exception {
         MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
-        move.setRuntimeEntityId(DOLPHIN_RUNTIME_ID);
+        move.setRuntimeEntityId(runtimeId);
         move.setPosition(feet.toVector3f());
         move.setRotation(Vector3f.ZERO);
         this.server.send(move);
@@ -3348,20 +3343,9 @@ class BoarFlightTest extends BoarSessionBase {
             this.put(this.feet.add(3, y, 0), this.table().defaultIndex("minecraft:web"));
         }
         Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
-        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
-        boat.setPosition(boatAt);
-        this.server.send(boat);
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
-        this.server.send(new Flush());
-        this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        this.mountABoat(boatAt);
         for (int i = 0; i < 3; i++) {
-            PlayerAuthInputPacket drive = this.at(this.standing(), Vec3.ZERO);
-            drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
-            drive.setPredictedVehicle(BOAT_UNIQUE_ID);
-            drive.setVehicleRotation(Vector2f.ZERO);
-            drive.setPosition(boatAt);
-            this.send(drive);
+            this.send(this.drive(boatAt));
         }
         Mover mover = new Mover(this.standing().add(3, 4, 0));
         MovePlayerPacket teleport = new MovePlayerPacket();
@@ -3387,6 +3371,73 @@ class BoarFlightTest extends BoarSessionBase {
                     assertTrue(onLoop(this.session, () -> this.player.getMovementTrace().dump("")).contains("ran that tick, now moving normally"));
                 }
             }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // The player sits in a boat or on a seat, in a block that slows it. The block goes away during the ride, or stays. Then the server ends the ride and teleports the player onto a free floor, where it holds forward: its first step still has the block's slowdown. Not flagged.
+    @ParameterizedTest(name = "a ride of a {0} in {1}, which goes away {2}")
+    @CsvSource({"boat, web, false, 0.25", "boat, web, true, 0.25", "seat, web, true, 0.25", "boat, sweet_berry_bush, true, 0.8", "boat, powder_snow, true, 0.9"})
+    void isSlowedOnceAfterARideInABlock(String ride, String block, boolean goesAway, float slowdown) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:" + block));
+        Mover mover = new Mover(this.standing().add(5, 0, 0));
+        List<String> flags = this.flagsWhile(() -> {
+            Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
+            if (ride.equals("boat")) {
+                this.mountABoat(boatAt);
+            } else {
+                this.seat(this.standing());
+            }
+            for (int i = 0; i < 4; i++) {
+                if (goesAway && i == 2) {
+                    this.put(this.feet, this.table().defaultIndex("minecraft:air"));
+                }
+                this.send(ride.equals("boat") ? this.drive(boatAt) : this.at(this.standing(), Vec3.ZERO));
+            }
+            this.server.send(link(ride.equals("boat") ? BOAT_UNIQUE_ID : -SEAT_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+            this.teleport(mover.feet);
+            this.walkSlowedOnce(mover, slowdown);
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        this.assertNothingFailed();
+    }
+
+    // After a teleport onto a floor the player holds forward, and its first step has this slowdown.
+    private void walkSlowedOnce(Mover mover, float slowdown) throws Exception {
+        mover.feet = mover.feet.add(0.98F * 0.02F * slowdown, 0, 0);
+        this.send(holdingForward(mover));
+        mover.velocity = new Vec3(0, -0.0784F, 0);
+        mover.onGround = false;
+        for (int i = 0; i < 5; i++) {
+            this.send(mover.step(false, false, true, false, false));
+        }
+    }
+
+    // The server moves the player's pig through a sweet berry bush. Some blocks behind the bush it ends the ride and teleports the player, which holds forward: its first step still has the bush's slowdown. Not flagged.
+    @Test
+    void isSlowedOnceAfterARideThroughABush() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet.add(3, 0, 0), this.table().defaultIndex("minecraft:sweet_berry_bush"));
+        Mover mover = new Mover(this.standing().add(0, 0, 8));
+        List<String> flags = this.flagsWhile(() -> {
+            this.entity(PIG_RUNTIME_ID, "minecraft:pig", this.standing());
+            this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            for (int i = 1; i <= 16; i++) {
+                this.moveEntity(PIG_RUNTIME_ID, this.standing().add(Math.min(i * 0.5F, 6), 0, 0));
+                this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                this.send(this.at(this.standing(), Vec3.ZERO));
+            }
+            assertTrue(onLoop(this.session, () -> this.player.stateVector.position.x) > this.standing().x + 5);
+            this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+            this.teleport(mover.feet);
+            this.walkSlowedOnce(mover, 0.8F);
             return null;
         });
         assertEquals(List.of(), flags);
@@ -7752,6 +7803,107 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(UpdateBlockPacket.class);
         awaitOnLoop(this.session, () -> this.player.compensatedWorld.getRawBlockAt(position.getX(), position.getY(), position.getZ(), layer) == runtimeId);
+    }
+
+    // The player drives a boat in a cobweb, the web goes away, and the player gets off. The client puts it a block north and 0.001 over the floor before the server answers (ExitVehicleSystemImpl::_tickExitVehicle 10519c508), and it holds forward: its first step still has the web's slowdown. Not flagged.
+    @Test
+    void isSlowedOnceAfterItGetsOffABoatInAWeb() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:web"));
+        Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
+        List<String> flags = this.flagsWhile(() -> {
+            this.mountABoat(boatAt);
+            for (int i = 0; i < 4; i++) {
+                if (i == 2) {
+                    this.put(this.feet, this.table().defaultIndex("minecraft:air"));
+                }
+                this.send(this.drive(boatAt));
+            }
+            this.leaveTheBoat();
+            Mover mover = new Mover(this.standing().add(0.98F * 0.1F * 0.25F, 0.001F, -1));
+            this.send(holdingForward(mover));
+            assertEquals(null, onLoop(this.session, () -> this.player.getVehicleData()));
+            for (int i = 0; i < 5; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player sits in a boat or on a seat with its chest in a bubble column that pushes up, and gets off without a teleport. The ride holds it against the push, but the push of the last tick on the seat lifts its first step on foot. A column that went away in the ride leaves nothing. Not flagged.
+    @ParameterizedTest(name = "a ride of a {0} in a column, which goes away {1}")
+    @CsvSource({"boat, false", "boat, true", "seat, true"})
+    void isLiftedByTheLastTickOfARideInABubbleColumn(String ride, boolean goesAway) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, ride.equals("boat") ? 1 : 0, 0));
+        this.server.send(seat);
+        Vector3i column = this.feet.add(0, 1, 0);
+        this.put(column, this.table().defaultIndex("minecraft:bubble_column"));
+        Vector3f boatAt = Vector3f.from(this.standing().x, this.feet.getY() + 0.375F, this.standing().z);
+        List<String> flags = this.flagsWhile(() -> {
+            if (ride.equals("boat")) {
+                this.mountABoat(boatAt);
+            } else {
+                this.seat(this.standing());
+            }
+            for (int i = 0; i < 4; i++) {
+                if (goesAway && i == 2) {
+                    this.put(column, this.table().defaultIndex("minecraft:air"));
+                }
+                this.send(ride.equals("boat") ? this.drive(boatAt) : this.at(this.standing(), Vec3.ZERO));
+            }
+            if (ride.equals("boat")) {
+                this.leaveTheBoat();
+            } else {
+                this.server.send(link(-SEAT_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityLinkPacket.class);
+            }
+            // The client puts the player a block north and 0.001 over the floor.
+            Mover mover = new Mover(this.standing().add(0, 0.001F, -1));
+            mover.velocity = goesAway ? Vec3.ZERO : new Vec3(0, 0.1F, 0);
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+        assertEquals(List.of(), flags);
+        assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    private void leaveTheBoat() throws Exception {
+        InteractPacket leave = new InteractPacket();
+        leave.setAction(InteractPacket.Action.LEAVE_VEHICLE);
+        leave.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        leave.setMousePosition(Vector3f.ZERO);
+        this.client.session.get().sendPacket(leave);
+    }
+
+    // The server puts a boat with the player in it here, and the client answers.
+    private void mountABoat(Vector3f boatAt) throws Exception {
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(boatAt);
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+    }
+
+    // The input of a player that steers its boat with no key held, and the boat stands here.
+    private PlayerAuthInputPacket drive(Vector3f boatAt) {
+        PlayerAuthInputPacket drive = this.at(this.standing(), Vec3.ZERO);
+        drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
+        drive.setPredictedVehicle(BOAT_UNIQUE_ID);
+        drive.setVehicleRotation(Vector2f.ZERO);
+        drive.setPosition(boatAt);
+        return drive;
     }
 
     // The server puts a static seat with the player on it here, and the client answers.
