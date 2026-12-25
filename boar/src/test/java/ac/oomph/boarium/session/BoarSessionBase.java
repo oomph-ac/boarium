@@ -3,6 +3,7 @@ package ac.oomph.boarium.session;
 import ac.boar.anticheat.Boar;
 import ac.boar.anticheat.check.impl.timer.Timer;
 import ac.boar.anticheat.fault.Fault;
+import ac.boar.anticheat.packets.other.VehiclePackets;
 import ac.boar.anticheat.player.BoarPlayer;
 import ac.boar.anticheat.violation.ViolationListener;
 import ac.boar.protocol.BoarPacketContext;
@@ -516,6 +517,25 @@ abstract class BoarSessionBase {
     // Boar's world is read on the client's event loop, where Boar changes it.
     static <T> T onLoop(Session session, Callable<T> read) throws Exception {
         return session.client().session().getPeer().getChannel().eventLoop().submit(read).get(10, TimeUnit.SECONDS);
+    }
+
+    // Whether the client has a link that it runs in its next tick, or rides already
+    static boolean hasLink(BoarPlayer player) {
+        return !player.actorLinks.isEmpty() || player.isPassenger();
+    }
+
+    // Runs the links that the client has, as its next tick does at its start
+    static void runLinks(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            player.tick++;
+            VehiclePackets.runLinks(player);
+            return player.tick--;
+        });
+    }
+
+    // Whether the client has a link that it runs in its next tick, or is on foot already
+    static boolean hasNoRide(BoarPlayer player) {
+        return !player.actorLinks.isEmpty() || !player.isPassenger();
     }
 
     // Fails if the condition does not hold within 10 seconds.

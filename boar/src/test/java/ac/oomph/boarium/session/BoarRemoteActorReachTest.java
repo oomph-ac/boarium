@@ -1025,7 +1025,7 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.server.send(link(-MOB_RUNTIME_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         for (int i = 0; i < 4; i++) {
             this.answerOthers();
             this.nextTick();
@@ -1034,7 +1034,7 @@ class BoarRemoteActorReachTest extends BoarSessionBase {
         this.server.send(link(-MOB_RUNTIME_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() == null);
+        awaitOnLoop(this.session, () -> hasNoRide(this.player));
         for (int i = 0; i < 10; i++) {
             this.answerOthers();
             this.nextTick();
