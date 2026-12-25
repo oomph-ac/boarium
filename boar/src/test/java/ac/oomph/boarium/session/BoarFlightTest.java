@@ -9123,6 +9123,37 @@ class BoarFlightTest extends BoarSessionBase {
         }
     }
 
+    // The player gets on a boat that stands 0.045 over the floor and that the server never moved, on land with W held or in a current of lava with no key. The client counts it as on the ground until it falls, so in its first two inputs the floor slows it and it can paddle, and in the third one not (measured on a real client).
+    // Not flagged and not corrected. The places are those of the boat, from where it stands.
+    @ParameterizedTest
+    @CsvSource({"false, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045", "true, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045"})
+    void drivesABoatByTheClientsPlacesFromItsFirstInput(boolean lava, String places) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(4, 0.42F, 0);
+        if (lava) {
+            for (int x = 2; x <= 7; x++) {
+                for (int z = -3; z <= 3; z++) {
+                    this.put(this.feet.add(x, 0, z), this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
+                }
+            }
+        }
+        this.assertDrives(() -> {
+            this.mountABoat(at.toVector3f());
+            for (String place : places.split("\\|")) {
+                String[] parts = place.trim().split(" ");
+                PlayerAuthInputPacket drive = this.drive(at.add(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), 0).toVector3f());
+                if (!lava) {
+                    drive.getInputData().add(PlayerAuthInputData.UP);
+                    drive.setMotion(Vector2f.from(0, 1));
+                    drive.setRawMoveVector(Vector2f.from(0, 1));
+                    drive.setAnalogMoveVector(Vector2f.from(0, 1));
+                }
+                this.send(drive);
+            }
+            return null;
+        });
+    }
+
     // The server leads a horse 0.2 to +x or to +z in each input and puts the player on it. The client starts where it drew the horse last and drops the rest of its way, with W held or no key (measured on a real client).
     // Boar does not know when the client got each move, so the horse can also be at either end of the places where the client can have drawn it. In the last row a wall stands before the server's place of the horse, and not before the drawn one. Not flagged and not corrected.
     @ParameterizedTest
