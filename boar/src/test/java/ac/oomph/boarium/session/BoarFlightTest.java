@@ -9571,12 +9571,13 @@ class BoarFlightTest extends BoarSessionBase {
     @ParameterizedTest(name = "{0}, {1}, after {2} inputs")
     @CsvSource({"pig, sneak, 1", "pig, sneak, 2", "pig, plain, 1", "pig, plain, 2", "pig, immediate, 1", "pig, immediate, 2",
             "boat, sneak, 1", "boat, sneak, 2", "boat, plain, 1", "boat, plain, 2", "boat, immediate, 1", "boat, immediate, 2",
-            "horse, sneak, 1", "horse, sneak, 2", "horse, plain, 1", "horse, plain, 2", "horse, immediate, 1", "horse, immediate, 2"})
+            "horse, sneak, 1", "horse, sneak, 2", "horse, plain, 1", "horse, plain, 2", "horse, immediate, 1", "horse, immediate, 2",
+            "seat, sneak, 1", "seat, sneak, 2", "seat, plain, 1", "seat, plain, 2", "seat, immediate, 1", "seat, immediate, 2"})
     void keepsItsSpeedForTheFirstInputOfARide(String vehicle, String end, int inputs) throws Exception {
         this.stand(GameType.SURVIVAL);
-        boolean boat = vehicle.equals("boat"), pig = vehicle.equals("pig");
+        boolean boat = vehicle.equals("boat"), pig = vehicle.equals("pig"), staticSeat = vehicle.equals("seat");
         // How much higher the player sits than it stands at the vehicle's place, and how far behind that place
-        float up = boat ? 0 : pig ? 0.23F : 0.7F, back = boat || pig ? 0 : 0.2F;
+        float up = boat ? 0 : pig ? 0.23F : staticSeat ? 0.5F : 0.7F, back = vehicle.equals("horse") ? 0.2F : 0;
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + up, -back));
@@ -9591,18 +9592,20 @@ class BoarFlightTest extends BoarSessionBase {
                 this.mountABoat(at.toVector3f());
             } else if (pig) {
                 this.mountAPig(at);
+            } else if (staticSeat) {
+                this.seat(at.down(EYES));
             } else {
                 this.addHorse(at, 0, SADDLED);
                 this.mountTheHorse();
             }
             for (int i = 0; i < inputs; i++) {
-                this.send(boat ? this.drive(at.toVector3f()) : pig ? this.at(at, Vec3.ZERO) : driveHorse(at, at, 0, false));
+                this.send(boat ? this.drive(at.toVector3f()) : pig || staticSeat ? this.at(at.add(0, up, 0), Vec3.ZERO) : driveHorse(at, at, 0, false));
             }
             if (end.equals("sneak")) {
-                this.getOff(boat ? BOAT_RUNTIME_ID : pig ? PIG_RUNTIME_ID : HORSE_RUNTIME_ID);
+                this.getOff(boat ? BOAT_RUNTIME_ID : pig ? PIG_RUNTIME_ID : staticSeat ? SEAT_RUNTIME_ID : HORSE_RUNTIME_ID);
             } else {
                 SetEntityLinkPacket unlink = new SetEntityLinkPacket();
-                unlink.setEntityLink(new EntityLinkData(boat ? BOAT_UNIQUE_ID : pig ? -PIG_RUNTIME_ID : HORSE_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, end.equals("immediate"), false));
+                unlink.setEntityLink(new EntityLinkData(boat ? BOAT_UNIQUE_ID : pig ? -PIG_RUNTIME_ID : staticSeat ? -SEAT_RUNTIME_ID : HORSE_UNIQUE_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, end.equals("immediate"), false));
                 this.server.send(unlink);
                 this.server.send(new Flush());
                 this.answerLatencyAfter(SetEntityLinkPacket.class);
@@ -9621,12 +9624,13 @@ class BoarFlightTest extends BoarSessionBase {
     // The player walks. The server puts it on a vehicle that stands 3 blocks away and ends the ride in the same batch. In the next input the client gets on and off without a step: it stays on the seat, or stands on the ground under it or beside the vehicle, as the bits of the link say.
     // Then it walks on with its speed from before, or from rest when the server also teleports it in the batch. With the vehicle removed in the batch it never rides (measured on a real client).
     @ParameterizedTest(name = "{0}, {1}")
-    @CsvSource({"pig, plain", "horse, plain", "pig, teleport", "horse, teleport", "pig, immediate", "horse, immediate", "pig, own exit", "horse, own exit", "pig, removed", "horse, removed"})
+    @CsvSource({"pig, plain", "horse, plain", "pig, teleport", "horse, teleport", "pig, immediate", "horse, immediate", "pig, own exit", "horse, own exit", "pig, removed", "horse, removed",
+            "seat, plain", "seat, teleport", "seat, immediate", "seat, own exit", "seat, removed"})
     void getsOnAndOffInOneInput(String vehicle, String end) throws Exception {
         this.stand(GameType.SURVIVAL);
-        boolean pig = vehicle.equals("pig");
+        boolean pig = vehicle.equals("pig"), horse = vehicle.equals("horse");
         // How much higher the player sits than it stands at the vehicle's place, and how far behind that place
-        float up = pig ? 0.23F : 0.7F, back = pig ? 0 : 0.2F;
+        float up = pig ? 0.23F : horse ? 0.7F : 0.5F, back = horse ? 0.2F : 0;
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
         seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + up, -back));
@@ -9634,9 +9638,9 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertDrives(() -> {
             Mover mover = new Mover(this.standing());
             Vec3 at = this.standing().add(0, 0, 3);
-            long runtimeId = pig ? PIG_RUNTIME_ID : HORSE_RUNTIME_ID, uniqueId = pig ? -PIG_RUNTIME_ID : HORSE_UNIQUE_ID;
-            if (pig) {
-                AddEntityPacket add = this.addEntity(runtimeId, uniqueId, "minecraft:pig");
+            long runtimeId = pig ? PIG_RUNTIME_ID : horse ? HORSE_RUNTIME_ID : SEAT_RUNTIME_ID, uniqueId = horse ? HORSE_UNIQUE_ID : -runtimeId;
+            if (!horse) {
+                AddEntityPacket add = this.addEntity(runtimeId, uniqueId, pig ? "minecraft:pig" : TestBoar.STATIC_SEAT);
                 add.setPosition(at.toVector3f());
                 this.server.send(add);
                 this.server.send(new Flush());
@@ -9856,6 +9860,36 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
+    // The player sits on a static seat. The server teleports it away, or the player gets off by itself, and the server sends the seat's link again with no removal before it. The client sits down again.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void sitsDownAgainAtARepeatedLink(boolean teleport) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing();
+        this.seat(at);
+        this.assertDrives(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.at(at, Vec3.ZERO));
+            }
+            if (teleport) {
+                this.teleport(at.add(0, 0, 3));
+            } else {
+                Vec3 beside = at.add(0, 0.001F, -1);
+                this.getOff(SEAT_RUNTIME_ID, beside.add(0, EYES, 0));
+                Mover mover = new Mover(beside);
+                mover.velocity = Vec3.ZERO;
+                this.send(mover.step(false, false, false, false, false));
+            }
+            this.server.send(link(-SEAT_RUNTIME_ID, EntityLinkData.Type.RIDER));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            for (int i = 0; i < 6; i++) {
+                this.send(this.at(at, Vec3.ZERO));
+            }
+            return null;
+        });
+    }
+
     // The server takes the player off a static seat on the floor, or removes the seat. The client puts it where it puts any rider: without a bit in the link's removal it falls from its seat, half a block over the floor. A knock-back in the same batch moves it from there.
     @ParameterizedTest
     @CsvSource({"no bit, 0.5, 0, false", "immediate, 0.001, 0, false", "rider initiated, 0.001, -1, false", "the seat is removed, 0.001, 0, false", "rider initiated, 0.001, -1, true", "the seat is removed, 0.001, 0, true"})
@@ -9925,14 +9959,14 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
-    // Timer refuses the last input of a walking player's ride on a pig. The client ran it all the same, so the player goes on with its speed after a ride of that one input and starts from rest after two.
+    // Timer refuses the last input of a walking player's ride on a pig or a static seat. The client ran it all the same, so the player goes on with its speed after a ride of that one input and starts from rest after two.
     @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void countsAnInputOfARideThatTimerRefuses(int inputs) throws Exception {
+    @CsvSource({"false, 1", "false, 2", "true, 1", "true, 2"})
+    void countsAnInputOfARideThatTimerRefuses(boolean staticSeat, int inputs) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.23F, 0));
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.5F, 0));
         this.server.send(seat);
         this.assertDrives(() -> {
             Mover mover = new Mover(this.standing());
@@ -9940,14 +9974,19 @@ class BoarFlightTest extends BoarSessionBase {
                 this.send(mover.step(false, false, true, false, false));
             }
             Vec3 at = mover.feet;
-            this.mountAPig(at);
+            if (staticSeat) {
+                this.seat(at.down(EYES));
+            } else {
+                this.mountAPig(at);
+            }
+            Vec3 sitting = at.add(0, 0.5F, 0);
             if (inputs == 2) {
-                this.send(this.at(at, Vec3.ZERO));
+                this.send(this.at(sitting, Vec3.ZERO));
                 mover.velocity = Vec3.ZERO;
             }
-            this.sendRefusedByTimer(this.at(at, Vec3.ZERO));
+            this.sendRefusedByTimer(this.at(sitting, Vec3.ZERO));
             creditTimer(this.session, this.player);
-            this.getOff(PIG_RUNTIME_ID);
+            this.getOff(staticSeat ? SEAT_RUNTIME_ID : PIG_RUNTIME_ID);
             mover.feet = at.add(0, 0.001F, -1);
             for (int i = 0; i < 6; i++) {
                 this.send(mover.step(false, false, true, false, false));
@@ -9956,22 +9995,27 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
-    // Timer refuses the input in which a walking player gets off after one input of a ride on a pig. The client still has its speed from before the ride.
-    @Test
-    void keepsItsSpeedWhenTimerRefusesTheInputThatGetsOff() throws Exception {
+    // Timer refuses the input in which a walking player gets off after one input of a ride on a pig or a static seat. The client still has its speed from before the ride.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void keepsItsSpeedWhenTimerRefusesTheInputThatGetsOff(boolean staticSeat) throws Exception {
         this.stand(GameType.SURVIVAL);
         SetEntityDataPacket seat = new SetEntityDataPacket();
         seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.23F, 0));
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.5F, 0));
         this.server.send(seat);
         Mover mover = new Mover(this.standing());
         for (int i = 0; i < 6; i++) {
             this.send(mover.step(false, false, true, false, false));
         }
         Vec3 at = mover.feet;
-        this.mountAPig(at);
-        this.send(this.at(at, Vec3.ZERO));
-        this.getOff(PIG_RUNTIME_ID);
+        if (staticSeat) {
+            this.seat(at.down(EYES));
+        } else {
+            this.mountAPig(at);
+        }
+        this.send(this.at(at.add(0, 0.5F, 0), Vec3.ZERO));
+        this.getOff(staticSeat ? SEAT_RUNTIME_ID : PIG_RUNTIME_ID);
         mover.feet = at.add(0, 0.001F, -1);
         this.sendRefusedByTimer(mover.step(false, false, true, false, false));
         creditTimer(this.session, this.player);
