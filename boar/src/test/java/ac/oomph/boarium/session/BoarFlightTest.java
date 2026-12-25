@@ -829,6 +829,23 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // A flight that starts in water with sneak and both vertical keys held: they cancel out, and then the water pulls the player down.
+    @Test
+    void sinksInTheTickThatStartsAFlightInWater() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int y = 0; y <= 2; y++) {
+            this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
+        for (int i = 0; i < 4; i++) {
+            this.send(this.at(this.standing(), Vec3.ZERO));
+        }
+        PlayerAuthInputPacket input = this.at(this.standing(), Vec3.ZERO);
+        input.getInputData().addAll(Set.of(PlayerAuthInputData.SNEAKING, PlayerAuthInputData.SNEAK_DOWN, PlayerAuthInputData.WANT_UP, PlayerAuthInputData.WANT_DOWN, PlayerAuthInputData.START_FLYING));
+        this.send(input);
+        assertEquals(-0.04F, onLoop(this.session, () -> this.player.beforeCollision.y), 1.0E-6F);
+    }
+
     // A player who may fly sits in a boat and sends a flight start. The client starts no flight while it rides, so Boar keeps the start from the server.
     @Test
     void refusesAFlightStartInABoat() throws Exception {
