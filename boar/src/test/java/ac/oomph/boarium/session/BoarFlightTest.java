@@ -8980,15 +8980,14 @@ class BoarFlightTest extends BoarSessionBase {
         boolean boat = vehicle.equals("boat");
         Vec3 at = this.standing().add(0, 12, 0);
         long id = boat ? BOAT_UNIQUE_ID : -PIG_RUNTIME_ID;
-        if (boat) {
-            this.mountABoat(at.toVector3f());
-        } else {
-            this.entity(PIG_RUNTIME_ID, "minecraft:pig", at);
-            this.server.send(link(id, EntityLinkData.Type.RIDER));
-            this.server.send(new Flush());
-            this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> hasLink(this.player));
-        }
+        this.entity(-id, "minecraft:" + vehicle, at);
+        // The boat counts as on the ground until the server moves it.
+        this.moveEntity(-id, at);
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+        this.server.send(link(id, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         Vec3 from, move;
         if (boat) {
             SetEntityMotionPacket push = new SetEntityMotionPacket();
@@ -9197,6 +9196,125 @@ class BoarFlightTest extends BoarSessionBase {
                 this.put(this.feet.add(x, 0, z), this.water(x - 1));
             }
         }
+    }
+
+    // The player drives a boat that stands 0.045 over the floor, or 3 blocks higher in the air, holds W in the inputs with a W, and looks along +x. The places are those of the boat, from where it stands, measured on a real client. Not flagged and not corrected.
+    // The client counts a boat that the server never moved as on the ground, and takes the ground flag of the server's last move of any other. The floor then slows the boat until it falls. A rider that comes from on foot does not paddle in its first input. One that sat behind the driver does.
+    @ParameterizedTest(name = "{0}, {1}, {2}")
+    @CsvSource({"land, new, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045", "land, moved on the ground, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045",
+            "air, new, WWWWWWWW, 0 0 | .0718 -.0392 | .1435 -.1168 | .2153 -.2321 | .2871 -.3842 | .3589 -.5725 | .4306 -.7963 | .5024 -1.0548",
+            "land, moved in the air, WWWWWW, 0 0 | 0 -.0392 | 0 -.045 | .0478 -.045 | .1129 -.045 | .1842 -.045", "land, passenger, WWWWWW, .0478 0 | .1129 -.0392 | .178 -.045 | .2493 -.045 | .3228 -.045 | .3971 -.045",
+            "land, new, W-----, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045", "land, new, -W----, 0 0 | .0478 -.0392 | .0957 -.045 | .1129 -.045 | .1191 -.045 | .1214 -.045", "land, new, --W---, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045",
+            "lava, new, ------, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045"})
+    void drivesABoatByTheClientsPlacesFromItsFirstInput(String scene, String before, String keys, String places) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(4, scene.equals("air") ? 3.42F : 0.42F, 0);
+        if (scene.equals("lava")) {
+            for (int x = 2; x <= 7; x++) {
+                for (int z = -3; z <= 3; z++) {
+                    this.put(this.feet.add(x, 0, z), this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
+                }
+            }
+        }
+        this.assertDrives(() -> {
+            AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+            boat.setPosition(at.toVector3f());
+            this.server.send(boat);
+            if (before.startsWith("moved")) {
+                MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+                move.setRuntimeEntityId(BOAT_RUNTIME_ID);
+                move.setPosition(at.toVector3f());
+                move.setRotation(Vector3f.ZERO);
+                move.setOnGround(before.equals("moved on the ground"));
+                this.server.send(move);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+                for (int i = 0; i < 8; i++) {
+                    this.send(this.at(this.standing(), new Vec3(0, -0.0784F, 0)));
+                }
+            }
+            if (before.equals("passenger")) {
+                this.takeTheDriversSeat(at);
+            } else {
+                this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityLinkPacket.class);
+                awaitOnLoop(this.session, () -> hasLink(this.player));
+            }
+            String[] rows = places.split("\\|");
+            for (int i = 0; i < rows.length; i++) {
+                String[] parts = rows[i].trim().split(" ");
+                PlayerAuthInputPacket drive = this.drive(at.add(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), 0).toVector3f());
+                if (keys.charAt(i) == 'W') {
+                    drive.getInputData().add(PlayerAuthInputData.UP);
+                    drive.setMotion(Vector2f.from(0, 1));
+                    drive.setRawMoveVector(Vector2f.from(0, 1));
+                    drive.setAnalogMoveVector(Vector2f.from(0, 1));
+                }
+                this.send(drive);
+            }
+            return null;
+        });
+    }
+
+    // The server teleports the boat that the player drives from the floor into the air.
+    @Test
+    void takesTheGroundFlagOfABoatsTeleport() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(4, 0.375F, 0);
+        this.mountABoat(at.toVector3f());
+        for (int i = 0; i < 8; i++) {
+            this.send(this.drive(at.toVector3f()));
+        }
+        assertTrue(onLoop(this.session, () -> this.player.getVehicleData().isOnGround()));
+        MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
+        move.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        move.setPosition(at.up(3).toVector3f());
+        move.setRotation(Vector3f.ZERO);
+        move.setTeleported(true);
+        this.server.send(move);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
+        this.send(this.drive(at.up(3).toVector3f()));
+        assertFalse(onLoop(this.session, () -> this.player.getVehicleData().isOnGround()));
+        this.assertNothingFailed();
+    }
+
+    // The server pushes the boat that the player drives on the floor, along the floor or also up. The floor slows only the boat that stays on it.
+    @ParameterizedTest(name = "up {0}")
+    @CsvSource({"0, 0.03888", "0.1, 0.108"})
+    void slowsAPushedBoatOnTheFloor(float up, float speed) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        Vec3 at = this.standing().add(4, 0.375F, 0);
+        this.mountABoat(at.toVector3f());
+        for (int i = 0; i < 8; i++) {
+            this.send(this.drive(at.toVector3f()));
+        }
+        SetEntityMotionPacket push = motion(Vector3f.from(0.3F, up, 0));
+        push.setRuntimeEntityId(BOAT_RUNTIME_ID);
+        this.server.send(push);
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityMotionPacket.class);
+        this.send(this.drive(at.add(0.3F, up, 0).toVector3f()));
+        this.send(this.drive(at.add(0.408F, up, 0).toVector3f()));
+        assertEquals(speed, onLoop(this.session, () -> this.player.getVehicleData().body.velocity().x), 1.0E-4F);
+        this.assertNothingFailed();
+    }
+
+    // The player gets on the boat behind its driver, and the driver gets off.
+    private void takeTheDriversSeat(Vec3 at) throws Exception {
+        AddPlayerPacket driver = this.anotherPlayer();
+        this.server.send(driver);
+        this.server.send(link(BOAT_UNIQUE_ID, driver.getUniqueEntityId(), EntityLinkData.Type.RIDER));
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.PASSENGER));
+        this.server.send(new Flush());
+        this.answerUntil(this.session, () -> hasLink(this.player));
+        for (int i = 0; i < 3; i++) {
+            this.send(this.at(at, Vec3.ZERO));
+        }
+        this.server.send(link(BOAT_UNIQUE_ID, driver.getUniqueEntityId(), EntityLinkData.Type.REMOVE));
+        this.server.send(new Flush());
+        this.answerUntil(this.session, () -> !this.player.actorLinks.isEmpty());
     }
 
     // The server leads a horse 0.2 to +x or to +z in each input and puts the player on it. The client starts where it drew the horse last and drops the rest of its way, with W held or no key (measured on a real client).
