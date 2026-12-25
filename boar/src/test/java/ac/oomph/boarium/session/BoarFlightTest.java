@@ -9854,6 +9854,43 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
+    // The server takes the player off a static seat on the floor, or removes the seat. The client puts it where it puts any rider: without a bit in the link's removal it falls from its seat, half a block over the floor.
+    @ParameterizedTest
+    @CsvSource({"no bit, 0.5, 0", "immediate, 0.001, 0", "rider initiated, 0.001, -1", "the seat is removed, 0.001, 0"})
+    void walksOnWhereTheServerTookItOffAStaticSeat(String how, float y, float z) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        SetEntityDataPacket offset = new SetEntityDataPacket();
+        offset.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        offset.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.5F, 0));
+        this.server.send(offset);
+        this.seat(this.standing().down(EYES));
+        Vec3 seat = this.standing().add(0, 0.5F, 0);
+        this.assertDrives(() -> {
+            for (int i = 0; i < 3; i++) {
+                this.send(this.at(seat, Vec3.ZERO));
+            }
+            if (how.equals("the seat is removed")) {
+                RemoveEntityPacket remove = new RemoveEntityPacket();
+                remove.setUniqueEntityId(-SEAT_RUNTIME_ID);
+                this.server.send(remove);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(RemoveEntityPacket.class);
+            } else {
+                SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+                unlink.setEntityLink(new EntityLinkData(-SEAT_RUNTIME_ID, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, how.equals("immediate"), how.equals("rider initiated")));
+                this.server.send(unlink);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(SetEntityLinkPacket.class);
+            }
+            Mover mover = new Mover(this.standing().add(0, y, z));
+            mover.velocity = Vec3.ZERO;
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+    }
+
     // The player rides a pig, and the server moves the player in a way that does not end the ride: with a packet of mode NORMAL or RESPAWN, or with a teleport that names the pig. The player rides on. When the server takes it off some inputs later, it walks from its seat.
     @ParameterizedTest
     @EnumSource(value = MovePlayerPacket.Mode.class, names = {"NORMAL", "RESPAWN", "TELEPORT"})
