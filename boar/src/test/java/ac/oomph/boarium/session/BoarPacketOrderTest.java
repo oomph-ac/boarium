@@ -881,7 +881,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.getVehicleData() == null);
+        awaitOnLoop(session, () -> hasNoRide(player));
         assertEquals(0.3F, onLoop(session, player::getSpeed));
         this.assertNothingFailed();
     }
@@ -1474,7 +1474,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(boat);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
 
         EntityCache acknowledged = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID));
         assertEquals(Vector3f.from(0.25F, 0, 0), onLoop(session, () -> acknowledged.getAcknowledgedMotion().toVector3f()));
@@ -1500,42 +1501,13 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
         Class<? extends BedrockPacket> last = inTheSpawn ? AddEntityPacket.class : SetEntityLinkPacket.class;
         this.answerLatencyAfter(last);
-        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
 
         assertEquals(VehicleType.BOAT, onLoop(session, () -> player.getVehicleData().type));
         assertTrue(onLoop(session, () -> player.getVehicleData().driver));
         // A driver that a later rider acknowledgment made would wait for the boat's own input format.
         assertFalse(onLoop(session, () -> player.getVehicleData().awaitingBoatFormatInput));
-        this.assertNothingFailed();
-    }
-
-    // The server puts the player in a boat, teleports it and takes it out again before the client answers. The client takes the links in its next tick, so the player is where the boat seated it, its feet under the seat (measured on a real client).
-    @Test
-    void seatsThePlayerOfALinkAfterATeleport() throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
-        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
-        this.server.send(boat);
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
-        this.server.send(new Flush());
-        List<NetworkStackLatencyPacket> latency = new ArrayList<>(this.latencyAfter(SetEntityLinkPacket.class));
-        this.server.send(this.teleport(0));
-        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.REMOVE));
-        this.server.send(new Flush());
-        latency.addAll(this.latencyAfter(SetEntityLinkPacket.class));
-        assertEquals(1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
-
-        for (NetworkStackLatencyPacket packet : latency) {
-            this.answer(packet);
-        }
-        awaitOnLoop(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
-        assertNull(onLoop(session, () -> player.getVehicleData()));
-        float boatOffset = onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getYOffset());
-        // The same float steps as the tracked boat's Y plus its offset.
-        float seatY = (boat.getPosition().getY() - boatOffset) + boatOffset;
-        Vector3f feet = Vector3f.from(boat.getPosition().getX(), seatY - onLoop(session, player::getPlayerYOffset), boat.getPosition().getZ());
-        assertEquals(feet, onLoop(session, () -> player.stateVector.position.toVector3f()));
-        assertFalse(onLoop(session, () -> player.getTeleportUtil().isTeleporting()));
         this.assertNothingFailed();
     }
 
@@ -2175,7 +2147,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(seat);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(session, () -> player.staticSeat != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
 
         this.server.send(moveFrom.apply(seat.getPosition()));
         this.server.send(new Flush());
@@ -2238,6 +2211,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         // Boar has the answer once the client's next packet reaches the server.
         this.client.session.get().sendPacket(MARKER);
         this.toServerUntil(MobEquipmentPacket.class);
+        runLinks(session, player);
         assertNotNull(onLoop(session, () -> player.getVehicleData()));
 
         this.server.send(entityEvent(EntityEventType.DEATH));
@@ -2657,7 +2631,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
         VehicleData ride = onLoop(session, () -> player.getVehicleData());
         assertEquals(List.of(true, false), onLoop(session, () -> List.of(ride.driver, ride.awaitingBoatFormatInput)));
 
@@ -2668,7 +2643,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         for (NetworkStackLatencyPacket packet : latency) {
             this.answer(packet);
         }
-        awaitOnLoop(session, () -> player.getVehicleData() == null);
+        awaitOnLoop(session, () -> hasNoRide(player));
         assertTrue(onLoop(session, () -> ride.driver));
         this.assertNothingFailed();
     }
@@ -2685,7 +2660,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(this.allAirAroundThePlayer());
         this.server.send(new Flush());
         this.answerLatencyAfter(SubChunkPacket.class);
-        awaitOnLoop(session, () -> player.staticSeat != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
         Vector3f position = this.startGame.getPlayerPosition();
         assertTrue(onLoop(session, () -> player.compensatedWorld.isLoadedAt(new Vec3(position))));
 
@@ -2718,7 +2694,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(RemoveEntityPacket.class);
 
-        awaitOnLoop(session, () -> player.getVehicleData() == null);
+        awaitOnLoop(session, () -> hasNoRide(player));
         assertEquals(this.startGame.getPlayerPosition().add(0, 5, 0), onLoop(session, () -> player.stateVector.position.add(0, player.getPlayerYOffset(), 0).toVector3f()));
         this.assertNothingFailed();
     }
@@ -4028,7 +4004,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(new Flush());
 
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.staticSeat != null);
+        awaitOnLoop(session, () -> hasLink(player));
         assertEquals(Fault.Action.DROPPED, this.expectFault("step checks on RemoveEntityPacket to the client").action());
         this.assertNothingFailed();
     }
@@ -4310,7 +4286,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(seatActor);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(session, () -> player.staticSeat != null);
+        awaitOnLoop(session, () -> hasLink(player));
         Vector3f beside = seat.add(0.5F, 0, 0);
 
         assertClose(seat, this.sendAndForward(beside, 10).getPosition());
@@ -4623,7 +4599,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(session, () -> player.getVehicleData() != null);
+            awaitOnLoop(session, () -> hasLink(player));
 
             int logStart = this.logged.size();
             // The boat's position in the input is where the server put the boat.
@@ -4700,7 +4676,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(session, () -> player.getVehicleData() != null);
+            awaitOnLoop(session, () -> hasLink(player));
             for (int i = 0; i < 3; i++) {
                 PlayerAuthInputPacket drive = authInput();
                 drive.getInputData().add(PlayerAuthInputData.IN_CLIENT_PREDICTED_IN_VEHICLE);
@@ -5169,7 +5145,8 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(session, () -> player.getVehicleData() != null);
+        awaitOnLoop(session, () -> hasLink(player));
+        runLinks(session, player);
         assertTrue(onLoop(session, () -> player.getVehicleData().driver));
     }
 

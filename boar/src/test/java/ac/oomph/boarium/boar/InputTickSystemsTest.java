@@ -15,6 +15,7 @@ class InputTickSystemsTest {
     void runsTheStepsOfTheTableInItsOrder() throws Exception {
         TickSystems<?> systems = systems();
         assertEquals(List.of(
+                "ActorLinkSystem",
                 "Boar: ItemInUse.preTick",
                 "Player::normalTick, the sleep",
                 "Boar: the input of the packet",

@@ -774,6 +774,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.abilities(base(Set.of(Ability.MAY_FLY, Ability.FLYING), Set.of(Ability.MAY_FLY)));
         Mover mover = this.takeOff();
         this.seat(mover.feet);
+        runLinks(this.session, this.player);
         assertEquals(false, onLoop(this.session, () -> this.player.abilities.isFlying()));
         this.assertNothingFailed();
     }
@@ -795,7 +796,8 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
+        runLinks(this.session, this.player);
         assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
         this.assertNothingFailed();
     }
@@ -817,14 +819,15 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
-        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         AddEntityPacket again = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
         again.setPosition(mover.feet.toVector3f());
         this.server.send(again);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData().mountedEntity != null);
+        awaitOnLoop(this.session, () -> this.player.compensatedWorld.getEntity(BOAT_RUNTIME_ID) != null);
+        assertEquals(true, onLoop(this.session, () -> this.player.abilities.isFlying()));
+        runLinks(this.session, this.player);
         assertEquals(false, onLoop(this.session, () -> this.player.abilities.isFlying()));
         this.assertNothingFailed();
     }
@@ -3868,7 +3871,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
             for (int i = 1; i <= 16; i++) {
                 this.moveEntity(PIG_RUNTIME_ID, this.standing().add(Math.min(i * 0.5F, 6), 0, 0));
                 this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
@@ -8668,7 +8671,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link(id, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
         }
         Vec3[] vehicleAt = {at};
         List<String> flags = this.flagsWhile(() -> {
@@ -8769,7 +8772,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
         }
         String[] steps = packets.split("/", -1);
         List<String> flags = this.flagsWhile(() -> {
@@ -8875,7 +8878,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link(id, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
         }
         Vec3 from, move;
         if (boat) {
@@ -8949,7 +8952,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 3; i++) {
                 this.send(this.at(at.add(0, 1 - EYES, 0), Vec3.ZERO));
@@ -9070,7 +9073,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
             this.answerLatencyAfter(SetEntityLinkPacket.class);
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
             for (int i = 1; i <= 6; i++) {
                 this.send(this.drive(at.add(pushed[i - (lastMove.equals("seven inputs ago") ? 1 : 0)], 0, 0).toVector3f()));
             }
@@ -9317,6 +9320,180 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
+    // The player walks. The server puts it on a vehicle that stands 3 blocks away and ends the ride in the same batch. In the next input the client gets on and off without a step: it stays on the seat, or stands on the ground under it or beside the vehicle, as the bits of the link say.
+    // Then it walks on with its speed from before, or from rest when the server also teleports it in the batch. With the vehicle removed in the batch it never rides (measured on a real client).
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource({"pig, plain", "horse, plain", "pig, teleport", "horse, teleport", "pig, immediate", "horse, immediate", "pig, own exit", "horse, own exit", "pig, removed", "horse, removed"})
+    void getsOnAndOffInOneInput(String vehicle, String end) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean pig = vehicle.equals("pig");
+        // How much higher the player sits than it stands at the vehicle's place, and how far behind that place
+        float up = pig ? 0.23F : 0.7F, back = pig ? 0 : 0.2F;
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + up, -back));
+        this.server.send(seat);
+        this.assertDrives(() -> {
+            Mover mover = new Mover(this.standing());
+            Vec3 at = this.standing().add(0, 0, 3);
+            long runtimeId = pig ? PIG_RUNTIME_ID : HORSE_RUNTIME_ID, uniqueId = pig ? -PIG_RUNTIME_ID : HORSE_UNIQUE_ID;
+            if (pig) {
+                AddEntityPacket add = this.addEntity(runtimeId, uniqueId, "minecraft:pig");
+                add.setPosition(at.toVector3f());
+                this.server.send(add);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(AddEntityPacket.class);
+            } else {
+                this.addHorse(at, 0, SADDLED);
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            this.server.send(link(uniqueId, EntityLinkData.Type.RIDER));
+            if (end.equals("teleport")) {
+                MovePlayerPacket teleport = movePlayer(this.standing().add(0, 0, 6), MovePlayerPacket.Mode.TELEPORT);
+                teleport.setOnGround(true);
+                this.server.send(teleport);
+            }
+            if (end.equals("removed")) {
+                RemoveEntityPacket remove = new RemoveEntityPacket();
+                remove.setUniqueEntityId(uniqueId);
+                this.server.send(remove);
+            } else {
+                SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+                unlink.setEntityLink(new EntityLinkData(uniqueId, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, end.equals("immediate"), end.equals("own exit")));
+                this.server.send(unlink);
+            }
+            this.server.send(new Flush());
+            if (end.equals("removed")) {
+                this.answerUntil(this.session, () -> this.player.compensatedWorld.getEntity(runtimeId) == null);
+            } else {
+                this.answerUntil(this.session, () -> this.player.actorLinks.size() == 2);
+                boolean onGround = end.equals("immediate") || end.equals("own exit");
+                mover.feet = at.add(0, onGround ? 0.001F : up, end.equals("own exit") ? -1 - back : -back);
+                if (end.equals("own exit")) {
+                    this.getOff(runtimeId, mover.feet.add(0, EYES, 0));
+                }
+                if (end.equals("teleport")) {
+                    mover.velocity = Vec3.ZERO;
+                }
+                PlayerAuthInputPacket input = end.equals("teleport") ? mover.input(PlayerAuthInputData.HANDLE_TELEPORT) : mover.input();
+                input.getInputData().add(PlayerAuthInputData.UP);
+                input.setMotion(Vector2f.from(0, 1));
+                input.setRawMoveVector(Vector2f.from(0, 1));
+                input.setAnalogMoveVector(Vector2f.from(0, 1));
+                this.send(input);
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+    }
+
+    // The server knocks back a player that stands, and puts it on a vehicle before or after that in the same batch. When the ride ends after one input, the player still has the knock-back and starts with it from where it gets off. After two inputs nothing is left (measured on a real client).
+    @ParameterizedTest(name = "{0}, {1}, the push first: {2}, after {3} inputs")
+    @CsvSource({"pig, immediate, true, 1", "pig, immediate, false, 1", "pig, plain, true, 1", "pig, plain, false, 1", "pig, immediate, true, 2", "pig, immediate, false, 2",
+            "horse, immediate, true, 1", "horse, immediate, false, 1", "horse, plain, true, 1", "horse, plain, false, 1", "horse, immediate, true, 2", "horse, immediate, false, 2"})
+    void keepsAKnockBackForTheFirstInputOfARide(String vehicle, String end, boolean pushFirst, int inputs) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean pig = vehicle.equals("pig"), plain = end.equals("plain");
+        // How much higher the player sits than it stands at the vehicle's place, and how far behind that place
+        float up = pig ? 0.23F : 0.7F, back = pig ? 0 : 0.2F;
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + up, -back));
+        this.server.send(seat);
+        this.assertDrives(() -> {
+            Vec3 at = this.standing();
+            long uniqueId = pig ? -PIG_RUNTIME_ID : HORSE_UNIQUE_ID;
+            if (pig) {
+                AddEntityPacket add = this.addEntity(PIG_RUNTIME_ID, uniqueId, "minecraft:pig");
+                add.setPosition(at.toVector3f());
+                this.server.send(add);
+                this.server.send(new Flush());
+                this.answerLatencyAfter(AddEntityPacket.class);
+            } else {
+                this.addHorse(at, 0, SADDLED);
+            }
+            Mover mover = new Mover(at);
+            this.send(mover.step(false, false, false, false, false));
+            SetEntityMotionPacket push = motion(Vector3f.from(0.4F, 0.4F, 0));
+            SetEntityLinkPacket link = link(uniqueId, EntityLinkData.Type.RIDER);
+            this.server.send(pushFirst ? push : link);
+            this.server.send(pushFirst ? link : push);
+            this.server.send(new Flush());
+            Class<? extends BedrockPacket> last = pushFirst ? SetEntityLinkPacket.class : SetEntityMotionPacket.class;
+            this.answerLatencyAfter(last);
+            awaitOnLoop(this.session, () -> hasLink(this.player));
+            for (int i = 0; i < inputs; i++) {
+                this.send(pig ? this.at(at, Vec3.ZERO) : driveHorse(at, at, 0, false));
+            }
+            SetEntityLinkPacket unlink = new SetEntityLinkPacket();
+            unlink.setEntityLink(new EntityLinkData(uniqueId, FakeSpectrumServer.UNIQUE_ID, EntityLinkData.Type.REMOVE, !plain, false));
+            this.server.send(unlink);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            mover.feet = at.add(0, plain ? up : 0.001F, -back);
+            mover.velocity = inputs == 1 ? new Vec3(0.4F, 0.4F, 0) : Vec3.ZERO;
+            for (int i = 0; i < 14; i++) {
+                this.send(mover.step(false, false, false, false, false));
+            }
+            return null;
+        });
+    }
+
+    // The server moves the rider with mode NORMAL and ends the ride in the same batch. The client goes a third, a half and then all of the way that is left from the seat to the place, and with W held it takes a step from rest after each of them. After mode RESPAWN it falls from the seat, and the place is never used (measured on a real client).
+    @ParameterizedTest(name = "{0}, {1}, the move first: {2}, W: {3}")
+    @CsvSource({"pig, NORMAL, true, false", "pig, NORMAL, false, false", "horse, NORMAL, true, false", "horse, NORMAL, false, false", "pig, NORMAL, true, true", "pig, NORMAL, false, true",
+            "pig, RESPAWN, true, false", "pig, RESPAWN, false, false", "horse, RESPAWN, true, false", "horse, RESPAWN, false, false"})
+    void goesOnFromItsSeatAfterAMoveInTheBatchThatEndsTheRide(String vehicle, MovePlayerPacket.Mode mode, boolean moveFirst, boolean forward) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean pig = vehicle.equals("pig");
+        // How much higher the player sits than it stands at the vehicle's place, and how far behind that place
+        float up = pig ? 0.23F : 0.7F, back = pig ? 0 : 0.2F;
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + up, -back));
+        this.server.send(seat);
+        this.assertDrives(() -> {
+            Vec3 at = this.standing();
+            if (pig) {
+                this.mountAPig(at);
+            } else {
+                this.addHorse(at, 0, SADDLED);
+                this.mountTheHorse();
+            }
+            for (int i = 0; i < 3; i++) {
+                this.send(pig ? this.at(at, Vec3.ZERO) : driveHorse(at, at, 0, false));
+            }
+            // A place 0.00001 under the floor: the client's eyes are 1.62001 above its feet.
+            Vec3 to = at.add(0, 1.62F - EYES, 2);
+            MovePlayerPacket move = movePlayer(to, mode);
+            move.setOnGround(true);
+            SetEntityLinkPacket unlink = link(pig ? -PIG_RUNTIME_ID : HORSE_UNIQUE_ID, EntityLinkData.Type.REMOVE);
+            this.server.send(moveFirst ? move : unlink);
+            this.server.send(moveFirst ? unlink : move);
+            this.server.send(new Flush());
+            Class<? extends BedrockPacket> last = moveFirst ? SetEntityLinkPacket.class : MovePlayerPacket.class;
+            this.answerLatencyAfter(last);
+            awaitOnLoop(this.session, () -> !this.player.actorLinks.isEmpty());
+            Mover mover = new Mover(at.add(0, up, -back));
+            mover.velocity = Vec3.ZERO;
+            if (mode == MovePlayerPacket.Mode.NORMAL) {
+                for (int steps = 3; steps > 0; steps--) {
+                    mover.feet = PositionInterpolator.step(mover.feet, to, steps);
+                    mover.velocity = Vec3.ZERO;
+                    this.send(mover.step(false, false, forward, false, false));
+                }
+            }
+            for (int i = 0; i < 8; i++) {
+                this.send(mover.step(false, false, forward, false, false));
+            }
+            return null;
+        });
+    }
+
     // The player rides, and the server teleports it 3 blocks away. The client is off the vehicle at once and takes the teleport in its next input, which can come before its answer. Then the player walks on (measured on a real client).
     @ParameterizedTest(name = "{0}, an input before the answer: {1}")
     @CsvSource({"pig, false", "pig, true", "boat, false", "boat, true", "horse, false", "horse, true"})
@@ -9526,6 +9703,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.moveHorse(at, 0, true);
         this.assertDrives(() -> {
             this.mountTheHorse();
+            runLinks(this.session, this.player);
             for (int i = 0; i < 7; i++) {
                 this.send(this.at(onLoop(this.session, () -> this.player.getVehicleData().riderSeat == null ? at : PositionPassenger.feet(this.player)), Vec3.ZERO));
             }
@@ -9612,7 +9790,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(HORSE_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
     }
 
     // The input of a player that looks along +z and drives the horse from one place on a floor to another, with W held or no key.
@@ -9751,7 +9929,7 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(last);
             this.server.send(new Flush());
             this.answerLatencyAfter(last.getClass());
-            awaitOnLoop(this.session, () -> this.player.getVehicleData() == null);
+            awaitOnLoop(this.session, () -> hasNoRide(this.player));
             Vec3 exit = this.standing().add(0, sneaks ? 0.001F : 0, z);
             assertEquals(removed ? exit.y : seated.y, onLoop(this.session, () -> this.player.stateVector.position.y), 1.0E-5F);
             Mover mover = new Mover(exit);
@@ -9931,7 +10109,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         FollowerHistory pig = onLoop(this.session, () -> this.player.compensatedWorld.getEntity(PIG_RUNTIME_ID).getFollowerHistory());
         List<String> flags = this.flagsWhile(() -> {
             Vec3 server = at, drawn = at, target = at;
@@ -9983,7 +10161,8 @@ class BoarFlightTest extends BoarSessionBase {
             this.server.send(link);
         }
         this.server.send(new Flush());
-        this.answerUntil(this.session, () -> this.player.getVehicleData() != null);
+        this.answerUntil(this.session, () -> hasLink(this.player));
+        runLinks(this.session, this.player);
         assertFalse(onLoop(this.session, () -> this.player.getVehicleData().driver));
         List<String> flags = this.flagsWhile(() -> {
             for (int i = 0; i < 3; i++) {
@@ -9995,7 +10174,7 @@ class BoarFlightTest extends BoarSessionBase {
                 this.server.send(unlink);
             }
             this.server.send(new Flush());
-            this.answerUntil(this.session, () -> this.player.getVehicleData() == null);
+            this.answerUntil(this.session, () -> hasNoRide(this.player));
             Mover mover = new Mover(this.standing().add(0, 0.001F, 0));
             mover.velocity = Vec3.ZERO;
             mover.onGround = false;
@@ -10044,7 +10223,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(-runtimeId, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
         return runtimeId;
     }
 
@@ -10054,7 +10233,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
     }
 
     private void mountABoat(Vector3f boatAt) throws Exception {
@@ -10069,7 +10248,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
-        awaitOnLoop(this.session, () -> this.player.getVehicleData() != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
     }
 
     // The input of a player that steers its boat with no key held, and the boat stands here.
@@ -10091,7 +10270,7 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(seat);
         this.server.send(new Flush());
         this.answerLatencyAfter(AddEntityPacket.class);
-        awaitOnLoop(this.session, () -> this.player.staticSeat != null);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
     }
 
     // The server teleports the player here, and the client takes the teleport in its next input, with these inputs held.
