@@ -1950,9 +1950,9 @@ class BoarFlightTest extends BoarSessionBase {
         }
         int surface = this.feet.getY() + 2;
         Vec3 start = this.standing().add(0, 1.2F, 0);
-        this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
-            this.swimLevel(start);
+            this.swimLevel(this.standing());
+            this.teleport(start);
             Vec3 feet = start;
             float velocity = 0;
             for (int i = 0; i < 16; i++) {
@@ -2065,15 +2065,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player starts to swim and looks 45 degrees up at once. Its eyes go down from 1.62 over the feet to 0.4, half of the rest in each tick, and the look pulls it from the tick after they are in the water (VanillaOffsetSystemUtil::_clientTick, SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
+    // The player starts to swim and looks 45 degrees up at once. Its eyes go down from 1.62 over the feet to 0.4, half of the rest in each tick, and the look pulls it from the tick after they leave the kelp for the water below it (VanillaOffsetSystemUtil::_clientTick, SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
     @Test
     void swimsUpOnceItsEyesAreInTheWater() throws Exception {
         this.stand(GameType.SURVIVAL);
         for (int y = 0; y < 2; y++) {
             this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
         }
-        int surface = this.feet.getY() + 2;
-        Vec3 start = this.standing().add(0, 1.4F, 0);
+        this.put(this.feet.add(0, 2, 0), this.table().defaultIndex("minecraft:kelp"));
+        this.put(this.feet.add(0, 2, 0), this.table().defaultIndex("minecraft:water"), 1);
+        int kelp = this.feet.getY() + 2;
+        Vec3 start = this.standing().add(0, 1.2F, 0);
         this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
             this.startSwimming(start);
@@ -2081,7 +2083,7 @@ class BoarFlightTest extends BoarSessionBase {
             float velocity = 0, lowered = (1.62001F - 0.4F) * 0.5F, eyes = 1.62001F;
             int pulled = 0;
             for (int i = 0; i < 6; i++) {
-                boolean inWater = feet.y + eyes < surface;
+                boolean inWater = feet.y + eyes < kelp;
                 pulled += inWater ? 1 : 0;
                 velocity = inWater ? velocity + 0.06F * (MathUtil.getRotationVector(-45, -90).y - velocity) : 0;
                 feet = feet.add(0, velocity, 0);
@@ -2325,6 +2327,141 @@ class BoarFlightTest extends BoarSessionBase {
         assertEquals(List.of(), flags);
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
         this.assertNothingFailed();
+    }
+
+    // The player starts to swim with its eyes this far over the upper edge of the water, and holds its left key, which pushes it east. With the room to sneak the client starts a swim only with its eyes in water (measured on a real client), and without a swim it does not sprint to its side. So with dry eyes the start does not reach the server, and the speed of a sprint gets a correction.
+    @ParameterizedTest(name = "eyes {1} over water {0} deep")
+    @CsvSource({"1, 0.62001, false", "2, -0.37999, true", "5, 0.0919, false", "5, -0.0246, true"})
+    void startsToSwimOnlyWithItsEyesInWater(int depth, float eyes, boolean swims) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 0; x < 8; x++) {
+            for (int y = 0; y < depth; y++) {
+                this.put(this.feet.add(x, y, 0), this.table().defaultIndex("minecraft:water"));
+            }
+        }
+        Swimmer swimmer = new Swimmer(this.standing().add(0, depth + eyes - EYES, 0), 0);
+        this.teleport(swimmer.feet);
+        List<String> flags = this.flagsWhile(() -> {
+            assertEquals(swims, this.send(swimmer.swim(false, PlayerAuthInputData.START_SWIMMING)).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+            assertEquals(swims, onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+            for (int i = 0; i < 12; i++) {
+                this.send(swimmer.driftEast(true));
+            }
+            return null;
+        });
+        assertEquals(swims, flags.isEmpty(), flags.toString());
+        assertEquals(swims, this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The server teleports the player from under water to water 1 deep, where it starts to swim in its first input.
+    @Test
+    void startsNoSwimInTheShallowWaterOfATeleport() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:water"));
+        for (int y = 0; y < 3; y++) {
+            this.put(this.feet.add(4, y, 0), this.table().defaultIndex("minecraft:water"));
+        }
+        Vec3 deep = this.standing().add(4, 0, 0);
+        this.teleport(deep);
+        this.send(this.at(deep, new Vec3(0, -0.005F, 0)));
+        this.send(this.at(deep, new Vec3(0, -0.005F, 0)));
+        this.teleport(this.standing(), PlayerAuthInputData.START_SWIMMING);
+        assertFalse(onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+        this.assertNothingFailed();
+    }
+
+    // A player that crawls in water starts to swim, in its crawl or in the input that ends it. The client crawls only without the room to sneak. There its eyes are low, and it also swims in water that does not reach them.
+    @ParameterizedTest(name = "water of level {0}, under a ceiling: {1}, stands up: {2}")
+    @CsvSource({"0, false, false, false", "0, false, true, false", "0, true, false, true", "7, true, false, true"})
+    void startsToSwimInACrawlOnlyWithoutTheRoomToSneak(int level, boolean ceiling, boolean standsUp, boolean swims) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.water(level));
+        if (ceiling) {
+            this.size(0.6F, 0.6F);
+            this.put(this.feet.add(0, 1, 0));
+        }
+        for (int i = 0; i < 8; i++) {
+            PlayerAuthInputPacket input = this.at(this.standing(), new Vec3(0, -0.005F, 0));
+            if (i == 0) {
+                input.getInputData().add(PlayerAuthInputData.START_CRAWLING);
+            }
+            this.send(input);
+        }
+        PlayerAuthInputPacket start = this.at(this.standing(), new Vec3(0, -0.005F, 0));
+        start.getInputData().add(PlayerAuthInputData.START_SWIMMING);
+        if (standsUp) {
+            start.getInputData().add(PlayerAuthInputData.STOP_CRAWLING);
+        }
+        assertEquals(swims, this.send(start).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+        assertEquals(swims, onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+        this.assertNothingFailed();
+    }
+
+    // The player stands in water one block deep with a trapdoor in its feet, where it has no room to crawl
+    @Test
+    void startsNoSwimWithoutTheRoomToCrawl() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:trapdoor"));
+        this.put(this.feet, this.table().defaultIndex("minecraft:water"), 1);
+        this.teleport(this.standing());
+        PlayerAuthInputPacket start = this.at(this.standing(), new Vec3(0, -0.005F, 0));
+        start.getInputData().add(PlayerAuthInputData.START_SWIMMING);
+        assertFalse(this.send(start).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+        assertFalse(onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+        this.assertNothingFailed();
+    }
+
+    // A rider with its eyes over the water starts no swim, also under a ceiling
+    @Test
+    void startsNoSwimOnAVehicleUnderACeiling() throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.put(this.feet, this.table().defaultIndex("minecraft:water"));
+        this.put(this.feet.add(0, 1, 0));
+        SetEntityDataPacket seat = new SetEntityDataPacket();
+        seat.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        seat.getMetadata().put(EntityDataTypes.SEAT_OFFSET, Vector3f.from(0, EYES + 0.23F, 0));
+        this.server.send(seat);
+        this.mountAPig(this.standing());
+        this.send(this.at(this.standing(), Vec3.ZERO));
+        assertTrue(onLoop(this.session, this.player::isPassenger));
+        PlayerAuthInputPacket start = this.at(this.standing(), Vec3.ZERO);
+        start.getInputData().add(PlayerAuthInputData.START_SWIMMING);
+        assertFalse(this.send(start).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+        assertFalse(onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+        this.assertNothingFailed();
+    }
+
+    // A player that crawls through a tunnel into water of this level starts to swim in the input after the one that reached the water, and is no longer slowed as in a crawl. The step is measured on a real client.
+    @ParameterizedTest
+    @ValueSource(ints = {0, 4, 7})
+    void swimsOutOfACrawlThroughATunnel(int level) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.size(0.6F, 0.6F);
+        for (int x = 0; x < 6; x++) {
+            this.put(this.feet.add(x, 1, 0));
+            if (x >= 2) {
+                this.put(this.feet.add(x, 0, 0), this.water(level));
+            }
+        }
+        this.assertDrives(() -> {
+            Mover mover = new Mover(this.standing());
+            PlayerAuthInputPacket crawl = mover.fall();
+            crawl.getInputData().add(PlayerAuthInputData.START_CRAWLING);
+            this.send(crawl);
+            mover.slowdown = 0.3F;
+            while (mover.feet.x + 0.3F <= this.feet.getX() + 2) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            PlayerAuthInputPacket swim = mover.input();
+            swim.setPosition(swim.getPosition().add(0.0549F, 0, 0));
+            swim.setMotion(Vector2f.from(0, 1));
+            swim.setRawMoveVector(Vector2f.from(0, 1));
+            swim.setAnalogMoveVector(Vector2f.from(0, 1));
+            swim.getInputData().addAll(Set.of(PlayerAuthInputData.UP, PlayerAuthInputData.START_SWIMMING, PlayerAuthInputData.STOP_CRAWLING));
+            assertTrue(this.send(swim).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+            return null;
+        });
     }
 
     // The player in a lane of still water to the east, in boots with this level of Depth Strider or without for 0, where it sprints and starts to swim
@@ -8127,6 +8264,12 @@ class BoarFlightTest extends BoarSessionBase {
     @CsvSource({"teleport end done, jumps", "teleport end done, sinks", "end teleport done, jumps", "end teleport done, sinks", "end teleport done, dives", "end done teleport, jumps", "end done teleport, sinks", "end done teleport, dives", "done end teleport, jumps"})
     void movesWhenTheChunkArrivesAfterTheLoadingScreen(String order, String way) throws Exception {
         this.stand(GameType.SURVIVAL);
+        if (way.equals("dives")) {
+            for (int y = 0; y < 2; y++) {
+                this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
+            }
+            this.startSwimming(this.standing());
+        }
         this.enterDimension(new Mover(this.standing()), this.standing().add(0, 1, 0), 3);
         Vec3 at = this.standing().add(64, 3, 0);
         Mover mover = new Mover(at);
@@ -8142,7 +8285,7 @@ class BoarFlightTest extends BoarSessionBase {
                 }
             }
             for (int i = 0; i < 3; i++) {
-                this.send(mover.input(dives && i == 0 ? new PlayerAuthInputData[]{PlayerAuthInputData.START_SWIMMING} : new PlayerAuthInputData[0]));
+                this.send(mover.input());
             }
             LevelChunkPacket chunk = chunk(GenericMath.floor(at.x) >> 4, GenericMath.floor(at.z) >> 4, stoneFloor(this.table().defaultIndex("minecraft:water"), this.stoneRuntimeId));
             chunk.setDimension(1);
