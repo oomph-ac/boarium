@@ -1950,9 +1950,9 @@ class BoarFlightTest extends BoarSessionBase {
         }
         int surface = this.feet.getY() + 2;
         Vec3 start = this.standing().add(0, 1.2F, 0);
-        this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
-            this.swimLevel(start);
+            this.swimLevel(this.standing());
+            this.teleport(start);
             Vec3 feet = start;
             float velocity = 0;
             for (int i = 0; i < 16; i++) {
@@ -2065,15 +2065,17 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player starts to swim and looks 45 degrees up at once. Its eyes go down from 1.62 over the feet to 0.4, half of the rest in each tick, and the look pulls it from the tick after they are in the water (VanillaOffsetSystemUtil::_clientTick, SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
+    // The player starts to swim and looks 45 degrees up at once. Its eyes go down from 1.62 over the feet to 0.4, half of the rest in each tick, and the look pulls it from the tick after they leave the kelp for the water below it (VanillaOffsetSystemUtil::_clientTick, SwimControlSystemImpl::doSwimControl 104c7c5dc). Not flagged.
     @Test
     void swimsUpOnceItsEyesAreInTheWater() throws Exception {
         this.stand(GameType.SURVIVAL);
         for (int y = 0; y < 2; y++) {
             this.put(this.feet.add(0, y, 0), this.table().defaultIndex("minecraft:water"));
         }
-        int surface = this.feet.getY() + 2;
-        Vec3 start = this.standing().add(0, 1.4F, 0);
+        this.put(this.feet.add(0, 2, 0), this.table().defaultIndex("minecraft:kelp"));
+        this.put(this.feet.add(0, 2, 0), this.table().defaultIndex("minecraft:water"), 1);
+        int kelp = this.feet.getY() + 2;
+        Vec3 start = this.standing().add(0, 1.2F, 0);
         this.teleport(start);
         List<String> flags = this.flagsWhile(() -> {
             this.startSwimming(start);
@@ -2081,7 +2083,7 @@ class BoarFlightTest extends BoarSessionBase {
             float velocity = 0, lowered = (1.62001F - 0.4F) * 0.5F, eyes = 1.62001F;
             int pulled = 0;
             for (int i = 0; i < 6; i++) {
-                boolean inWater = feet.y + eyes < surface;
+                boolean inWater = feet.y + eyes < kelp;
                 pulled += inWater ? 1 : 0;
                 velocity = inWater ? velocity + 0.06F * (MathUtil.getRotationVector(-45, -90).y - velocity) : 0;
                 feet = feet.add(0, velocity, 0);
@@ -2324,6 +2326,31 @@ class BoarFlightTest extends BoarSessionBase {
         });
         assertEquals(List.of(), flags);
         assertTrue(this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
+        this.assertNothingFailed();
+    }
+
+    // The player starts to swim on the floor of water that is this many blocks deep, and holds its left key, which pushes it east. The client starts a swim only with its eyes in water, and without a swim it does not sprint to its side. So in shallow water the start does not reach the server, and the speed of a sprint gets a correction.
+    @ParameterizedTest(name = "{0} deep")
+    @CsvSource({"1, false", "2, true"})
+    void startsToSwimOnlyWithItsEyesInWater(int depth, boolean swims) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 0; x < 8; x++) {
+            for (int y = 0; y < depth; y++) {
+                this.put(this.feet.add(x, y, 0), this.table().defaultIndex("minecraft:water"));
+            }
+        }
+        Swimmer swimmer = new Swimmer(this.standing(), 0);
+        this.teleport(swimmer.feet);
+        List<String> flags = this.flagsWhile(() -> {
+            assertEquals(swims, this.send(swimmer.swim(false, PlayerAuthInputData.START_SWIMMING)).getInputData().contains(PlayerAuthInputData.START_SWIMMING));
+            assertEquals(swims, onLoop(this.session, () -> this.player.actorDataFlag.has(EntityFlag.SWIMMING)));
+            for (int i = 0; i < 12; i++) {
+                this.send(swimmer.driftEast(true));
+            }
+            return null;
+        });
+        assertEquals(swims, flags.isEmpty(), flags.toString());
+        assertEquals(swims, this.toClient().stream().noneMatch(CorrectPlayerMovePredictionPacket.class::isInstance));
         this.assertNothingFailed();
     }
 
