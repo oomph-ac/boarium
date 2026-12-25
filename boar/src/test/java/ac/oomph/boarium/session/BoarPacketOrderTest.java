@@ -18,6 +18,7 @@ import ac.boar.anticheat.validator.inventory.ItemTransactionValidator;
 import ac.boar.anticheat.player.data.StaticSeatTracker;
 import ac.boar.anticheat.player.data.VehicleData;
 import ac.boar.anticheat.player.data.VehicleType;
+import ac.boar.anticheat.prediction.engine.data.VectorType;
 import ac.boar.anticheat.prediction.vehicle.FollowerHistory;
 import ac.boar.anticheat.util.Dimension;
 import ac.boar.anticheat.util.MathUtil;
@@ -4536,6 +4537,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
         assertEquals(List.of(end.claim().x, end.claim().y, end.claim().z), List.of(end.position().x, end.position().y, end.position().z));
     }
 
+    // The same takeover, by a player that the server pushed on foot in the input before. The push is the player's, so Boar still runs the tick again.
+    @Test
+    void keepsATakeoverRunFromAnEarlierPointAfterAPushOnFoot() throws Exception {
+        TakeoverEnd end = this.takeABoatOver(0.6F, 90, true);
+        assertTrue(end.log().contains("boat takeover uncertainty: accepted"), end.log());
+        assertEquals(List.of(end.claim().x, end.claim().y, end.claim().z), List.of(end.position().x, end.position().y, end.position().z));
+    }
+
     // The same takeover, with the client's boat where Boar starts it. The last try, from the center of the path, misses the claim, and Boar puts back its own run.
     @Test
     void putsBackItsOwnRunWhenNoTakeoverRunReachesTheClaim() throws Exception {
@@ -4549,7 +4558,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
     @ParameterizedTest
     @CsvSource({"0.6, 60", "0.6, 120", "0.3, 80", "1.2, 100", "0, 45", "-0.4, 135"})
     void runsATurnedTakeoverAgainFromTheSameStart(float back, float yaw) throws Exception {
-        TakeoverEnd end = this.takeABoatOver(back, yaw);
+        TakeoverEnd end = this.takeABoatOver(back, yaw, false);
         String prefix = ": boat takeover uncertainty: ";
         List<String> decisions = end.log().lines().filter(line -> line.contains(prefix)).map(line -> line.substring(line.indexOf(prefix) + prefix.length())).toList();
         List<MatchResult> starts = Pattern.compile(": \\[movement-debug] boat: first control start pose position=(Vec3\\(.*?\\)) .* yaw=(\\S+) angularVelocity=").matcher(end.log()).results().toList();
@@ -4582,11 +4591,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // The server moves a boat in the air 1.2 blocks along X in two moves and turns it to yaw 90. The player stands on a stone floor and sends inputs 50 ms apart without answering latency, so the path stays in the set of places the client may show. The server then makes the player the boat's driver, and the client claims the boat this far back on the path on the first control input.
     private TakeoverEnd takeABoatOver(float back) throws Exception {
-        return this.takeABoatOver(back, 90);
+        return this.takeABoatOver(back, 90, false);
     }
 
-    // As above, at this yaw.
-    private TakeoverEnd takeABoatOver(float back, float yaw) throws Exception {
+    // As above, at this yaw. With pushed, the server pushes the player before its last input on foot.
+    private TakeoverEnd takeABoatOver(float back, float yaw, boolean pushed) throws Exception {
         boolean debug = Boar.getConfig().debugMode();
         Boar.getConfig().setDebugMode(true);
         try {
@@ -4622,6 +4631,24 @@ class BoarPacketOrderTest extends BoarSessionBase {
             for (int i = 0; i < 6; i++) {
                 Thread.sleep(50);
                 this.forward(claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick++));
+            }
+            if (pushed) {
+                for (int i = 0; i < 5; i++) {
+                    if (i == 4) {
+                        SetEntityMotionPacket motion = new SetEntityMotionPacket();
+                        motion.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+                        motion.setMotion(Vector3f.ZERO);
+                        this.server.send(motion);
+                        this.server.send(new Flush());
+                        this.answerLatencyAfter(SetEntityMotionPacket.class);
+                        awaitOnLoop(session, () -> player.certainVelocity != null);
+                    }
+                    PlayerAuthInputPacket standing = claimAt(feet.add(0, yOffset, 0), Vector2f.ZERO, tick++);
+                    standing.setDelta(Vector3f.from(0, -0.0784F, 0));
+                    Thread.sleep(50);
+                    this.forward(standing);
+                }
+                assertEquals(VectorType.VELOCITY, onLoop(session, () -> player.bestPossibility.getType()));
             }
             this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
             this.server.send(new Flush());
