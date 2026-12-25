@@ -9334,6 +9334,76 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
+    // The player rides, and the server teleports it 3 blocks away. The client is off the vehicle at once and takes the teleport in its next input, which can come before its answer. Then the player walks on (measured on a real client).
+    @ParameterizedTest(name = "{0}, an input before the answer: {1}")
+    @CsvSource({"pig, false", "pig, true", "boat, false", "boat, true", "horse, false", "horse, true"})
+    void getsOffAtATeleport(String vehicle, boolean early) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        boolean boat = vehicle.equals("boat"), pig = vehicle.equals("pig");
+        Vec3 at = this.standing().add(0, boat ? 0.375F : 0, 0);
+        this.assertDrives(() -> {
+            if (boat) {
+                this.mountABoat(at.toVector3f());
+            } else if (pig) {
+                this.mountAPig(at);
+            } else {
+                this.addHorse(at, 0, SADDLED);
+                this.mountTheHorse();
+            }
+            for (int i = 0; i < 3; i++) {
+                this.send(boat ? this.drive(at.toVector3f()) : pig ? this.at(at, Vec3.ZERO) : driveHorse(at, at, 0, false));
+            }
+            Mover mover = new Mover(this.standing().add(0, 0, 3));
+            mover.velocity = Vec3.ZERO;
+            mover.onGround = false;
+            if (early) {
+                this.server.send(movePlayer(mover.feet, MovePlayerPacket.Mode.TELEPORT));
+                this.server.send(new Flush());
+                List<NetworkStackLatencyPacket> latency = this.latencyAfter(MovePlayerPacket.class);
+                this.send(mover.input(PlayerAuthInputData.HANDLE_TELEPORT));
+                for (NetworkStackLatencyPacket packet : latency) {
+                    this.answer(packet);
+                }
+            } else {
+                this.teleport(mover.feet);
+            }
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+        assertTrue(onLoop(this.session, () -> this.player.getVehicleData() == null));
+    }
+
+    // The player rides a pig, and the server moves the player in a way that does not end the ride: with a packet of mode NORMAL or RESPAWN, or with a teleport that names the pig. The player rides on. When the server takes it off some inputs later, it walks from its seat.
+    @ParameterizedTest
+    @EnumSource(value = MovePlayerPacket.Mode.class, names = {"NORMAL", "RESPAWN", "TELEPORT"})
+    void ridesOnAfterAMoveOfTheServer(MovePlayerPacket.Mode mode) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        this.rideAlong(false, this.standing());
+        this.assertDrives(() -> {
+            this.send(this.at(this.standing(), Vec3.ZERO));
+            MovePlayerPacket move = movePlayer(this.standing().add(0, 0, 3), mode);
+            move.setRidingRuntimeEntityId(mode == MovePlayerPacket.Mode.TELEPORT ? PIG_RUNTIME_ID : 0);
+            move.setOnGround(true);
+            this.server.send(move);
+            this.server.send(new Flush());
+            this.answerLatencyAfter(MovePlayerPacket.class);
+            for (int i = 0; i < 4; i++) {
+                this.send(this.at(this.standing(), Vec3.ZERO));
+            }
+            this.server.send(link(-PIG_RUNTIME_ID, EntityLinkData.Type.REMOVE));
+            this.server.send(new Flush());
+            this.answerLatencyAfter(SetEntityLinkPacket.class);
+            Mover mover = new Mover(this.standing());
+            mover.velocity = Vec3.ZERO;
+            for (int i = 0; i < 6; i++) {
+                this.send(mover.step(false, false, true, false, false));
+            }
+            return null;
+        });
+    }
+
     // Timer refuses the last input of a walking player's ride on a pig. The client ran it all the same, so the player goes on with its speed after a ride of that one input and starts from rest after two.
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
@@ -10078,13 +10148,7 @@ class BoarFlightTest extends BoarSessionBase {
     }
 
     private void teleport(Vec3 feet, Vec3 velocityAfter, PlayerAuthInputData... held) throws Exception {
-        MovePlayerPacket teleport = new MovePlayerPacket();
-        teleport.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
-        teleport.setPosition(Vector3f.from(feet.x, feet.y + EYES, feet.z));
-        teleport.setRotation(Vector3f.from(0, -90, -90));
-        teleport.setMode(MovePlayerPacket.Mode.TELEPORT);
-        teleport.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
-        this.server.send(teleport);
+        this.server.send(movePlayer(feet, MovePlayerPacket.Mode.TELEPORT));
         this.server.send(new Flush());
         this.answerLatencyAfter(MovePlayerPacket.class);
         awaitOnLoop(this.session, () -> this.player.getTeleportUtil().getPendingTeleports() == 0);
@@ -10092,6 +10156,16 @@ class BoarFlightTest extends BoarSessionBase {
         handle.getInputData().add(PlayerAuthInputData.HANDLE_TELEPORT);
         handle.getInputData().addAll(List.of(held));
         this.send(handle);
+    }
+
+    private static MovePlayerPacket movePlayer(Vec3 feet, MovePlayerPacket.Mode mode) {
+        MovePlayerPacket packet = new MovePlayerPacket();
+        packet.setRuntimeEntityId(FakeSpectrumServer.RUNTIME_ID);
+        packet.setPosition(Vector3f.from(feet.x, feet.y + EYES, feet.z));
+        packet.setRotation(Vector3f.from(0, -90, -90));
+        packet.setMode(mode);
+        packet.setTeleportationCause(MovePlayerPacket.TeleportationCause.UNKNOWN);
+        return packet;
     }
 
     private void mitigationsOff(boolean off) throws Exception {
