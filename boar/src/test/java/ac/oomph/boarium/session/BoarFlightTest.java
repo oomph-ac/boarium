@@ -93,6 +93,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -9256,25 +9257,33 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The player drives a boat that stands 0.045 over the floor, or 3 blocks higher in the air, holds W in the inputs with a W, and looks along +x. The places are those of the boat, from where it stands, measured on a real client. Not flagged and not corrected.
     // The client counts a boat that the server never moved as on the ground, and takes the ground flag of the server's last move of any other. The floor then slows the boat until it falls. A rider that comes from on foot does not paddle in its first input. One that sat behind the driver does.
+    // A boat with no movement type, as Geyser sends it, has waves, whatever its simulate_waves says. They are not the same each time, so there are more rows for it.
     @ParameterizedTest(name = "{0}, {1}, {2}")
     @CsvSource({"land, new, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045", "land, moved on the ground, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045",
             "air, new, WWWWWWWW, 0 0 | .0718 -.0392 | .1435 -.1168 | .2153 -.2321 | .2871 -.3842 | .3589 -.5725 | .4306 -.7963 | .5024 -1.0548",
             "land, moved in the air, WWWWWW, 0 0 | 0 -.0392 | 0 -.045 | .0478 -.045 | .1129 -.045 | .1842 -.045", "land, passenger, WWWWWW, .0478 0 | .1129 -.0392 | .178 -.045 | .2493 -.045 | .3228 -.045 | .3971 -.045",
             "land, new, W-----, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045", "land, new, -W----, 0 0 | .0478 -.0392 | .0957 -.045 | .1129 -.045 | .1191 -.045 | .1214 -.045", "land, new, --W---, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045",
-            "lava, new, ------, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045"})
+            "lava, new, ------, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045",
+            "water, new, WWWWWW, 0 0 | .0718 .0226 | .2017 .0606 | .3787 .1093 | .5938 .1639 | .8399 .2101", "water, passenger, WWWWWW, .0718 0 | .2017 .0226 | .3787 .0606 | .5938 .1093 | .8399 .1629 | 1.111 .2087",
+            "water, new, W-----, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2146", "water, new, -W----, 0 0 | .0718 .0226 | .1299 .0606 | .177 .1093 | .2151 .1652 | .246 .2146", "water, new, --W---, 0 0 | 0 .0226 | .0718 .0606 | .1299 .1093 | .177 .1652 | .2151 .2146",
+            "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2131 | 0 .2541 | 0 .2893", "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1634 | 0 .2099 | 0 .2499 | 0 .2843",
+            "water, without waves, WWWWWWWWWWWWWWWWWWWW, 0 0 | .0718 .0226 | .2017 .0606 | .3787 .1093 | .5938 .1652 | .8399 .2212 | 1.111 .2696 | 1.4023 .3115 | 1.7101 .3478 | 2.0336 .3791 | 2.3674 .4062 | 2.7096 .4297 | 3.0586 .45 | 3.413 .4675 | 3.7719 .4827 | 4.1343 .4959 | 4.4997 .5072 | 4.8674 .517 | 5.237 .5255 | 5.6106 .5329",
+            "water, without waves, ------------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2212 | 0 .2696 | 0 .3115 | 0 .3478 | 0 .3791 | 0 .4062 | 0 .4297", "water, bobbing, -------------------------, 0 0 | 0 -.0349 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0275 | 0 .0071 | 0 .0534 | 0 .1059 | 0 .1549 | 0 .1936 | 0 .2164 | 0 .2196 | 0 .2014 | 0 .1625 | 0 .1057 | 0 .0357 | 0 -.0415 | 0 -.0450"})
     void drivesABoatByTheClientsPlacesFromItsFirstInput(String scene, String before, String keys, String places) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 at = this.standing().add(4, scene.equals("air") ? 3.42F : 0.42F, 0);
-        if (scene.equals("lava")) {
-            for (int x = 2; x <= 7; x++) {
+        if (scene.equals("water") || scene.equals("lava")) {
+            for (int x = 2; x <= (scene.equals("water") ? 12 : 7); x++) {
                 for (int z = -3; z <= 3; z++) {
-                    this.put(this.feet.add(x, 0, z), this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
+                    this.put(this.feet.add(x, 0, z), scene.equals("water") ? this.table().defaultIndex("minecraft:water") : this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
                 }
             }
         }
         this.assertDrives(() -> {
             AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
             boat.setPosition(at.toVector3f());
+            String movement = before.equals("without waves") ? ",\"movement_type\":\"none\"" : before.equals("bobbing") ? ",\"movement_type\":\"bobbing\"" : "";
+            boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"apply_gravity\":true,\"base_buoyancy\":1.0,\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\"],\"simulate_waves\":false" + movement + "}");
             this.server.send(boat);
             if (before.startsWith("moved")) {
                 MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
@@ -9299,8 +9308,11 @@ class BoarFlightTest extends BoarSessionBase {
             }
             String[] rows = places.split("\\|");
             for (int i = 0; i < rows.length; i++) {
-                String[] parts = rows[i].trim().split(" ");
+                String[] parts = rows[i].trim().split(" "), next = rows[Math.min(i + 1, rows.length - 1)].trim().split(" ");
                 PlayerAuthInputPacket drive = this.drive(at.add(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), 0).toVector3f());
+                if (scene.equals("water")) {
+                    drive.setDelta(Vector3f.from(Float.parseFloat(next[0]) - Float.parseFloat(parts[0]), Float.parseFloat(next[1]) - Float.parseFloat(parts[1]), 0));
+                }
                 if (keys.charAt(i) == 'W') {
                     drive.getInputData().add(PlayerAuthInputData.UP);
                     drive.setMotion(Vector2f.from(0, 1));
@@ -10651,6 +10663,67 @@ class BoarFlightTest extends BoarSessionBase {
         this.server.send(new Flush());
         this.answerLatencyAfter(SetEntityLinkPacket.class);
         awaitOnLoop(this.session, () -> hasLink(this.player));
+    }
+
+    // The client's boat floats on waves and is once this far from where it should be. The client answers this many inputs late, and then plays the ticks since a correction again with the same waves.
+    @ParameterizedTest
+    @CsvSource({"2, -0.01", "10, -0.01", "10, 0.02", "6, -0.2"})
+    void correctsABoatOnWavesOnce(int late, float off) throws Exception {
+        this.stand(GameType.SURVIVAL);
+        for (int x = 2; x <= 6; x++) {
+            for (int z = -2; z <= 2; z++) {
+                this.put(this.feet.add(x, 0, z), this.table().defaultIndex("minecraft:water"));
+            }
+        }
+        Vec3 at = this.standing().add(4, 0.42F, 0);
+        AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
+        boat.setPosition(at.toVector3f());
+        boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"apply_gravity\":true,\"base_buoyancy\":1.0,\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\"]}");
+        this.server.send(boat);
+        this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
+        this.server.send(new Flush());
+        this.answerLatencyAfter(SetEntityLinkPacket.class);
+        awaitOnLoop(this.session, () -> hasLink(this.player));
+
+        float[] height = new float[100], speed = new float[100];
+        height[0] = at.y;
+        long firstTick = this.tick - 1;
+        List<Map.Entry<Integer, BedrockPacket>> onTheWay = new LinkedList<>();
+        int corrections = 0;
+        for (int i = 1; i < height.length; i++) {
+            while (!onTheWay.isEmpty() && onTheWay.getFirst().getKey() <= i) {
+                switch (onTheWay.removeFirst().getValue()) {
+                    case NetworkStackLatencyPacket latency -> this.answer(latency);
+                    case CorrectPlayerMovePredictionPacket correction -> {
+                        corrections++;
+                        int from = (int) (correction.getTick() - firstTick);
+                        height[from] = correction.getPosition().getY();
+                        speed[from] = correction.getDelta().getY();
+                        for (int again = from + 1; again < i; again++) {
+                            floatOnWaves(height, speed, again, 0);
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            floatOnWaves(height, speed, i, i == 50 ? off : 0);
+            PlayerAuthInputPacket input = this.drive(Vector3f.from(at.x, height[i], at.z));
+            input.setDelta(Vector3f.from(0, speed[i], 0));
+            this.sendHolding(input);
+            for (BedrockPacket packet; (packet = this.client.received.poll()) != null; ) {
+                onTheWay.add(Map.entry(i + late, packet));
+            }
+        }
+        assertEquals(1, corrections);
+        this.assertNothingFailed();
+    }
+
+    // BuoyancySystem::tickBuoyancyFloatSystem (1050e6490) for a boat in the top block of the water
+    private static void floatOnWaves(float[] height, float[] speed, int tick, float off) {
+        height[tick] = height[tick - 1] + speed[tick - 1] + off;
+        float depth = (1 - (height[tick] - (float) Math.floor(height[tick]))) * 0.9F + 0.1F, wave = (MathUtil.sin(tick * 0.05F * 10430.378F) + 1) * 0.035F;
+        speed[tick] = Math.min((depth - wave - 0.1F) * 0.15F, (speed[tick - 1] - 0.04F) * 0.98F * 0.7F + 0.05F);
     }
 
     // The input of a player that steers its boat with no key held, and the boat stands here.
