@@ -9234,25 +9234,33 @@ class BoarFlightTest extends BoarSessionBase {
 
     // The player drives a boat that stands 0.045 over the floor, or 3 blocks higher in the air, holds W in the inputs with a W, and looks along +x. The places are those of the boat, from where it stands, measured on a real client. Not flagged and not corrected.
     // The client counts a boat that the server never moved as on the ground, and takes the ground flag of the server's last move of any other. The floor then slows the boat until it falls. A rider that comes from on foot does not paddle in its first input. One that sat behind the driver does.
+    // On water the boat floats on waves. They are not the same each time, so there are more rows for it. A server that names no movement type, like Geyser, gets waves, whatever its simulate_waves says.
     @ParameterizedTest(name = "{0}, {1}, {2}")
     @CsvSource({"land, new, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045", "land, moved on the ground, WWWWWW, 0 0 | .0478 -.0392 | .0957 -.045 | .1608 -.045 | .2321 -.045 | .3056 -.045",
             "air, new, WWWWWWWW, 0 0 | .0718 -.0392 | .1435 -.1168 | .2153 -.2321 | .2871 -.3842 | .3589 -.5725 | .4306 -.7963 | .5024 -1.0548",
             "land, moved in the air, WWWWWW, 0 0 | 0 -.0392 | 0 -.045 | .0478 -.045 | .1129 -.045 | .1842 -.045", "land, passenger, WWWWWW, .0478 0 | .1129 -.0392 | .178 -.045 | .2493 -.045 | .3228 -.045 | .3971 -.045",
             "land, new, W-----, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045", "land, new, -W----, 0 0 | .0478 -.0392 | .0957 -.045 | .1129 -.045 | .1191 -.045 | .1214 -.045", "land, new, --W---, 0 0 | 0 -.0392 | 0 -.045 | 0 -.045 | 0 -.045 | 0 -.045",
-            "lava, new, ------, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045"})
+            "lava, new, ------, .0013 0 | .003 -.0392 | .0082 -.045 | .0113 -.045 | .0137 -.045 | .0158 -.045",
+            "water, new, WWWWWW, 0 0 | .0718 .0226 | .2017 .0606 | .3787 .1093 | .5938 .1639 | .8399 .2101", "water, passenger, WWWWWW, .0718 0 | .2017 .0226 | .3787 .0606 | .5938 .1093 | .8399 .1629 | 1.111 .2087",
+            "water, new, W-----, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2146", "water, new, -W----, 0 0 | .0718 .0226 | .1299 .0606 | .177 .1093 | .2151 .1652 | .246 .2146", "water, new, --W---, 0 0 | 0 .0226 | .0718 .0606 | .1299 .1093 | .177 .1652 | .2151 .2146",
+            "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2131 | 0 .2541 | 0 .2893", "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1634 | 0 .2099 | 0 .2499 | 0 .2843",
+            "water, without waves, WWWWWWWWWWWWWWWWWWWW, 0 0 | .0718 .0226 | .2017 .0606 | .3787 .1093 | .5938 .1652 | .8399 .2212 | 1.111 .2696 | 1.4023 .3115 | 1.7101 .3478 | 2.0336 .3791 | 2.3674 .4062 | 2.7096 .4297 | 3.0586 .45 | 3.413 .4675 | 3.7719 .4827 | 4.1343 .4959 | 4.4997 .5072 | 4.8674 .517 | 5.237 .5255 | 5.6106 .5329",
+            "water, without waves, ------------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2212 | 0 .2696 | 0 .3115 | 0 .3478 | 0 .3791 | 0 .4062 | 0 .4297", "water, bobbing, -------------------------, 0 0 | 0 -.0349 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0275 | 0 .0071 | 0 .0534 | 0 .1059 | 0 .1549 | 0 .1936 | 0 .2164 | 0 .2196 | 0 .2014 | 0 .1625 | 0 .1057 | 0 .0357 | 0 -.0415 | 0 -.0450"})
     void drivesABoatByTheClientsPlacesFromItsFirstInput(String scene, String before, String keys, String places) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 at = this.standing().add(4, scene.equals("air") ? 3.42F : 0.42F, 0);
-        if (scene.equals("lava")) {
-            for (int x = 2; x <= 7; x++) {
+        if (scene.equals("water") || scene.equals("lava")) {
+            for (int x = 2; x <= (scene.equals("water") ? 12 : 7); x++) {
                 for (int z = -3; z <= 3; z++) {
-                    this.put(this.feet.add(x, 0, z), this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
+                    this.put(this.feet.add(x, 0, z), scene.equals("water") ? this.table().defaultIndex("minecraft:water") : this.table().index("minecraft:flowing_lava", this.table().states(this.table().defaultIndex("minecraft:flowing_lava")).toBuilder().putInt("liquid_depth", x - 1).build()));
                 }
             }
         }
         this.assertDrives(() -> {
             AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
             boat.setPosition(at.toVector3f());
+            String movement = before.equals("without waves") ? ",\"movement_type\":\"none\"" : before.equals("bobbing") ? ",\"movement_type\":\"bobbing\"" : "";
+            boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"apply_gravity\":true,\"base_buoyancy\":1.0,\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\"],\"simulate_waves\":false" + movement + "}");
             this.server.send(boat);
             if (before.startsWith("moved")) {
                 MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
@@ -9277,8 +9285,11 @@ class BoarFlightTest extends BoarSessionBase {
             }
             String[] rows = places.split("\\|");
             for (int i = 0; i < rows.length; i++) {
-                String[] parts = rows[i].trim().split(" ");
+                String[] parts = rows[i].trim().split(" "), next = rows[Math.min(i + 1, rows.length - 1)].trim().split(" ");
                 PlayerAuthInputPacket drive = this.drive(at.add(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), 0).toVector3f());
+                if (scene.equals("water")) {
+                    drive.setDelta(Vector3f.from(Float.parseFloat(next[0]) - Float.parseFloat(parts[0]), Float.parseFloat(next[1]) - Float.parseFloat(parts[1]), 0));
+                }
                 if (keys.charAt(i) == 'W') {
                     drive.getInputData().add(PlayerAuthInputData.UP);
                     drive.setMotion(Vector2f.from(0, 1));
