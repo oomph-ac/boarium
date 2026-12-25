@@ -4482,7 +4482,7 @@ class BoarSessionTest extends BoarSessionBase {
         Vector3f boatAt = this.driveABoat(session, player, toClient);
         SetEntityMotionPacket motion = new SetEntityMotionPacket();
         motion.setRuntimeEntityId(BOAT_RUNTIME_ID);
-        motion.setMotion(Vector3f.from(0.3F, 0, 0));
+        motion.setMotion(Vector3f.from(0.3F, 0.1F, 0));
         this.server.send(motion);
         this.server.send(new Flush());
         this.answerUntil(session, () -> player.getVehicleData().mountedEntity.getAcknowledgedMotion() != null);
@@ -15104,8 +15104,11 @@ class BoarSessionTest extends BoarSessionBase {
             dx *= 0.9F;
             dz *= 0.9F;
             turn *= 0.9F;
-            float paddle = 2.9F;
-            if (i - stroke >= 10) {
+            // In the tick of its link the player still counts as on foot, and its keys do not reach the paddles.
+            float paddle = i == 0 ? 0 : 2.9F;
+            if (i == 0) {
+                stroke = underWater < 25 ? -1 : 0;
+            } else if (i - stroke >= 10) {
                 paddle = 3;
                 stroke = i;
             }
