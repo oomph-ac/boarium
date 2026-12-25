@@ -9212,34 +9212,40 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
-    // The server moves a horse that the player drives without a key in a current to +x, to the place that the client named last. After a teleport the client's next tick does not push the horse, and it starts from rest again.
-    // An ordinary move does nothing (measured on a real client, speed 0.225). Not flagged and not corrected.
+    // The server moves a horse or a boat that the player drives without a key in a current to +x, to the place that the client named last. With the teleport flag or the one that also moves the player's own vehicle, the client's next tick does not push the vehicle, and it starts from rest again.
+    // An ordinary move does nothing (measured on a real client). Not flagged and not corrected.
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void stopsAHorseInACurrentThatTheServerMoves(boolean teleported) throws Exception {
+    @CsvSource({"horse, false, false", "horse, true, false", "horse, false, true", "boat, false, false", "boat, true, false", "boat, false, true"})
+    void stopsAVehicleInACurrentThatTheServerMoves(String kind, boolean teleported, boolean forced) throws Exception {
         this.stand(GameType.SURVIVAL);
-        Vec3 at = this.standing().add(4, 0, 0);
+        boolean horse = kind.equals("horse");
+        Vec3 at = this.standing().add(4, horse ? 0 : 0.375F, 0);
         this.putACurrent();
-        this.addHorse(at, 0, SADDLED);
-        this.assertDrives(() -> {
+        if (horse) {
+            this.addHorse(at, 0, SADDLED);
             this.mountTheHorse();
+        } else {
+            this.mountABoat(at.toVector3f());
+        }
+        this.assertDrives(() -> {
             Vec3 last = at;
             float velocity = 0;
             for (int i = 0; i < 11; i++) {
                 if (i == 5) {
                     MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
-                    move.setRuntimeEntityId(HORSE_RUNTIME_ID);
+                    move.setRuntimeEntityId(horse ? HORSE_RUNTIME_ID : BOAT_RUNTIME_ID);
                     move.setPosition(last.toVector3f());
                     move.setRotation(Vector3f.ZERO);
                     move.setOnGround(true);
                     move.setTeleported(teleported);
+                    move.setForceMove(forced);
                     this.server.send(move);
                     this.server.send(new Flush());
                     this.answerLatencyAfter(MoveEntityAbsolutePacket.class);
                 }
-                velocity = i == 5 && teleported ? 0 : velocity * 0.8F + 0.014F;
+                velocity = i == 5 && (teleported || forced) ? 0 : horse ? velocity * 0.8F + 0.014F : (velocity + 0.014F) * 0.81F;
                 Vec3 next = last.add(velocity, 0, 0);
-                this.send(driveHorse(last, next, 0, false));
+                this.send(horse ? driveHorse(last, next, 0, false) : this.drive(next.toVector3f()));
                 last = next;
             }
             return null;
