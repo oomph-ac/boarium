@@ -518,6 +518,27 @@ abstract class BoarSessionBase {
         return session.client().session().getPeer().getChannel().eventLoop().submit(read).get(10, TimeUnit.SECONDS);
     }
 
+    // Whether the client has a link that it runs in its next tick, or rides already
+    static boolean hasLink(BoarPlayer player) {
+        return !player.actorLinks.isEmpty() || player.isPassenger();
+    }
+
+    // Runs the links that the client has, as its next tick does at its start
+    static void runLinks(Session session, BoarPlayer player) throws Exception {
+        onLoop(session, () -> {
+            player.tick++;
+            for (Runnable link; (link = player.actorLinks.poll()) != null; ) {
+                link.run();
+            }
+            return player.tick--;
+        });
+    }
+
+    // Whether the client has a link that it runs in its next tick, or is on foot already
+    static boolean hasNoRide(BoarPlayer player) {
+        return !player.actorLinks.isEmpty() || !player.isPassenger();
+    }
+
     // Fails if the condition does not hold within 10 seconds.
     static void awaitOnLoop(Session session, BooleanSupplier condition) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
