@@ -279,7 +279,7 @@ class BoarBlockBreakTest extends BoarSessionBase {
         this.server.send(seat);
         this.server.send(link(BOAT_UNIQUE_ID, EntityLinkData.Type.RIDER));
         this.server.send(new Flush());
-        this.answerUntil(this.session, () -> this.player.getVehicleData() != null);
+        this.answerUntil(this.session, () -> hasLink(this.player));
         this.put(this.feet.up(), "minecraft:air");
         for (int i = 0; i < 3; i++) {
             this.send(this.drive(boatAt, this.input()));
