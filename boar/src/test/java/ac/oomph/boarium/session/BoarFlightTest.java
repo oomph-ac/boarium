@@ -9352,17 +9352,17 @@ class BoarFlightTest extends BoarSessionBase {
         });
     }
 
-    // The server moves a horse or a boat that the player drives without a key in a current to +x, to the place that the client named last. With the teleport or the ForceMoveLocalEntity flag, the client's next tick does not push the vehicle, and it starts from rest again.
+    // The server moves a horse, a donkey, a mule or a boat that the player drives without a key in a current to +x, to the place that the client named last. With the teleport or the ForceMoveLocalEntity flag, the client's next tick does not push the vehicle, and it starts from rest again.
     // An ordinary move does nothing (measured on a real client). Not flagged and not corrected.
     @ParameterizedTest
-    @CsvSource({"horse, false, false", "horse, true, false", "horse, false, true", "boat, false, false", "boat, true, false", "boat, false, true"})
+    @CsvSource({"horse, false, false", "horse, true, false", "horse, false, true", "donkey, true, false", "donkey, false, true", "mule, true, false", "mule, false, true", "boat, false, false", "boat, true, false", "boat, false, true"})
     void stopsAVehicleInACurrentThatTheServerMoves(String kind, boolean teleported, boolean forced) throws Exception {
         this.stand(GameType.SURVIVAL);
-        boolean horse = kind.equals("horse");
+        boolean horse = !kind.equals("boat");
         Vec3 at = this.standing().add(4, horse ? 0 : 0.375F, 0);
         this.putACurrent();
         if (horse) {
-            this.addHorse(at, 0, SADDLED);
+            this.addHorse("minecraft:" + kind, at, 0, SADDLED);
             this.mountTheHorse();
         } else {
             this.mountABoat(at.toVector3f());
@@ -9510,7 +9510,11 @@ class BoarFlightTest extends BoarSessionBase {
     private static final EntityFlag[] SADDLED = {EntityFlag.TAMED, EntityFlag.SADDLED, EntityFlag.WASD_CONTROLLED, EntityFlag.CAN_POWER_JUMP, EntityFlag.HAS_GRAVITY};
 
     private void addHorse(Vec3 at, float yaw, EntityFlag... flags) throws Exception {
-        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, "minecraft:horse");
+        this.addHorse("minecraft:horse", at, yaw, flags);
+    }
+
+    private void addHorse(String kind, Vec3 at, float yaw, EntityFlag... flags) throws Exception {
+        AddEntityPacket horse = this.addEntity(HORSE_RUNTIME_ID, HORSE_UNIQUE_ID, kind);
         horse.setPosition(at.toVector3f());
         horse.setRotation(Vector2f.from(0, yaw));
         for (EntityFlag flag : flags) {
