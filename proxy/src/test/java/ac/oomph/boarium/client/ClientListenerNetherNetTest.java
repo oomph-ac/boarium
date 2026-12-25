@@ -255,7 +255,18 @@ class ClientListenerNetherNetTest {
 
         this.listener.close().syncUninterruptibly();
         this.listener = null;
-        new DatagramSocket(new InetSocketAddress(LOOPBACK, netherNetPort)).close();
+        // The port can come free a moment after the close.
+        for (int tries = 0; ; tries++) {
+            try {
+                new DatagramSocket(new InetSocketAddress(LOOPBACK, netherNetPort)).close();
+                break;
+            } catch (BindException e) {
+                if (tries == 100) {
+                    throw e;
+                }
+                Thread.sleep(10);
+            }
+        }
     }
 
     // A listen address with no host: every address of this machine.
