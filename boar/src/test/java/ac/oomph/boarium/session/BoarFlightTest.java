@@ -9268,7 +9268,7 @@ class BoarFlightTest extends BoarSessionBase {
             "water, new, W-----, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2146", "water, new, -W----, 0 0 | .0718 .0226 | .1299 .0606 | .177 .1093 | .2151 .1652 | .246 .2146", "water, new, --W---, 0 0 | 0 .0226 | .0718 .0606 | .1299 .1093 | .177 .1652 | .2151 .2146",
             "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2131 | 0 .2541 | 0 .2893", "water, new, --------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1634 | 0 .2099 | 0 .2499 | 0 .2843",
             "water, without waves, WWWWWWWWWWWWWWWWWWWW, 0 0 | .0718 .0226 | .2017 .0606 | .3787 .1093 | .5938 .1652 | .8399 .2212 | 1.111 .2696 | 1.4023 .3115 | 1.7101 .3478 | 2.0336 .3791 | 2.3674 .4062 | 2.7096 .4297 | 3.0586 .45 | 3.413 .4675 | 3.7719 .4827 | 4.1343 .4959 | 4.4997 .5072 | 4.8674 .517 | 5.237 .5255 | 5.6106 .5329",
-            "water, without waves, ------------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2212 | 0 .2696 | 0 .3115 | 0 .3478 | 0 .3791 | 0 .4062 | 0 .4297", "water, bobbing, -------------------------, 0 0 | 0 -.0349 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0275 | 0 .0071 | 0 .0534 | 0 .1059 | 0 .1549 | 0 .1936 | 0 .2164 | 0 .2196 | 0 .2014 | 0 .1625 | 0 .1057 | 0 .0357 | 0 -.0415 | 0 -.0450"})
+            "water, without waves, ------------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1652 | 0 .2212 | 0 .2696 | 0 .3115 | 0 .3478 | 0 .3791 | 0 .4062 | 0 .4297", "water, bobbing, -------------------------, 0 0 | 0 -.0349 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0450 | 0 -.0275 | 0 .0071 | 0 .0534 | 0 .1059 | 0 .1549 | 0 .1936 | 0 .2164 | 0 .2196 | 0 .2014 | 0 .1625 | 0 .1057 | 0 .0357 | 0 -.0415 | 0 -.0450", "water, leashed, ------------, 0 0 | 0 .0226 | 0 .0606 | 0 .1093 | 0 .1728 | 0 .2278 | 0 .2753 | 0 .3165 | 0 .3520 | 0 .3828 | 0 .4094 | 0 .4325"})
     void drivesABoatByTheClientsPlacesFromItsFirstInput(String scene, String before, String keys, String places) throws Exception {
         this.stand(GameType.SURVIVAL);
         Vec3 at = this.standing().add(4, scene.equals("air") ? 3.42F : 0.42F, 0);
@@ -9282,8 +9282,9 @@ class BoarFlightTest extends BoarSessionBase {
         this.assertDrives(() -> {
             AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
             boat.setPosition(at.toVector3f());
-            String movement = before.equals("without waves") ? ",\"movement_type\":\"none\"" : before.equals("bobbing") ? ",\"movement_type\":\"bobbing\"" : "";
+            String movement = before.equals("without waves") || before.equals("leashed") ? ",\"movement_type\":\"none\"" : before.equals("bobbing") ? ",\"movement_type\":\"bobbing\"" : "";
             boat.getMetadata().put(EntityDataTypes.BUOYANCY_DATA, "{\"apply_gravity\":true,\"base_buoyancy\":1.0,\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\"],\"simulate_waves\":false" + movement + "}");
+            boat.getMetadata().setFlag(EntityFlag.LEASHED, before.equals("leashed"));
             this.server.send(boat);
             if (before.startsWith("moved")) {
                 MoveEntityAbsolutePacket move = new MoveEntityAbsolutePacket();
