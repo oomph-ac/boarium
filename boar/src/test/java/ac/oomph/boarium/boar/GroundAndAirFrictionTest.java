@@ -30,7 +30,7 @@ class GroundAndAirFrictionTest {
     void zeroesAHorizontalVelocityOfAtMostFltEpsilon() {
         BoarPlayer player = new BoarPlayer(new Offline(Bedrock_v2225.CODEC.getProtocolVersion()), null, null, null, false);
         player.stateVector.velocity = new Vec3(1.1920929E-7F, 0, 0.5F);
-        new GroundAndAirPredictionEngine(player, Vec3.ZERO, null).finalizeMovement();
+        new GroundAndAirPredictionEngine(player, Vec3.ZERO, null).finalizeMovement(null);
         assertEquals(0, player.stateVector.velocity.x);
         assertEquals(0.5F * 0.6F * 0.91F, player.stateVector.velocity.z);
     }
@@ -42,7 +42,7 @@ class GroundAndAirFrictionTest {
             BoarPlayer player = new BoarPlayer(new Offline(protocol), null, null, null, false);
             new UpdateAttributesAck(List.of(new AttributeData("minecraft:friction_modifier", 0, 256, 2, 1), new AttributeData("minecraft:air_drag_modifier", 0, 256, 3, 1))).apply(player);
             player.stateVector.velocity = new Vec3(0, 0, 0.5F);
-            new GroundAndAirPredictionEngine(player, Vec3.ZERO, null).finalizeMovement();
+            new GroundAndAirPredictionEngine(player, Vec3.ZERO, null).finalizeMovement(null);
             boolean old = protocol == Bedrock_v944.CODEC.getProtocolVersion();
             assertEquals(old ? 0.5F * 0.6F * 0.91F : 0.5F * (1 - 0.4F * 2) * (1 - 0.09F * 3), player.stateVector.velocity.z, 1.0E-7);
             assertEquals(-0.08F * (old ? 0.98F : 1 - 0.02F * 3), player.stateVector.velocity.y, 1.0E-7);

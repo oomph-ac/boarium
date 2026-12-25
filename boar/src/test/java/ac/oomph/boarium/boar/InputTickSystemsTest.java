@@ -40,7 +40,24 @@ class InputTickSystemsTest {
                 "Boar: follower histories, then DolphinBoostSystem",
                 "Boar: path of the input",
                 "Boar: start velocity",
-                "ActorNormalTickSystems",
+                "LiquidBlocksFetch, InWaterSensingSystem",
+                "UnderWaterSensingSystem",
+                "Boar: the end of a swim out of the water",
+                "SpinAttackSystem, the launch and the end",
+                "ClientInputUpdateSystem, the move vector",
+                "ItemUseSlowdownApplySystem",
+                "VerticalFlySpeedControlSystem",
+                "WaterSinkInputSystem",
+                "ScaffoldingActionSystem",
+                "MobJumpSystem",
+                "UpdateOnewayCollisionsSystem",
+                "SwimControlSystem",
+                "ActorTravelSystems",
+                "ActorMoveSystem",
+                "MobMovementClimb to MobMovementFriction",
+                "MobMovementClimbOutOfLiquid",
+                "GeyserBoostSystem",
+                "Boar: the drawn place of an exit",
                 "EntityInsideSystem",
                 "MoveTowardsClosestSpaceSystem",
                 "BlockClimberSystem",
@@ -57,7 +74,7 @@ class InputTickSystemsTest {
                 "TickMovementEffectsSystem",
                 "Boar: MovementJudge.judge",
                 "TickMobEffectsSystem"), systems.names());
-        assertEquals(List.of("Boar: start velocity", "ActorNormalTickSystems", "EntityInsideSystem", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "BlockPosNotificationSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
+        assertEquals(List.of("Boar: start velocity", "LiquidBlocksFetch, InWaterSensingSystem", "UnderWaterSensingSystem", "Boar: the end of a swim out of the water", "SpinAttackSystem, the launch and the end", "ClientInputUpdateSystem, the move vector", "ItemUseSlowdownApplySystem", "VerticalFlySpeedControlSystem", "WaterSinkInputSystem", "ScaffoldingActionSystem", "MobJumpSystem", "UpdateOnewayCollisionsSystem", "SwimControlSystem", "ActorTravelSystems", "ActorMoveSystem", "MobMovementClimb to MobMovementFriction", "MobMovementClimbOutOfLiquid", "GeyserBoostSystem", "Boar: the drawn place of an exit", "EntityInsideSystem", "MoveTowardsClosestSpaceSystem", "BlockClimberSystem", "BlockPosNotificationSystem", "Boar: prediction result"), systems.names(TickSystems.Category.RERUN_BY_RETRY));
     }
 
     private static TickSystems<?> systems() throws ReflectiveOperationException {
