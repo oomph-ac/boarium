@@ -6823,7 +6823,7 @@ class BoarSessionTest extends BoarSessionBase {
                     this.toServer(input, toClient);
                 } else {
                     this.client.session.get().sendPacket(input);
-                    awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: vehicle, left it before the dismount teleport arrived, held"));
+                    awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: rider, left it before the dismount teleport arrived, held"));
                     this.answerUntil(session, () -> player.getTeleportUtil().getPendingTeleports() == 0);
                 }
             }
@@ -15110,7 +15110,7 @@ class BoarSessionTest extends BoarSessionBase {
         this.client.await(MovePlayerPacket.class);
         // The client does not answer the teleport.
         this.client.session.get().sendPacket(passengerInput(boatAt, tick));
-        awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: vehicle, left it before the dismount teleport arrived, held"));
+        awaitOnLoop(session, () -> player.getMovementTrace().dump("").contains("path: rider, left it before the dismount teleport arrived, held"));
         assertEquals(5, onLoop(session, () -> player.compensatedWorld.getEntity(BOAT_RUNTIME_ID).getBoatTicksUnderWater()));
         this.assertNothingFailed();
     }

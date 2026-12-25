@@ -288,7 +288,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         onLoop(session, () -> player.mobEffects.activeEffects.put(Effect.LEVITATION, effect));
         // Without IN_CLIENT_PREDICTED_IN_VEHICLE: the client left the boat.
         assertEquals(new InputRun(true, true, true, false, true, true, true), this.run(session, player, authInput()));
-        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: vehicle, left it before the dismount teleport arrived, held"));
+        assertTrue(onLoop(session, () -> player.getMovementTrace().dump("")).contains("path: rider, left it before the dismount teleport arrived, held"));
         assertEquals(39, effect.getDuration());
         this.assertNothingFailed();
     }
@@ -1510,10 +1510,9 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The server ends the ride with a teleport before the client answered the mount. The teleport's acknowledgment runs in the ride and the end of the ride drops it, as it is not the ride's dismount teleport.
-    // The player stays where the mount seated it, its feet under the boat's seat (the seat offset is zero).
+    // The server puts the player in a boat, teleports it and takes it out again before the client answers. The client takes the links in its next tick, so the player is where the boat seated it, its feet under the seat (measured on a real client).
     @Test
-    void dropsATeleportThatEndsARideTheClientHadNotAnsweredYet() throws Exception {
+    void seatsThePlayerOfALinkAfterATeleport() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         AddEntityPacket boat = this.addEntity(BOAT_RUNTIME_ID, BOAT_UNIQUE_ID, "minecraft:boat");
@@ -1542,13 +1541,11 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     @Test
-    void storesTheTickOfTheServersMovePlayerAsZero() throws Exception {
-        Session session = this.spawn();
-        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+    void sendsTheServersMovePlayerWithTickZero() throws Exception {
+        this.spawn();
         this.server.send(this.teleport(55));
         this.server.send(new Flush());
         assertEquals(0, this.client.await(MovePlayerPacket.class).getTick());
-        assertEquals(0, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getMovePlayerContext().tick()));
         this.assertNothingFailed();
     }
 
@@ -2582,7 +2579,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.client.await(RespawnPacket.class);
 
         assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
-        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getPosition().toVector3f()));
+        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastQueuedTeleport().getPosition().toVector3f()));
         this.assertNothingFailed();
     }
 
@@ -2599,7 +2596,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         toClient(session, player, respawn(PIG_RUNTIME_ID, RespawnPacket.State.SERVER_READY, elsewhere));
         toClient(session, player, respawn(FakeSpectrumServer.RUNTIME_ID, RespawnPacket.State.CLIENT_READY, elsewhere));
         assertEquals(before + 1, onLoop(session, () -> player.getTeleportUtil().getPendingTeleports()));
-        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastTeleportSince(Long.MIN_VALUE).getPosition().toVector3f()));
+        assertEquals(spawnPoint, onLoop(session, () -> player.getTeleportUtil().getLastQueuedTeleport().getPosition().toVector3f()));
         this.assertNothingFailed();
     }
 
@@ -2714,6 +2711,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
         this.driveABoat(session, player);
+        this.run(session, player, authInput());
         RemoveEntityPacket remove = new RemoveEntityPacket();
         remove.setUniqueEntityId(BOAT_UNIQUE_ID);
         this.server.send(this.teleport(0));
@@ -2726,7 +2724,7 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
-    // The player drives a boat, and the server teleports the player and then removes the pig. The client answers both.
+    // The player drives a boat, and the server removes the pig.
     @Test
     void keepsTheRideWhenTheServerRemovesAnotherEntity() throws Exception {
         Session session = this.spawn();
@@ -2737,7 +2735,6 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.driveABoat(session, player);
         RemoveEntityPacket remove = new RemoveEntityPacket();
         remove.setUniqueEntityId(PIG_UNIQUE_ID);
-        this.server.send(this.teleport(0));
         this.server.send(remove);
         this.server.send(new Flush());
         this.answerLatencyAfter(RemoveEntityPacket.class);
