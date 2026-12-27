@@ -4205,6 +4205,26 @@ class BoarPacketOrderTest extends BoarSessionBase {
         this.assertNothingFailed();
     }
 
+    // The pig is at yaw 180, so both taps reach it.
+    @Test
+    void dropsATouchAttackFacingAwayAcrossYaw180ButNotOneFacingAlongIt() throws Exception {
+        Session session = this.spawn();
+        this.addPig(session, -1.5F);
+        this.forward(touch(1, 175, -175));
+        this.client.session.get().sendPacket(this.attack(1));
+        this.client.session.get().sendPacket(touch(2, -80, 170));
+        assertEquals(List.of(1), attacks(this.toServerBeforeInput(2)));
+
+        this.client.session.get().sendPacket(this.attack(2));
+        this.client.session.get().sendPacket(touch(3, 80, -170));
+        assertEquals(List.of(), attacks(this.toServerBeforeInput(3)));
+
+        this.client.session.get().sendPacket(this.attack(3));
+        this.client.session.get().sendPacket(touch(4, 80, -170));
+        assertEquals(List.of(), attacks(this.toServerBeforeInput(4)));
+        this.assertNothingFailed();
+    }
+
     // The player starts to sprint forward and then lets go of the keys without a STOP_SPRINTING.
     @Test
     void addsAStopSprintingTheClientDidNotSendOnlyWithMitigationsOn() throws Exception {
@@ -5222,10 +5242,14 @@ class BoarPacketOrderTest extends BoarSessionBase {
 
     // An input of a touch client whose body faces 120 degrees away from where it interacts, which is the pig in front.
     private static PlayerAuthInputPacket facingAway(long tick) {
+        return touch(tick, 120, 0);
+    }
+
+    private static PlayerAuthInputPacket touch(long tick, float yaw, float tapYaw) {
         PlayerAuthInputPacket input = authInput();
         input.setInputMode(InputMode.TOUCH);
-        input.setRotation(Vector3f.from(0, 120, 0));
-        input.setInteractRotation(Vector2f.ZERO);
+        input.setRotation(Vector3f.from(0, yaw, yaw));
+        input.setInteractRotation(Vector2f.from(0, tapYaw));
         input.setTick(tick);
         return input;
     }
