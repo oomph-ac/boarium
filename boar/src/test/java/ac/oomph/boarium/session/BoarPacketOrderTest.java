@@ -4166,6 +4166,29 @@ class BoarPacketOrderTest extends BoarSessionBase {
     }
 
     @Test
+    void passesAYawOfExactly180AndFlagsTheNextFloatPastIt() throws Exception {
+        Session session = this.spawn();
+        BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
+        PlayerAuthInputPacket turned = authInput();
+        turned.setRotation(Vector3f.from(0, 180, 180));
+        assertEquals(List.of(), this.violationsWhile(player, () -> this.forward(turned)));
+
+        mitigationsOff(session, player);
+        PlayerAuthInputPacket past = authInput();
+        past.setTick(2);
+        past.setRotation(Vector3f.from(0, Math.nextUp(180f), Math.nextUp(180f)));
+        List<String> violations = this.violationsWhile(player, () -> this.forward(past));
+        assertEquals(List.of("BadPacketB claimedYaw=180.00002, wrappedYaw=-179.99998"), violations);
+
+        PlayerAuthInputPacket under = authInput();
+        under.setTick(3);
+        under.setRotation(Vector3f.from(0, Math.nextDown(-180f), Math.nextDown(-180f)));
+        violations = this.violationsWhile(player, () -> this.forward(under));
+        assertEquals(List.of("BadPacketB claimedYaw=-180.00002, wrappedYaw=179.99998"), violations);
+        this.assertNothingFailed();
+    }
+
+    @Test
     void dropsTheAttackOfATouchClientFacingAwayOnlyWithMitigationsOn() throws Exception {
         Session session = this.spawn();
         BoarPlayer player = Boar.getInstance().getPlayerManager().get(session);
